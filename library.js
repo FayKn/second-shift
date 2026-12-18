@@ -208,12 +208,15 @@ function editSong(track) {
   draft = { ...track, duration: track.chart.duration }
   pauseMusic()
   $('#songName').value = track.name
+  $('#analysisTools').hidden = !!track.url
+  $('#tempoHint').value = ''
   displayChart()
   $('#phase').value = Math.round(track.offset * 1000)
   $('#remove').hidden = !track.id || !!track.url
   $('#remove').textContent = 'Remove'
-  $('#importNote').textContent =
-    'Click the timeline to seek. Export JSON to edit individual beats and spawns.'
+  $('#importNote').textContent = track.url
+    ? 'Click the timeline to seek. Export JSON to edit individual beats and spawns.'
+    : 'Leave the guide blank for automatic timing. Export JSON before replacing custom beats and spawns.'
   sample.src = track.url || track.id ? music.src : (previewUrl = URL.createObjectURL(track.file))
   editor.showModal()
 }
@@ -227,7 +230,7 @@ editor.onclose = () => {
 $('#cancel').onclick = () => editor.close()
 $('#edit').onclick = () => editSong(tracks[index])
 $('#import').onclick = () => $('#audioFile').click()
-async function generateChart(buffer) {
+async function generateChart(buffer, hint = 0) {
   // Decoding may preserve the original channel count even in a mono context.
   const samples = new Float32Array(buffer.length)
   for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -239,7 +242,7 @@ async function generateChart(buffer) {
     analyzeSong.toString() +
     `
 onmessage=({data})=>{
- try{postMessage({chart:analyzeSong(data.samples,data.rate)})}
+ try{postMessage({chart:analyzeSong(data.samples,data.rate,undefined,data.hint)})}
  catch(error){postMessage({error:error.message})}
  }`
   const url = URL.createObjectURL(new Blob([program], { type: 'text/javascript' }))
@@ -248,13 +251,13 @@ onmessage=({data})=>{
     try {
       worker = new Worker(url)
     } catch {
-      return analyzeSong(samples, buffer.sampleRate)
+      return analyzeSong(samples, buffer.sampleRate, undefined, hint)
     }
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) =>
         data.error ? reject(new Error(data.error)) : resolve(data.chart)
       worker.onerror = () => reject(new Error('Audio analysis failed.'))
-      worker.postMessage({ samples, rate: buffer.sampleRate }, [samples.buffer])
+      worker.postMessage({ samples, rate: buffer.sampleRate, hint }, [samples.buffer])
     })
   } finally {
     worker?.terminate()
@@ -331,7 +334,7 @@ function pulseEditor() {
   $('#beatLight').style.transform = 'rotate(45deg) scale(' + (1 + Math.min(0.85, bass)) + ')'
   $('#beatLight').classList.toggle('lit', !sample.paused && Math.abs(delta) < 0.16 * interval)
   $('#nowPlaying').textContent =
-    Math.round(60 / interval) + ' BPM   /   ' + current.section.toUpperCase()
+    localBpm(draft.chart.beats, timing.phase) + ' BPM   /   ' + current.section.toUpperCase()
   drawChart($('#graph'), draft.chart, seconds)
   moveArena(Math.max(0, timing.phase), timing, style)
   return true
@@ -385,6 +388,37 @@ function editorAction(action) {
       $('#save').disabled = $('#remove').disabled = $('#cancel').disabled = false
     }
   }
+}
+$('#tempoHint').onkeydown = (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    $('#reanalyze').click()
+  }
+}
+$('#reanalyze').onclick = (event) => {
+  const field = $('#tempoHint')
+  if (!field.reportValidity()) return
+  const hint = Number(field.value)
+  editorAction(async (target) => {
+    if (target.url) return
+    const note = $('#importNote')
+    sample.pause()
+    note.textContent = 'Finding the drum pulse…'
+    try {
+      const file = target.file ?? (await readStore('audio', target.id))
+      const decoder = new OfflineAudioContext(1, 1, 22050)
+      const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
+      const chart = await generateChart(buffer, hint)
+      validateChart(chart, draft.duration)
+      chart.visuals = customized().visuals
+      draft.chart = chart
+      displayChart()
+      note.textContent =
+        'Preview the new beats and spawns. Save replaces the old chart, including custom cues.'
+    } catch (error) {
+      note.textContent = 'Analysis failed. ' + error.message
+    }
+  })(event)
 }
 $('#songForm').onsubmit = editorAction(async (target) => {
   const position = tracks.indexOf(target)

@@ -76,7 +76,6 @@ function mode(s) {
   state = s
   resize()
   keys.clear()
-  held = false
   const menu = s === 'menu'
   $('#menu').hidden = $('#tools').hidden = !menu
   hero.visible = menu
@@ -244,7 +243,6 @@ function update(now) {
     updateHazards(step, clock)
     left -= step
   } while (left > 1e-8 && health > 0)
-  if (held && now - lastShot > 0.18) shoot()
   if (health <= 0) {
     stop('SHIFT FAILED')
     return

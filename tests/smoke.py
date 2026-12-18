@@ -108,6 +108,7 @@ with sync_playwright() as pw:
     page.wait_for_function('!music.paused && music.currentTime>0')
     page.click('#edit')
     assert page.evaluate('music.paused')
+    assert page.is_hidden('#analysisTools')
     page.click('#cancel')
     page.wait_for_function('!music.paused')
     # Simulate the browser withholding autoplay until the first menu gesture.
@@ -298,6 +299,25 @@ with sync_playwright() as pw:
       equip(0)
       return 'Weapon selection, attacks, cover, choreography and bass slams passed'
     }"""))
+    page.evaluate('()=>{clearActors();nextSpawn=tracks[index].chart.cues.length;health=level.hp}')
+    for weapon in range(3):
+        page.keyboard.press(str(weapon+1))
+        t=12+3*weapon
+        page.evaluate(f'music.currentTime={t}')
+        page.mouse.down()
+        shot=page.evaluate('lastShot')
+        assert abs(shot-t)<.01
+        for switch in (False,True):
+            if switch:
+                page.keyboard.press(str((weapon+1)%3+1))
+            page.evaluate("()=>{music.currentTime+=1.1;update(music.currentTime)}")
+            assert page.evaluate('lastShot')==shot
+        page.mouse.up()
+    page.mouse.down(button='right')
+    page.mouse.click(480,270)
+    assert page.evaluate('lastShot===music.currentTime')
+    page.mouse.up(button='right')
+    print('Single attacks, weapon switches and firing while holding dash passed')
     page.keyboard.press('Escape')
     page.click('#back')
     page.click('#play')
@@ -384,6 +404,22 @@ with sync_playwright() as pw:
     print('Saved bass analysis and legacy edits passed')
     page.fill('#search','Import test')
     page.click('.row')
+    page.click('#edit')
+    page.fill('#tempoHint','120')
+    page.press('#tempoHint','Enter')
+    page.wait_for_function("!saving && $('#importNote').textContent.includes('Preview the new')")
+    assert page.evaluate('''() => {
+      const c=draft.chart
+      return localBpm(c.beats,timelineAt(c,24).phase)===120 && c.visuals.bass===1.5 &&
+        tracks[index].chart.beats.length===90 && tracks[index].chart.cues[1].force
+    }''')
+    page.fill('#tempoHint','')
+    page.click('#reanalyze')
+    page.wait_for_function("!saving && draft.chart.beats.length===90")
+    assert page.evaluate("localBpm(draft.chart.beats,timelineAt(draft.chart,24).phase)===240")
+    page.click('#cancel')
+    page.wait_for_function('!editor.open && !music.paused')
+    print('Saved audio, guided and automatic reanalysis, and cancel passed')
     page.click('#play')
     page.wait_for_function('locked && music.currentTime>.1')
     print(page.evaluate("""()=>{

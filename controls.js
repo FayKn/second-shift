@@ -16,7 +16,6 @@ for (const opt of levels) {
 }
 const clamp = T.MathUtils.clamp
 let locked = false,
-  held = false,
   height = 0,
   vertical = 0,
   dashUntil = 0,
@@ -63,22 +62,16 @@ onmousemove = pointer
 oncontextmenu = (e) => {
   if (state === 'play') e.preventDefault()
 }
-onpointerdown = (e) => {
+// Mouse events fire for each button even when the other button is held.
+onmousedown = (e) => {
   if (state !== 'play') return
   if (!locked) {
     capture()
     return
   }
-  if (e.button === 0) {
-    held = true
-    shoot()
-  }
+  if (e.button === 0) shoot()
   if (e.button === 2) dash()
 }
-onpointerup = (e) => {
-  if (e.button === 0) held = false
-}
-onpointercancel = () => (held = false)
 onkeydown = (e) => {
   if (e.code === 'Escape' && !e.repeat) {
     if (state === 'play') pause()

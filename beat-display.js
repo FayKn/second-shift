@@ -62,28 +62,6 @@ var drawBeats = (() => {
     return lo
   }
 
-  function localBpm(beats, time, fallbackInterval) {
-    const n = beats.length
-    if (n < 2) return 0
-    let idx = findBeatIndex(beats, time)
-    if (idx >= n - 1) idx = n - 2
-    else if (idx > 0 && time - beats[idx - 1].time < beats[idx].time - time) idx--
-    const start = Math.max(0, idx - 1)
-    const end = Math.min(n - 2, start + 3)
-    const ivs = []
-    for (let i = start; i <= end; i++) {
-      const d = beats[i + 1].time - beats[i].time
-      if (d > 0.05 && d < 3) ivs.push(d)
-    }
-    if (!ivs.length) {
-      return fallbackInterval > 0.05 ? Math.round(60 / fallbackInterval) : 0
-    }
-    ivs.sort((a, b) => a - b)
-    const mid = ivs.length >> 1
-    const iv = ivs.length & 1 ? ivs[mid] : (ivs[mid - 1] + ivs[mid]) * 0.5
-    return Math.round(60 / iv)
-  }
-
   function panelPath(ctx) {
     ctx.beginPath()
     ctx.moveTo(2, 2)
@@ -327,7 +305,7 @@ var drawBeats = (() => {
     ctx.fillRect(STRIKE_X - 2, HEADER_H - 6, 4, 8)
 
     // Right local BPM readout
-    const bpm = localBpm(beats, now, interval)
+    const bpm = localBpm(beats, timing.phase)
     const bpmText = bpm > 0 ? String(bpm) : '--'
     ctx.textAlign = 'right'
     ctx.font = '29px fast, Arial, sans-serif'

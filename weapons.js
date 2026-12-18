@@ -4,7 +4,7 @@ const arsenal = [
     name: 'Echo',
     model: 'Pistol',
     role: 'Sonic pistol',
-    detail: 'Rapid precision shots',
+    detail: 'Single precision shots',
     delay: 0.118,
     color: 0x13ffe0,
   },

@@ -10,7 +10,7 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | --- | --- |
 | Mouse | Look around with a fixed center reticle. Click or press L to recapture the mouse. |
 | 1 / 2 / 3 | Switch weapons. Pick a starting weapon in the menu. |
-| Left click | Attack. Hold for automatic fire or tap to time individual shots. |
+| Left click | One attack per click for every weapon. Holding or switching weapons never repeats an attack. |
 | Right click or E | Dash in the direction of movement, or forward from rest. |
 | WASD | Run in any direction. |
 | Shift or C | Slide. Jump to carry momentum into the air. |
@@ -22,7 +22,7 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 
 | Key | Instrument | Attack |
 | --- | --- | --- |
-| 1 | [Echo](art/pistol.glb) | Rapid sonic pistol. Hits the first target for 1 base damage. |
+| 1 | [Echo](art/pistol.glb) | Semi-automatic sonic pistol. Hits the first target for 1 base damage. |
 | 2 | [Pitchfork](art/fork.glb) | Tuning fork. Sweep a 120° arc up to 4 m for 2 base damage per target. |
 | 3 | [Sub Bass](art/sub.glb) | Bass cannon. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
 
@@ -68,7 +68,9 @@ Use **+ Import** to choose a local audio file such as MP3 or WAV, at least eight
 
 Search the library by title or displayed tempo. **Edit** opens the chart for any song. Click the graph to seek. Cyan shows energy, red shows bass, and the symbols above the graph mark enemy cues. Adjust the song offset, accent color, lift and pulse. **Bass** controls how strongly the arena reacts to low frequencies, from off through normal at the midpoint to double at the right. Play the audio in the editor to preview the effect. The diamond beside the tempo grows with the bass. Export a JSON chart before editing individual beats or enemy events, then use **Load JSON** and **Save track** to apply it. The JSON file contains no audio.
 
-[analysis.js](analysis.js) mixes all channels and analyzes transients and frequency bands in 5 ms frames. It gives bass-heavy hits more weight when estimating the pulse, compares overlapping windows on both sides of each beat and fits a path through nearby attacks. Onsets, energy, bass, treble and attack density influence cue placement and enemy selection. Sparse, syncopated and non-percussive recordings can produce missing beats or half-time sections. Tempo labels are summaries. [timeline.js](timeline.js) finds the surrounding beat times for each shot, dash and arena update.
+For an existing import, choose **Edit → Reanalyze audio**. Leave **Drum tempo guide** blank to follow tempo changes automatically. If you hear a different pulse, enter an approximate tempo (60–300 BPM) and reanalyze. The guide favors that tempo while beat timestamps still follow the recording. Preview the result, then **Save track** or **Cancel**. Saving replaces beat times, enemy cues and per-beat visual edits. It keeps the offset and song-wide visual settings. Export JSON first to back up custom charts.
+
+[analysis.js](analysis.js) mixes all channels and analyzes transients and frequency bands in 5 ms frames. It weights bass and drum attacks over bright subdivisions, follows the strongest sustained pulse across overlapping windows and fits individual beats to nearby attacks. Onsets, energy, bass, treble and attack density influence cue placement and enemy selection. Sparse, syncopated and non-percussive recordings can produce missing beats or half-time sections. Tempo labels are summaries. [timeline.js](timeline.js) finds the surrounding beat times for each shot, dash and arena update.
 
 [compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times to the same analyzer and passes the final mix for feature extraction. Running it overwrites the bundled audio and charts.
 
@@ -88,7 +90,7 @@ To add visual reactions, use the surrounding beat records and phase in `moveAren
 
 Older edits to built-in songs automatically use the bundled bass analysis when the sample count matches. Loading JSON without a `bassEnvelope` also keeps the song's existing analysis when the sample count matches. A chart with its own `bassEnvelope` always keeps it.
 
-Older imports without detailed analysis still use per-beat bass values. For finer timing, export the old chart, reimport the audio, then load the old JSON onto that new import to preserve beat and cue edits.
+Older imports without detailed analysis still use per-beat bass values. For finer timing, export the old chart, reanalyze and save the track, then load the old JSON to preserve beat and cue edits.
 
 ## Art
 
@@ -104,4 +106,4 @@ This writes nine standalone GLBs and [assets/models.js](assets/models.js), a fla
 
 ## Testing and packaging
 
-Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `node tests/drums.js` to check timing against simulated 88, 120 and 128 BPM drum patterns. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

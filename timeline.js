@@ -74,10 +74,22 @@ function timingOffset() {
 function playhead(t) {
   return timelineAt(tracks[index].chart, t - timingOffset())
 }
+// Average a few adjacent intervals to suppress analysis jitter in the readout.
+// Exclude outliers and intervals on the other side of a tempo change.
+function localBpm(beats, phase) {
+  const center = Math.max(0, Math.min(beats.length - 2, Math.floor(phase)))
+  const intervals = []
+  for (let i = Math.max(0, center - 3); i <= Math.min(center + 3, beats.length - 2); i++)
+    intervals.push(beats[i + 1].time - beats[i].time)
+  intervals.sort((a, b) => a - b)
+  const median = intervals[intervals.length >> 1]
+  const nearby = intervals.filter((d) => Math.abs(d - median) <= median * 0.12)
+  return Math.round((60 * nearby.length) / nearby.reduce((sum, d) => sum + d, 0))
+}
 function describeChart(chart) {
   const tempos = chart.beats
     .slice(1)
-    .map((b, i) => 60 / (b.time - chart.beats[i].time))
+    .map((_, i) => localBpm(chart.beats, i))
     .sort((a, b) => a - b)
   const at = (q) => Math.round(tempos[Math.floor(tempos.length * q)])
   return at(0.9) - at(0.1) > 9 ? at(0.1) + '–' + at(0.9) : String(at(0.5))

@@ -1,6 +1,6 @@
 // Plain data in and out so the same analyzer works offline, in the browser
 // and in the soundtrack build. Time measurements in the chart are seconds.
-function analyzeSong(samples, sampleRate, knownTimes) {
+function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
   const fps = 200,
     hop = sampleRate / fps,
     count = Math.floor(samples.length / hop),
@@ -8,6 +8,7 @@ function analyzeSong(samples, sampleRate, knownTimes) {
   const series = () => new Float32Array(count)
   const bass = series(),
     lowPower = series(),
+    body = series(),
     treble = series(),
     energy = series(),
     flux = series(),
@@ -34,9 +35,11 @@ function analyzeSong(samples, sampleRate, knownTimes) {
       lowPower[i] += (filtered - dc) ** 2 / hop
       mid += beta * (x - mid)
       b += low * low
+      body[i] += (mid - low) ** 2 / hop
       h += (x - mid) ** 2
       e += x * x
     }
+    body[i] = Math.sqrt(body[i])
     bass[i] = Math.sqrt(b / hop)
     treble[i] = Math.sqrt(h / hop)
     energy[i] = Math.sqrt(e / hop)
@@ -71,70 +74,110 @@ function analyzeSong(samples, sampleRate, knownTimes) {
   const energyRef = percentile(energy, 0.91),
     bassRef = percentile(bass, 0.92),
     highRef = percentile(treble, 0.92)
-  // Estimate local period from transient autocorrelation in overlapping windows.
-  // Score several multiples, resolving octave alternatives against the pulse train.
-  function estimate(center, pulse, attacks) {
-    const lo = Math.max(0, center - 520),
-      hi = Math.min(count, center + 520)
-    const correlation = new Float32Array(485)
-    // Divide by the tapered overlap for each lag. Limit the correction
-    // when only a sliver of the window remains at a song boundary.
-    const mass = new Float32Array(hi - lo + 1)
-    for (let i = lo; i < hi; i++) {
-      const weight = 1 - (0.65 * Math.abs(center - i)) / 520
-      mass[i - lo + 1] = mass[i - lo] + weight
-      if (!attacks[i]) continue
-      for (let j = 35; j < Math.min(485, hi - i); j++)
-        correlation[j] += weight * attacks[i] * pulse[i + j]
-    }
-    for (let j = 35; j < correlation.length; j++)
-      correlation[j] /= Math.max(mass[hi - lo - j], 0.4 * mass[hi - lo])
-    let best = 0,
-      period = 0
-    for (let lag = 37; lag <= 160; lag += 0.5) {
-      // Prefer the fundamental to longer repeats when evidence is close.
-      const prior = 1 + 0.22 * Math.tanh((62 - lag) / 38)
-      const score =
-        (correlation[Math.round(lag)] +
-          0.67 * correlation[lag * 2] +
-          0.42 * correlation[Math.round(lag * 3)]) *
-        prior
-      if (score > best) {
-        best = score
-        period = lag
+  // Follow a sequence of tempos. A fill has to outweigh several neighbouring
+  // windows before the tracker will switch to a different subdivision.
+  function tempoPath(pulse, attacks) {
+    // Test 60–300 BPM in half-frame steps, updating every half-second.
+    const minLag = 40,
+      maxLag = 200
+    const width = 2 * (maxLag - minLag) + 1
+    const path = []
+    let previous = new Float64Array(width),
+      winner = Math.round(2 * ((fps * 60) / (hint || 120) - minLag))
+    for (let center = 0; center < count; center += 100) {
+      const lo = Math.max(0, center - 650),
+        hi = Math.min(count, center + 650)
+      const corr = new Float32Array(4 * maxLag + 1)
+      const mass = new Float32Array(hi - lo + 1)
+      for (let i = lo; i < hi; i++) {
+        const w = 1 - (0.75 * Math.abs(i - center)) / 650
+        mass[i - lo + 1] = mass[i - lo] + w
+        if (!attacks[i]) continue
+        for (let d = minLag; d < Math.min(corr.length, hi - i); d++)
+          corr[d] += w * attacks[i] ** 2 * pulse[i + d] ** 2
       }
+      for (let d = minLag; d < corr.length; d++)
+        corr[d] /= Math.max(mass[Math.max(0, hi - lo - d)], 0.5 * mass[hi - lo])
+      const scores = new Float64Array(width)
+      const parents = new Int16Array(width)
+      let peak = 0
+      for (let j = 0; j < width; j++) {
+        const lag = minLag + j / 2,
+          bpm = (fps * 60) / lag
+        const direct = corr[Math.round(lag)],
+          twice = corr[lag * 2]
+        // A fast pulse needs actual attacks between successive slower beats.
+        // Penalize alternating weak subdivisions, but keep rapid kick trains.
+        const even = Math.max(twice, corr[4 * lag])
+        const evenlySpaced = Math.min(
+          1,
+          Math.min(direct, twice, corr[Math.round(3 * lag)]) / (even * 0.82 + 1e-8),
+        )
+        const prior = hint
+          ? Math.exp(-180 * Math.log(bpm / hint) ** 2)
+          : bpm > 165
+            ? 0.55 + 0.84 * evenlySpaced ** 4
+            : bpm < 82
+              ? 0.48
+              : 1
+        scores[j] =
+          prior *
+          ((hint ? 1e-6 : 0) +
+            direct +
+            0.78 * twice +
+            0.42 * corr[Math.round(3 * lag)] +
+            0.42 * corr[4 * lag])
+        peak = Math.max(peak, scores[j])
+      }
+      let next = winner
+      for (let j = 0; j < width; j++) {
+        let best = previous[winner] - 1.7
+        parents[j] = winner
+        for (let k = Math.max(0, j - 6); k <= Math.min(width - 1, j + 6); k++) {
+          const value = previous[k] - 0.045 * Math.abs(k - j)
+          if (value > best) {
+            best = value
+            parents[j] = k
+          }
+        }
+        scores[j] = best + (peak > 0 ? scores[j] / peak : 0)
+      }
+      for (let j = 0; j < width; j++) if (scores[j] > scores[next]) next = j
+      path.push(parents)
+      previous = scores
+      winner = next
     }
-    return period
+    const periods = new Float32Array(path.length)
+    for (let i = path.length - 1; i >= 0; i--) {
+      periods[i] = minLag + winner / 2
+      winner = path[i][winner]
+    }
+    return periods
   }
   function trackBeats() {
-    // Keep bright hits for chart features, but favor attacks with a
-    // low-frequency body over offbeat hats for tempo and phase.
+    // Look for low-end and drum-body increases across each transient.
+    // Sustained sub-bass under unrelated high hats shouldn't boost the hats.
     const pulse = series(),
       attacks = series()
     for (const i of peaks) {
-      let body = 0,
-        total = 0
-      for (let j = i; j < Math.min(count, i + 6); j++) {
-        body += bass[j]
-        total += energy[j]
+      let lowRise = 0,
+        midRise = 0,
+        floor = 0
+      for (let j = 0; j < 6; j++) {
+        const a = Math.max(0, i + j - 6),
+          b = Math.min(count - 1, i + j)
+        lowRise += Math.sqrt(lowPower[b]) - Math.sqrt(lowPower[a])
+        midRise += body[b] - body[a]
+        floor += energy[a]
       }
-      attacks[i] = Math.min(2, flux[i]) * (0.15 + (0.85 * body) / (total + 0.001))
-      for (let j = -4; j <= 4; j++)
+      const strength =
+        (1.65 * Math.max(0, lowRise) + Math.max(0, midRise)) / (3 * energyRef + 0.45 * floor + 0.03)
+      attacks[i] = Math.min(5, strength) ** 0.75 + 0.06 * Math.min(2, flux[i])
+      for (let j = -5; j <= 5; j++)
         if (i + j >= 0 && i + j < count)
-          pulse[i + j] = Math.max(pulse[i + j], attacks[i] * (1 - Math.abs(j) / 5))
+          pulse[i + j] = Math.max(pulse[i + j], attacks[i] * (1 - Math.abs(j) / 6))
     }
-    const raw = []
-    for (let i = 0; i < count; i += 100) raw.push(estimate(i, pulse, attacks))
-    // Use both sides of each window to suppress short octave jumps.
-    const periods = raw.map((period, i) => {
-      const local = raw
-        .slice(Math.max(0, i - 2), i + 3)
-        .filter(Boolean)
-        .sort((a, b) => a - b)
-      return local[Math.floor(local.length / 2)] || period
-    })
-    let last = periods.find(Boolean) || 80
-    for (let i = 0; i < periods.length; i++) last = periods[i] ||= last
+    const periods = tempoPath(pulse, attacks)
     const pulseRef = percentile(
       peaks.map((i) => attacks[i]),
       0.92,
@@ -150,11 +193,11 @@ function analyzeSong(samples, sampleRate, knownTimes) {
         pre = -1
       // At abrupt transitions a beat can straddle two tempo estimates.
       // Let strong transients choose either side of the change.
-      for (const delta of [0, -1, 1, -2, 2]) {
+      for (const delta of [0, -1, 1, -2, 2, -3, 3]) {
         const p = periods[local + delta]
         if (!p || (delta !== 0 && p === periods[local])) continue
-        for (let d = Math.round(p * 0.79); d <= Math.min(i - first, p * 1.21); d++) {
-          const candidate = scores[i - d] - 10 * ((d - p) / p) ** 2 - 0.075 * Math.abs(delta)
+        for (let d = Math.round(p * 0.9); d <= Math.min(i - first, p * 1.1); d++) {
+          const candidate = scores[i - d] - 55 * ((d - p) / p) ** 2 - 0.035 * Math.abs(delta)
           if (candidate > best) {
             pre = i - d
             best = candidate
