@@ -1,6 +1,8 @@
 // Plain data in and out so the same analyzer works offline, in the browser
 // and in the soundtrack build. Time measurements in the chart are seconds.
 function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
+  if (hint !== 0 && !(Number.isFinite(hint) && hint >= 60 && hint <= 300))
+    throw new RangeError('Use a tempo guide between 60 and 300 BPM or 0 for automatic timing.')
   const fps = 200,
     hop = sampleRate / fps,
     count = Math.floor(samples.length / hop),

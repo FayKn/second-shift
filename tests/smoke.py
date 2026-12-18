@@ -405,6 +405,36 @@ with sync_playwright() as pw:
     page.fill('#search','Import test')
     page.click('.row')
     page.click('#edit')
+    page.fill('#tempoHint','316')
+    page.click('#reanalyze')
+    assert page.evaluate('''() => !saving && !$('#tempoHint').checkValidity() &&
+      $('#songForm').checkValidity() && draft.chart===editing.chart''')
+    page.fill('#songName','Saved with unused guide')
+    page.click('#save')
+    page.wait_for_function("!editor.open && !saving && tracks[3].name==='Saved with unused guide'")
+    page.click('#edit')
+    # Hold the analysis result until a different editor session is open.
+    page.evaluate('''() => {
+      const analyze=generateChart
+      const result=editing.chart
+      generateChart=()=>new Promise(resolve=>{
+        generateChart=analyze
+        window.finishAnalysis=()=>resolve(result)
+      })
+    }''')
+    page.click('#reanalyze')
+    page.wait_for_function('!!window.finishAnalysis')
+    page.evaluate('editor.close()')
+    page.wait_for_function('!draft')
+    page.evaluate('editSong(tracks[0])')
+    note=page.inner_text('#importNote')
+    page.evaluate('window.finishAnalysis()')
+    page.wait_for_function('!saving')
+    assert page.evaluate('draft.chart===tracks[0].chart')
+    assert page.inner_text('#importNote')==note
+    page.click('#cancel')
+    page.wait_for_function('!draft')
+    page.click('#edit')
     page.fill('#tempoHint','120')
     page.press('#tempoHint','Enter')
     page.wait_for_function("!saving && $('#importNote').textContent.includes('Preview the new')")
@@ -414,9 +444,11 @@ with sync_playwright() as pw:
         tracks[index].chart.beats.length===90 && tracks[index].chart.cues[1].force
     }''')
     page.fill('#tempoHint','')
+    # A previous decoder reported a shorter track than the current one.
+    page.evaluate('draft.duration=29.81')
     page.click('#reanalyze')
     page.wait_for_function("!saving && draft.chart.beats.length===90")
-    assert page.evaluate("localBpm(draft.chart.beats,timelineAt(draft.chart,24).phase)===240")
+    assert page.evaluate("draft.duration===30 && localBpm(draft.chart.beats,timelineAt(draft.chart,24).phase)===240")
     page.click('#cancel')
     page.wait_for_function('!editor.open && !music.paused')
     print('Saved audio, guided and automatic reanalysis, and cancel passed')
@@ -477,6 +509,17 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape')
     page.click('#back')
     page.click('#edit')
+    # Simulate a missing audio record without deleting the actual file.
+    page.evaluate('''() => {
+      const read=readStore
+      readStore=(name,id)=>{
+        readStore=read
+        return read(name,'missing')
+      }
+    }''')
+    page.click('#reanalyze')
+    page.wait_for_function("!saving && $('#importNote').textContent.includes('Audio missing')")
+    assert page.evaluate('draft.chart===editing.chart')
     page.click('#remove')
     page.evaluate("""()=>{$('#remove').click();$('#remove').click()}""")
     page.wait_for_function('tracks.length===3 && !saving')

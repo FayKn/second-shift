@@ -357,8 +357,10 @@ $('#chartFile').onchange = async (e) => {
   const file = e.target.files[0]
   if (!file) return
   e.target.value = ''
+  const session = draft
   try {
     const c = JSON.parse(await file.text())
+    if (!editor.open || draft !== session) return
     validateChart(c, draft.duration)
     restoreBass(c, editing.chart)
     draft.chart = c
@@ -366,7 +368,8 @@ $('#chartFile').onchange = async (e) => {
     displayChart()
     $('#importNote').textContent = 'Custom chart loaded. Save to apply it.'
   } catch (err) {
-    $('#importNote').textContent = 'Chart rejected. ' + err.message
+    if (editor.open && draft === session)
+      $('#importNote').textContent = 'Chart rejected. ' + err.message
   }
 }
 let saving = false
@@ -378,48 +381,45 @@ function editorAction(action) {
     e.preventDefault()
     if (saving || !editor.open || !editing) return
     saving = true
-    $('#songForm').inert = true
+    editor.inert = true
     $('#save').disabled = $('#remove').disabled = $('#cancel').disabled = true
     try {
       await action(editing)
     } finally {
       saving = false
-      $('#songForm').inert = false
+      editor.inert = false
       $('#save').disabled = $('#remove').disabled = $('#cancel').disabled = false
     }
   }
 }
-$('#tempoHint').onkeydown = (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    $('#reanalyze').click()
+$('#analysisTools').onsubmit = editorAction(async (target) => {
+  if (target.url) return
+  const hint = Number($('#tempoHint').value)
+  const session = draft
+  const active = () => editor.open && draft === session
+  const note = $('#importNote')
+  sample.pause()
+  note.textContent = 'Finding the drum pulse…'
+  try {
+    const file = target.file ?? (await readStore('audio', target.id))
+    if (!active()) return
+    if (!(file instanceof Blob) || !file.size) throw Error('Audio missing. Reimport the file.')
+    const decoder = new OfflineAudioContext(1, 1, 22050)
+    const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
+    if (!active()) return
+    const chart = await generateChart(buffer, hint)
+    if (!active()) return
+    validateChart(chart, buffer.duration)
+    chart.visuals = customized().visuals
+    draft.duration = buffer.duration
+    draft.chart = chart
+    displayChart()
+    note.textContent =
+      'Preview the new beats and spawns. Save replaces the old chart, including custom cues.'
+  } catch (error) {
+    if (active()) note.textContent = 'Analysis failed. ' + error.message
   }
-}
-$('#reanalyze').onclick = (event) => {
-  const field = $('#tempoHint')
-  if (!field.reportValidity()) return
-  const hint = Number(field.value)
-  editorAction(async (target) => {
-    if (target.url) return
-    const note = $('#importNote')
-    sample.pause()
-    note.textContent = 'Finding the drum pulse…'
-    try {
-      const file = target.file ?? (await readStore('audio', target.id))
-      const decoder = new OfflineAudioContext(1, 1, 22050)
-      const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
-      const chart = await generateChart(buffer, hint)
-      validateChart(chart, draft.duration)
-      chart.visuals = customized().visuals
-      draft.chart = chart
-      displayChart()
-      note.textContent =
-        'Preview the new beats and spawns. Save replaces the old chart, including custom cues.'
-    } catch (error) {
-      note.textContent = 'Analysis failed. ' + error.message
-    }
-  })(event)
-}
+})
 $('#songForm').onsubmit = editorAction(async (target) => {
   const position = tracks.indexOf(target)
   const builtin = !!target.url

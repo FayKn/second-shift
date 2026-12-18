@@ -16,6 +16,10 @@ assert.equal(typeof sandbox.process, 'undefined', 'sandbox should not expose pro
 const { analyzeSong } = sandbox
 assert.equal(typeof analyzeSong, 'function', 'analyzeSong should be defined')
 
+for (const hint of [-1, 59, 301, Infinity, NaN]) {
+  assert.throws(() => analyzeSong([], 22050, undefined, hint), /60 and 300 BPM/)
+}
+
 const SAMPLE_RATE = 22050
 const DURATION = 25
 const TAU = 2 * Math.PI
