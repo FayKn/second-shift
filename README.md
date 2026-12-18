@@ -8,16 +8,22 @@ Survive the length of the track. Use the radar to track flanking enemies. Pillar
 
 | Input | Action |
 | --- | --- |
-| Mouse | Look around. If capture is unavailable, the cursor aims directly and the edges turn the camera. |
+| Mouse | Look around with a fixed center reticle. Click or press L to recapture the mouse. |
 | Left click | Shoot. Hold for automatic fire or tap to time individual shots. |
 | Right click or E | Dash in the direction of movement, or forward from rest. |
 | WASD | Run in any direction. |
 | Shift or C | Slide. Jump to carry momentum into the air. |
 | Space | Jump. |
-| Escape | Pause and adjust mouse mode, sensitivity, beat offset or music volume. |
-| L | Retry mouse capture from cursor mode. |
+| Escape | Pause and adjust sensitivity, beat offset or music volume. |
+| L | Retry mouse capture. |
 
-The ring contracts around your reticle as a beat approaches. Hit a red ring for Perfect, cyan for Close. The audio clock drives scoring. A positive offset shifts the bonus window later.
+### Movement
+
+Press Shift or C, dash within 200 ms, then jump while sliding to carry speed into the air. Timing the dash to the music gives a larger boost. Steer with WASD, turn the camera while strafing to build speed and use one air dash per jump. The speed cap is 48 m/s. A jump pressed up to 120 ms before landing fires on contact. Jump again within 88 ms after landing to preserve momentum.
+
+Take the marked ramps to the elevated circuit or the outer banks. The banks rise and fall over eight beats. You can jump over or land on cover pillars. The fins, light strips, floating crystals and floor ring follow the music. The speed readout shows horizontal velocity.
+
+The ring contracts around your reticle as a beat approaches. Hit a red ring for Perfect, cyan for Close. The audio clock drives scoring. A positive beat offset delays the bonus window, arena pulses, enemy spawns and attacks together. The pause menu adjustment adds to the offset saved with each song.
 
 | Timing | Damage | Score | Dash recharge |
 | --- | ---: | ---: | ---: |
@@ -43,7 +49,31 @@ Kill speed adds up to 200 points, falling linearly to zero three seconds after s
 | Acid Relay | 230 | [MP3](assets/1.mp3) | [Grid](assets/1.js) |
 | Redline 270 | 270 | [MP3](assets/2.mp3) | [Grid](assets/2.js) |
 
-Preview starts at the first drop. A run starts from the intro. [compose.py](compose.py) synthesizes all three and generates spawn cues from the arrangement. It requires Python, NumPy, SciPy and lameenc. Running it overwrites the audio and maps. Cue rows contain beat number, bearing code from −2 to 2, distance code from 0 to 2 and section name. The game selects cues according to difficulty and section. Shot timing uses the audio clock and BPM independently of spawn cues. Automatic beat detection from arbitrary audio is still future work.
+### Import and edit
+
+Use **+ Import** to choose a local audio file such as MP3 or WAV, at least eight seconds long. Spotify links cannot supply audio to the offline game. The library stores audio and edits locally in IndexedDB. Browser storage is tied to the current site or local file origin. Clearing it removes imports and overrides. The ZIP only contains the bundled tracks.
+
+Search the library by title or displayed tempo. **Edit** opens the chart for any song. Click the graph to seek. Cyan shows energy, red shows bass, and the symbols above the graph mark enemy cues. Adjust the song offset, accent color, lift and pulse. **Bass** controls how strongly the arena reacts to low frequencies, from off through normal at the midpoint to double at the right. Play the audio in the editor to preview the effect. The diamond beside the tempo grows with the bass. Export a JSON chart before editing individual beats or enemy events, then use **Load JSON** and **Save track** to apply it. The JSON file contains no audio.
+
+[analysis.js](analysis.js) mixes all channels and analyzes transients and frequency bands in 5 ms frames. It gives bass-heavy hits more weight when estimating the pulse, compares overlapping windows on both sides of each beat and fits a path through nearby attacks. Onsets, energy, bass, treble and attack density influence cue placement and enemy selection. Sparse, syncopated and non-percussive recordings can produce missing beats or half-time sections. Tempo labels are summaries. [timeline.js](timeline.js) finds the surrounding beat times for each shot, dash and arena update.
+
+[compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times to the same analyzer and passes the final mix for feature extraction. Running it overwrites the bundled audio and charts.
+
+### Chart version 1
+
+Use an exported chart as a template. Times and offset in the JSON file are in seconds. The editor displays offset in milliseconds.
+
+| Field | Meaning |
+| --- | --- |
+| `duration`, `offset` | Song length and timing adjustment. Positive offset delays beats and cues. |
+| `beats[]` | Ordered timestamps in `time`, separated by at least 75 ms. Each beat includes `energy`, `bass`, `treble`, `onset` and `density` from 0 to 1 plus a `section` label. |
+| `cues[]` | Ordered enemy events with `time`, `type`, `bearing` from −2 to 2 and `depth` from 0 to 2. Set `force` to true to bypass the difficulty spacing filter. The simultaneous enemy cap still applies. |
+| `bassEnvelope` | Optional `level` and `hit` arrays. Each holds `ceil(duration × 50)` values from 0 to 1, starting at song time zero. They describe sustained bass and sudden increases in bass energy. |
+| `visuals` | `accent` is a six-digit hex color. `lift`, `pulse` and optional `bass` are multipliers from 0 to 2. Bass defaults to 1. Add a partial `visuals` object on any beat to override a setting for that beat. Lift blends between adjacent values. |
+
+To add visual reactions, use the surrounding beat records and phase in `moveArena` in [arena.js](arena.js). Bass enlarges the crystals on the pillars and skyline. Strong low notes keep them extended, beats accent their size, and sudden bass hits move the fins and brighten the lights even between beats. This effect leaves the camera, collision geometry and scoring alone.
+
+Older charts use their per-beat bass values. For finer timing, reimport the audio. To keep custom beat and cue edits, copy the new `bassEnvelope` into the old exported JSON and load it in the editor.
 
 ## Art
 
@@ -59,4 +89,4 @@ This writes seven standalone GLBs and [assets/models.js](assets/models.js), a fl
 
 ## Testing and packaging
 
-Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls and combat. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence and an offbeat kick. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

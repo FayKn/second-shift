@@ -1,0 +1,402 @@
+// Bundle files stay read-only. Imported audio and timing metadata live in
+// separate IndexedDB stores so listing a large collection never loads its audio.
+const builtinCount = tracks.length
+tracks.forEach((t, i) => {
+  t.url = 'assets/' + i + '.mp3'
+  t.offset = 0.025
+})
+let db,
+  currentUrl,
+  draft,
+  sourceToken = 0
+function storage() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('second-shift', 1)
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('audio')
+      request.result.createObjectStore('songs')
+    }
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => resolve(request.result)
+  })
+}
+function readStore(name, id) {
+  return new Promise((resolve, reject) => {
+    const store = db.transaction(name).objectStore(name)
+    const request = id ? store.get(id) : store.getAll()
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => resolve(request.result)
+  })
+}
+function saveSong(id, metadata, file) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['songs', 'audio'], 'readwrite')
+    tx.oncomplete = resolve
+    tx.onabort = () => reject(tx.error)
+    if (metadata) {
+      tx.objectStore('songs').put(metadata, id)
+      if (file) tx.objectStore('audio').put(file, id)
+    } else {
+      tx.objectStore('songs').delete(id)
+      tx.objectStore('audio').delete(id)
+    }
+  })
+}
+function renderList() {
+  const list = $('#list'),
+    q = $('#search').value.toLowerCase().trim()
+  list.replaceChildren()
+  tracks.forEach(({ name, bpm }, i) => {
+    if (!name.toLowerCase().includes(q) && !String(bpm).includes(q)) return
+    const btn = document.createElement('button')
+    btn.className = 'row' + (i === index ? ' selected' : '')
+    btn.title = name
+    btn.setAttribute('aria-pressed', i === index)
+    for (const [tag, text] of [
+      ['span', String(i + 1).padStart(2, '0')],
+      ['b', name],
+      ['small', bpm + ' BPM'],
+    ]) {
+      const label = document.createElement(tag)
+      label.textContent = text
+      btn.append(label)
+    }
+    btn.onclick = () => select(i)
+    list.append(btn)
+  })
+  if (!list.children.length) list.textContent = 'No matching tracks'
+  $('#edit').hidden = !list.querySelector('.selected')
+  $('#play').title = tracks[index].name
+  $('#play').disabled = !list.querySelector('.selected') || !music.getAttribute('src')
+}
+async function select(i) {
+  const token = ++sourceToken
+  index = i
+  pauseMusic()
+  music.removeAttribute('src')
+  if (currentUrl) {
+    URL.revokeObjectURL(currentUrl)
+    currentUrl = null
+  }
+  $('#listen').textContent = '▷ Preview'
+  $('#listen').disabled = true
+  const song = tracks[i]
+  renderList()
+  $('#list .selected')?.scrollIntoView({ block: 'nearest' })
+  try {
+    if (song.url) music.src = song.url
+    else {
+      const blob = song.file ?? (await readStore('audio', song.id))
+      if (token !== sourceToken) return
+      currentUrl = URL.createObjectURL(blob)
+      music.src = currentUrl
+    }
+    $('#listen').disabled = false
+    $('#play').disabled = !$('#list .selected')
+  } catch {
+    $('#libraryStatus').textContent = 'Audio missing. Reimport the file.'
+  }
+}
+$('#search').oninput = renderList
+$('#listen').onclick = () => {
+  if (!music.paused) {
+    pauseMusic()
+    $('#listen').textContent = '▷ Preview'
+    return
+  }
+  const track = tracks[index],
+    drop = track.chart.beats.find((b) => b.section === 'drop' && b.time > 5)
+  music.currentTime = drop ? Math.max(0, drop.time + timingOffset()) : 0
+  $('#listen').textContent = 'Ⅱ Stop'
+  playMusic()
+}
+function loadLibrary() {
+  select(0)
+  storage()
+    .then(async (connection) => {
+      db = connection
+      const songs = await readStore('songs')
+      songs.sort(
+        (a, b) =>
+          (Number.isFinite(a?.added) ? a.added : 0) - (Number.isFinite(b?.added) ? b.added : 0),
+      )
+      for (const entry of songs) {
+        try {
+          const { id, added, name, chart, slot, offset, duration } = entry
+          const builtin = Number.isInteger(slot) && slot >= 0 && slot < builtinCount
+          if (
+            typeof id !== 'string' ||
+            !id ||
+            typeof name !== 'string' ||
+            !Number.isFinite(offset) ||
+            Math.abs(offset) > 5 ||
+            !Number.isFinite(duration) ||
+            (builtin ? id !== 'builtin-' + slot : slot !== null || id.startsWith('builtin-'))
+          )
+            continue
+          validateChart(chart, builtin ? tracks[slot].chart.duration : duration)
+          const item = {
+            id,
+            added,
+            name,
+            chart,
+            slot,
+            offset,
+            duration: chart.duration,
+            bpm: describeChart(chart),
+          }
+          if (builtin) Object.assign(tracks[slot], item)
+          else tracks.push(item)
+        } catch {
+          // A damaged record must not prevent later tracks from loading.
+          continue
+        }
+      }
+      renderList()
+    })
+    .catch(() => {
+      db = null
+    })
+}
+
+let previewUrl, editing
+const editor = $('#editor'),
+  sample = $('#sample')
+function editSong(track) {
+  editing = track
+  draft = { ...track, duration: track.chart.duration }
+  pauseMusic()
+  $('#listen').textContent = '▷ Preview'
+  $('#songName').value = track.name
+  displayChart()
+  $('#phase').value = Math.round(track.offset * 1000)
+  $('#remove').hidden = !track.id || !!track.url
+  $('#remove').textContent = 'Remove'
+  $('#importNote').textContent =
+    'Click the timeline to seek. Export JSON to edit individual beats and spawns.'
+  sample.src = track.url || track.id ? music.src : (previewUrl = URL.createObjectURL(track.file))
+  editor.showModal()
+}
+editor.onclose = () => {
+  sample.pause()
+  sample.removeAttribute('src')
+  if (previewUrl) URL.revokeObjectURL(previewUrl)
+  previewUrl = draft = editing = null
+}
+$('#cancel').onclick = () => editor.close()
+$('#edit').onclick = () => editSong(tracks[index])
+$('#import').onclick = () => $('#audioFile').click()
+async function generateChart(buffer) {
+  // Decoding may preserve the original channel count even in a mono context.
+  const samples = new Float32Array(buffer.length)
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const channel = buffer.getChannelData(c)
+    for (let i = 0; i < samples.length; i++) samples[i] += channel[i] / buffer.numberOfChannels
+  }
+  // A blob worker also works when opening index.html directly from disk.
+  const program =
+    analyzeSong.toString() +
+    `
+onmessage=({data})=>{
+ try{postMessage({chart:analyzeSong(data.samples,data.rate)})}
+ catch(error){postMessage({error:error.message})}
+ }`
+  const url = URL.createObjectURL(new Blob([program], { type: 'text/javascript' }))
+  let worker
+  try {
+    try {
+      worker = new Worker(url)
+    } catch {
+      return analyzeSong(samples, buffer.sampleRate)
+    }
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) =>
+        data.error ? reject(new Error(data.error)) : resolve(data.chart)
+      worker.onerror = () => reject(new Error('Audio analysis failed.'))
+      worker.postMessage({ samples, rate: buffer.sampleRate }, [samples.buffer])
+    })
+  } finally {
+    worker?.terminate()
+    URL.revokeObjectURL(url)
+  }
+}
+$('#audioFile').onchange = async (e) => {
+  const file = e.target.files[0]
+  if (!file) return
+  e.target.value = ''
+  $('#libraryStatus').textContent = 'Finding the beat…'
+  $('#menu').inert = $('#tools').inert = true
+  pauseMusic()
+  $('#listen').textContent = '▷ Preview'
+  try {
+    const decoder = new OfflineAudioContext(1, 1, 22050)
+    const bytes = await file.arrayBuffer()
+    // Copy before decode detaches the buffer. IndexedDB must not depend on
+    // the original file continuing to exist after import.
+    const audio = new Blob([bytes], { type: file.type })
+    const buffer = await decoder.decodeAudioData(bytes)
+    if (buffer.duration < 8) throw new Error('Choose a song at least 8 seconds long.')
+    const chart = await generateChart(buffer)
+    validateChart(chart, buffer.duration)
+    $('#libraryStatus').textContent = ''
+    editSong({
+      file: audio,
+      name: file.name.replace(/\.[^.]+$/, ''),
+      duration: buffer.duration,
+      chart,
+      offset: 0,
+    })
+  } catch (err) {
+    $('#libraryStatus').textContent =
+      err.name === 'Error' ? err.message : 'Cannot decode file. Try MP3 or WAV.'
+  } finally {
+    $('#menu').inert = $('#tools').inert = false
+    renderList()
+  }
+}
+function displayChart() {
+  const chart = draft.chart
+  $('#accent').value = chart.visuals.accent
+  $('#lift').value = chart.visuals.lift
+  $('#power').value = chart.visuals.pulse
+  $('#bassGain').value = chart.visuals.bass ?? 1
+  $('#summary').textContent =
+    describeChart(chart) +
+    ' BPM   /   ' +
+    chart.beats.length +
+    ' beats   /   ' +
+    chart.cues.length +
+    ' cues'
+}
+function customized() {
+  return {
+    ...draft.chart,
+    visuals: {
+      ...draft.chart.visuals,
+      accent: $('#accent').value,
+      lift: +$('#lift').value,
+      pulse: +$('#power').value,
+      bass: +$('#bassGain').value,
+    },
+  }
+}
+function pulseEditor() {
+  if (!editor.open || !draft) return
+  const seconds = sample.currentTime - Number($('#phase').value) / 1000
+  const timing = timelineAt(draft.chart, seconds)
+  const { delta, interval, current, bassLevel, bassHit } = timing
+  const style = customized().visuals
+  const bass = (current.visuals?.bass ?? style.bass) * (bassLevel * 0.4 + bassHit * 0.45)
+  $('#beatLight').style.transform = 'rotate(45deg) scale(' + (1 + Math.min(0.85, bass)) + ')'
+  $('#beatLight').classList.toggle('lit', !sample.paused && Math.abs(delta) < 0.16 * interval)
+  $('#nowPlaying').textContent =
+    Math.round(60 / interval) + ' BPM   /   ' + current.section.toUpperCase()
+  drawChart($('#graph'), draft.chart, seconds)
+  moveArena(Math.max(0, timing.phase), timing, style)
+  return true
+}
+$('#graph').onclick = (e) => {
+  if (sample.readyState) sample.currentTime = (e.offsetX / e.target.clientWidth) * draft.duration
+}
+$('#exportChart').onclick = () => {
+  const link = document.createElement('a')
+  const data = { ...customized(), offset: Number($('#phase').value) / 1000 }
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+  )
+  link.download = $('#songName').value + '.chart.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+$('#loadChart').onclick = () => $('#chartFile').click()
+$('#chartFile').onchange = async (e) => {
+  const file = e.target.files[0]
+  if (!file) return
+  e.target.value = ''
+  try {
+    const c = JSON.parse(await file.text())
+    validateChart(c, draft.duration)
+    draft.chart = c
+    $('#phase').value = Math.round((c.offset ?? 0) * 1000)
+    displayChart()
+    $('#importNote').textContent = 'Custom chart loaded. Save to apply it.'
+  } catch (err) {
+    $('#importNote').textContent = 'Chart rejected. ' + err.message
+  }
+}
+let saving = false
+editor.oncancel = (e) => {
+  if (saving) e.preventDefault()
+}
+function editorAction(action) {
+  return async (e) => {
+    e.preventDefault()
+    if (saving || !editor.open || !editing) return
+    saving = true
+    $('#songForm').inert = true
+    $('#save').disabled = $('#remove').disabled = $('#cancel').disabled = true
+    try {
+      await action(editing)
+    } finally {
+      saving = false
+      $('#songForm').inert = false
+      $('#save').disabled = $('#remove').disabled = $('#cancel').disabled = false
+    }
+  }
+}
+$('#songForm').onsubmit = editorAction(async (target) => {
+  const position = tracks.indexOf(target)
+  const builtin = !!target.url
+  const id = builtin ? 'builtin-' + position : (target.id ?? Date.now().toString(36))
+  const meta = {
+    id,
+    added: target.added ?? Date.now(),
+    name: $('#songName').value.trim() || 'Imported song',
+    bpm: describeChart(draft.chart),
+    chart: customized(),
+    slot: builtin ? position : null,
+    offset: Number($('#phase').value) / 1000,
+    duration: draft.chart.duration,
+  }
+  const file = draft.file
+  const existing = builtin || !!target.id
+  const item = { ...meta, url: target.url }
+  try {
+    await saveSong(id, meta, file)
+    $('#libraryStatus').textContent = ''
+  } catch {
+    if (existing && !file) {
+      $('#importNote').textContent = 'Could not save changes in this browser.'
+      return
+    }
+    item.file = file
+    $('#libraryStatus').textContent = 'Storage unavailable. This import lasts until reload.'
+  }
+  if (!editor.open || editing !== target) return
+  if (existing) tracks[position] = item
+  else tracks.push(item)
+  editor.close()
+  $('#search').value = ''
+  select(existing ? position : tracks.length - 1)
+})
+$('#remove').onclick = editorAction(async (target) => {
+  if (!target.id || target.url) return
+  if ($('#remove').textContent === 'Remove') {
+    $('#remove').textContent = 'Confirm removal'
+    return
+  }
+  if (!target.file) {
+    try {
+      await saveSong(target.id, null)
+    } catch {
+      $('#importNote').textContent = 'Could not remove track.'
+      return
+    }
+  }
+  const position = tracks.indexOf(target)
+  if (!editor.open || editing !== target || position < builtinCount) return
+  tracks.splice(position, 1)
+  editor.close()
+  $('#search').value = ''
+  select(0)
+})

@@ -1,6 +1,5 @@
 let state = 'menu',
   index = 0,
-  beat = 1,
   points,
   kills,
   beatHits,
@@ -23,6 +22,26 @@ const keys = new Set(),
 const music = new Audio(),
   canvas = renderer.domElement,
   radar = $('#radar').getContext('2d')
+const songTime = mediaClock(music)
+let playbackRequest = 0
+function pauseMusic() {
+  playbackRequest++
+  music.pause()
+}
+async function playMusic() {
+  const request = ++playbackRequest
+  try {
+    await music.play()
+  } catch {
+    // Switching tracks, stopping a preview, or pausing cancels pending play.
+    if (request !== playbackRequest) return
+    if (state === 'play') stop('AUDIO ERROR')
+    else {
+      $('#listen').textContent = '▷ Preview'
+      $('#libraryStatus').textContent = 'Cannot play this audio. Try another track.'
+    }
+  }
+}
 music.volume = 0.71
 $('#volume').oninput = (e) => (music.volume = e.target.value / 100)
 camera.rotation.order = 'YXZ'
@@ -36,29 +55,7 @@ function resize() {
 }
 onresize = resize
 resize()
-function select(i) {
-  index = i
-  music.src = 'assets/' + i + '.mp3'
-  $('#listen').textContent = '▷ Preview'
-  document.querySelectorAll('.row').forEach((el, j) => el.classList.toggle('selected', i == j))
-}
-tracks.forEach(({ name, bpm }, i) => {
-  const btn = document.createElement('button')
-  btn.className = 'row'
-  btn.innerHTML = '<span>0' + (i + 1) + '</span><b>' + name + '</b><small>' + bpm + ' BPM</small>'
-  btn.onclick = () => select(i)
-  $('#list').append(btn)
-})
-select(0)
-$('#listen').onclick = () => {
-  if (music.paused) {
-    const track = tracks[index]
-    const drop = track.sections.find((section) => section[1] === 'drop')
-    music.currentTime = drop ? (drop[0] * 60) / track.bpm : 0
-    music.play()
-    $('#listen').textContent = 'Ⅱ Stop'
-  } else select(index)
-}
+loadLibrary()
 $('#full').onclick = () =>
   document.fullscreenElement
     ? document.exitFullscreen()
@@ -101,7 +98,10 @@ function mode(s) {
 function clearActors() {
   for (const n of actors) n.obj.removeFromParent()
   actors.length = 0
-  for (const h of hazards) h.obj.removeFromParent()
+  for (const h of hazards) {
+    if (h.wave) h.obj.geometry.dispose()
+    h.obj.removeFromParent()
+  }
   hazards.length = 0
 }
 function start() {
@@ -109,7 +109,6 @@ function start() {
   ac.resume()
   clearActors()
   shards.forEach((s) => (s.born = undefined))
-  beat = 60 / tracks[index].bpm
   nextSpawn = points = kills = beatHits = speedScore = previous = yaw = pitch = kick = walk = 0
   hurtUntil = lastShot = -1
   resetMotion()
@@ -117,14 +116,14 @@ function start() {
   health = level.hp
   player.set(0, 0, 3)
   music.currentTime = 0
-  music.play()
   mode('play')
+  playMusic()
   feedback('PERFECT  ×3 DMG     /     CLOSE  ×2 DMG     /     RIGHT CLICK  DASH', 2.2)
   update(0)
 }
 $('#play').onclick = start
 function stop(title, pause = false) {
-  music.pause()
+  pauseMusic()
   mode(pause ? 'pause' : 'end')
   $('h2').textContent = title
   $('#overlay p').textContent =
@@ -141,7 +140,7 @@ function stop(title, pause = false) {
 }
 function resume() {
   mode('play')
-  music.play()
+  playMusic()
 }
 $('#again').onclick = () => (state === 'pause' ? resume() : start())
 $('#back').onclick = () => {
@@ -155,17 +154,13 @@ function pause() {
 music.onended = () => (state === 'play' ? stop('SHIFT COMPLETE') : select(index))
 function feedback(msg, duration = 0.51) {
   $('#feedback').textContent = msg
-  feedbackUntil = music.currentTime + duration
-}
-// LAME's raw stream has a short encoder lead-in. Offset is adjustable on pause.
-function deltaBeat(t) {
-  const time = t - 0.025 - Number($('#offset').value) / 1000
-  return time - Math.round(time / beat) * beat
+  feedbackUntil = songTime() + duration
 }
 function grade(t) {
-  const error = Math.abs(deltaBeat(t))
-  if (error <= Math.min(0.045, 0.16 * beat) * level.window) return 2
-  if (error <= Math.min(0.09, 0.325 * beat) * level.window) return 1
+  const { delta, interval } = playhead(t)
+  const error = Math.abs(delta)
+  if (error <= Math.min(0.045, 0.16 * interval) * level.window) return 2
+  if (error <= Math.min(0.09, 0.325 * interval) * level.window) return 1
   return 0
 }
 const shards = Array.from({ length: 24 }, () => gem(scene, red, 0, 0, 0, 0, 0, 0))
@@ -205,16 +200,23 @@ function distanceToBody(origin, dir, center, r, h, bottom = 0) {
   return near <= far ? near : Infinity
 }
 function shoot() {
-  const now = music.currentTime
+  const now = songTime()
   if (now - lastShot < 0.118) return
   lastShot = now
   kick = 1
   camera.updateMatrixWorld()
-  const ray = new V(aim.x, aim.y, 0.5).unproject(camera).sub(camera.position).normalize()
+  const ray = camera.getWorldDirection(new V())
   let target,
     range = Infinity
+  for (let d = 0.15; d <= radius * 2; d += 0.15) {
+    const sample = camera.position.clone().addScaledVector(ray, d)
+    if (sample.y < ground(sample)) {
+      range = d
+      break
+    }
+  }
   for (const pillar of pillars)
-    range = Math.min(range, distanceToBody(camera.position, ray, pillar, 1, 2.57))
+    range = Math.min(range, distanceToBody(camera.position, ray, pillar, 1, 2.57, ground(pillar)))
   for (const n of actors) {
     const hit = distanceToBody(camera.position, ray, n.obj.position, n.type.r, n.type.h, n.bottom)
     if (hit < range) {
@@ -246,13 +248,23 @@ function shoot() {
   }
   feedback(msg)
 }
-function moveBody(pos, delta, r) {
+function moveBody(pos, delta, r, feet = 0) {
   pos.add(delta)
+  pos.y = 0
+  let support = 0
   for (const pillar of pillars) {
     const offset = pos.clone().sub(pillar)
-    if (offset.lengthSq() < (1.07 + r) ** 2) pos.copy(pillar).add(offset.setLength(1.07 + r))
+    if (offset.lengthSq() >= (1.07 + r) ** 2) continue
+    const cap = ground(pillar) + 2.57
+    if (feet >= cap - 0.001) {
+      support = cap
+      continue
+    }
+    if (!offset.lengthSq()) offset.x = 1
+    pos.copy(pillar).add(offset.setLength(1.07 + r))
   }
   pos.clampLength(0, radius - r)
+  return Math.max(support, ground(pos))
 }
 function drawRadar() {
   const ctx = radar
@@ -272,7 +284,7 @@ function drawRadar() {
   ctx.fillStyle = '#b9ffff33'
   ctx.fill()
   function mark(pos, r, fill) {
-    const v = pos.clone().sub(player).multiplyScalar(5.35).clampLength(0, 107)
+    const v = pos.clone().sub(player).setY(0).multiplyScalar(5.35).clampLength(0, 107)
     dot(v.dot(side), -v.dot(forward), r, fill)
   }
   for (const p of pillars) mark(p, 6, '#7f98ae')
@@ -302,26 +314,43 @@ function update(now) {
   }
   if (now > feedbackUntil) $('#feedback').textContent = ''
   $('#health').textContent = '▰'.repeat(health) + '▱'.repeat(level.hp - health)
-  $('#time').textContent = Math.max(0, Math.ceil(tracks[index].beats * beat - now)) + 's'
+  $('#time').textContent = Math.max(0, Math.ceil(tracks[index].chart.duration - now)) + 's'
   $('#score').textContent = String(points).padStart(6, '0')
   $('#combo').textContent = kills + ' KILLS'
-  $('#bar').style.width = Math.min(100, (now / (tracks[index].beats * beat)) * 100) + '%'
-  const tier = grade(now)
+  $('#bar').style.width = Math.min(100, (now / tracks[index].chart.duration) * 100) + '%'
+  const tier = grade(now),
+    timing = playhead(now)
   $('#game').classList.toggle('sync', tier === 1)
   $('#game').classList.toggle('perfect', tier === 2)
   $('#game').classList.toggle('hurt', now < hurtUntil)
-  $('#cross').style.setProperty('--ring', 10 + Math.abs(deltaBeat(now) / beat) * 36 + 'px')
+  $('#cross').style.setProperty(
+    '--ring',
+    10 + Math.min(0.5, Math.abs(timing.delta / timing.interval)) * 36 + 'px',
+  )
+  $('#speed').textContent =
+    Math.round(velocity.length()) +
+    ' M/S' +
+    (!grounded ? '  /  AIR' : now < slideUntil ? '  /  SLIDE' : '')
   $('#dash').textContent =
-    now >= dashReady ? 'DASH READY' : 'DASH  ' + (dashReady - now).toFixed(1) + 's'
-  $('#dash').classList.toggle('ready', now >= dashReady)
-  $('#mode').textContent = locked ? '' : 'CURSOR AIM    /    L TO CAPTURE MOUSE'
+    !grounded && airDash
+      ? 'LAND TO RECHARGE'
+      : now >= dashReady
+        ? 'DASH READY'
+        : 'DASH  ' + (dashReady - now).toFixed(1) + 's'
+  $('#dash').classList.toggle('ready', now >= dashReady && (grounded || !airDash))
+  $('#mode').textContent = locked ? '' : 'CLICK OR PRESS L TO CAPTURE MOUSE'
   $('#cross').style.transform = 'translate(-50%,-50%) scale(' + (1 + 0.34 * kick) + ')'
   drawRadar()
 }
 mode('menu')
 renderer.setAnimationLoop((ms) => {
   const menu = state === 'menu',
-    t = menu ? ms * 0.001 : music.currentTime
+    now = songTime(),
+    t = menu ? ms * 0.001 : now
+  if (!pulseEditor()) {
+    const timing = menu && music.paused ? null : playhead(now)
+    moveArena(Math.max(0, timing?.phase ?? 0), timing, tracks[index].chart.visuals)
+  }
   if (state === 'play') update(t)
   sky.position.x = menu ? -9 : 0
   hand.rotation.z = (-t * Math.PI) / 30
@@ -333,8 +362,8 @@ renderer.setAnimationLoop((ms) => {
     -0.36 + kick * 0.04,
   )
   weapon.rotation.set(
-    0.13 + kick * 0.32 + (menu ? 0 : aim.y * 0.42),
-    0.19 - (menu ? 0 : aim.x * 0.55),
+    0.13 + kick * 0.32,
+    0.19,
     -0.12 - (state === 'play' && t < slideUntil ? 0.48 : 0),
   )
   for (const shard of shards) {

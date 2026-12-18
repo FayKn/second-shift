@@ -209,8 +209,10 @@
         inset: 8px;
         background: #111;
       }
-      body.active {
+      body.active.locked {
         cursor: none;
+      }
+      body.active {
         touch-action: none;
         user-select: none;
       }
@@ -359,13 +361,187 @@
       #overlay {
         padding-top: 17vh;
       }
+      #libraryBar {
+        display: flex;
+        gap: 0.65vh;
+        width: min(45vh, 85vw);
+        height: 4.7vh;
+        margin-top: 1.15vh;
+      }
+      #search {
+        min-width: 0;
+        flex: 1;
+        background: #ffffffdf;
+        border: none;
+        padding: 0 1.4vh;
+        font: 600 1.7vh Arial;
+        color: #101827;
+      }
+      #libraryBar button,
+      #editor button {
+        background: #101827;
+        color: white;
+        font: 2.1vh fast;
+        padding: 0.65vh 1.65vh;
+        text-transform: uppercase;
+      }
+      #list {
+        height: 24vh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #101827 transparent;
+        margin: 0.85vh 0 1.35vh;
+      }
+      #list b {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #list small {
+        white-space: nowrap;
+      }
+      #libraryStatus {
+        font-size: 1.4vh;
+        margin-top: 0.4vh;
+        max-width: 45vh;
+      }
+      h1 {
+        font-size: min(13.4vh, 20vw);
+        margin: 3vh 0 3.2vh -0.5vh;
+      }
+      button:disabled {
+        opacity: 0.52;
+        cursor: default;
+      }
+      #speed {
+        position: absolute;
+        bottom: 12vh;
+        left: 50%;
+        transform: translateX(-50%);
+        font: 2.7vh fast;
+        color: #101827;
+        text-shadow:
+          0 0 4px white,
+          0 1px 3px white;
+      }
+      #editor {
+        width: min(54vh, 92vw);
+        border: 0;
+        background: #effdff;
+        color: #101827;
+        padding: 3.2vh;
+      }
+      #editor::backdrop {
+        background: #10182799;
+        backdrop-filter: blur(7px);
+      }
+      #editor h2 {
+        font: 6vh/0.95 fast;
+        margin: 0 0 2.4vh;
+        text-transform: uppercase;
+      }
+      #editor label {
+        display: grid;
+        gap: 0.7vh;
+        min-width: 0;
+        flex: 1;
+        font-size: 1.65vh;
+      }
+      #editor input {
+        min-width: 0;
+        background: white;
+        border: 1px solid #c5dbe2;
+        padding: 1vh;
+        color: #101827;
+        font: 600 2vh Arial;
+      }
+      #editor audio {
+        display: block;
+        width: 100%;
+        margin: 1vh 0;
+        max-height: 7vh;
+      }
+      #editor .pair {
+        display: flex;
+        gap: 1vh;
+        margin-top: 1.5vh;
+        align-items: center;
+      }
+      #editor #save,
+      #libraryBar #import {
+        background: var(--red);
+      }
+      #editor #save {
+        margin-left: auto;
+      }
+      #editor #remove {
+        background: none;
+        color: var(--red);
+        padding: 0;
+      }
+      #beatLight {
+        background: #c9dce6;
+        width: 2.25vh;
+        height: 2.25vh;
+        transform: rotate(45deg);
+        margin: 0 1vh 0 auto;
+      }
+      #beatLight.lit {
+        background: var(--red);
+      }
+      #editor p {
+        font: 1.7vh/1.45 Arial;
+      }
+      #overlay p {
+        max-width: 90%;
+        margin: auto;
+        overflow-wrap: anywhere;
+      }
+      #editor {
+        width: min(68vh, 94vw);
+        max-height: 94vh;
+      }
+      #editor input {
+        width: 100%;
+        accent-color: var(--red);
+      }
+      #editor input[type='color'] {
+        height: 4.7vh;
+        padding: 0.35vh;
+      }
+      #graph {
+        position: static;
+        display: block;
+        width: 100%;
+        height: 11vh;
+        cursor: pointer;
+        margin-top: 1.6vh;
+      }
+      #nowPlaying {
+        margin-right: auto;
+      }
+      #summary {
+        white-space: pre;
+      }
     </style>
   </head>
   <body>
     <section id="menu">
       <header><i class="logo"></i> On the clock</header>
       <h1>SECOND<br /><em>SHIFT</em></h1>
-      <div class="label">Select track</div>
+      <div class="label">Track library</div>
+      <div id="libraryBar">
+        <input
+          type="search"
+          id="search"
+          placeholder="Search title or BPM"
+          aria-label="Search tracks"
+        />
+        <button id="edit" hidden>Edit</button><button id="import">+ Import</button>
+        <input hidden type="file" id="audioFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" />
+      </div>
+      <div role="status" id="libraryStatus"></div>
       <div id="list"></div>
       <div class="label">Difficulty</div>
       <div id="difficulty"></div>
@@ -377,7 +553,38 @@
     <div id="tools">
       <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
     </div>
+    <dialog id="editor" aria-labelledby="editorTitle">
+      <form id="songForm">
+        <h2 id="editorTitle">Track timing</h2>
+        <label>Title<input id="songName" required maxlength="120" /></label>
+        <div class="pair"><span id="summary"></span><i id="beatLight"></i></div>
+        <canvas id="graph" aria-label="Track energy and beats. Click to seek."></canvas>
+        <div class="pair">
+          <span id="nowPlaying"></span>
+          <button type="button" id="exportChart">Export JSON</button>
+          <button type="button" id="loadChart">Load JSON</button>
+          <input type="file" id="chartFile" hidden accept=".json" />
+        </div>
+        <div class="pair">
+          <label
+            >Offset (ms)<input id="phase" required type="number" min="-5000" max="5000"
+          /></label>
+          <label>Accent<input id="accent" type="color" /></label>
+          <label>Lift<input id="lift" type="range" min="0" max="2" step=".05" /></label>
+          <label>Pulse<input id="power" type="range" min="0" max="2" step=".05" /></label>
+          <label>Bass<input id="bassGain" type="range" min="0" max="2" step=".05" value="1" /></label>
+        </div>
+        <audio id="sample" controls></audio>
+        <p id="importNote"></p>
+        <div class="pair">
+          <button type="button" id="remove">Remove</button
+          ><button type="button" id="cancel">Cancel</button
+          ><button type="submit" id="save">Save track</button>
+        </div>
+      </form>
+    </dialog>
     <div id="game" hidden>
+      <div id="speed"></div>
       <canvas id="radar" width="240" height="240"></canvas>
       <div id="health"></div>
       <div id="dash"></div>
@@ -394,15 +601,10 @@
       <div id="rules">
         WASD move • Shift slide • Space jump • Left click fire • Right click or E dash<br />
         Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
-        Slide under bolts, dash away from charges and jump the Heavy’s shockwaves.
+        Dash within 0.2 s of sliding, then jump to keep speed. Steer with WASD and dash once in the
+        air.
       </div>
       <div id="settings">
-        <label
-          >Mouse aim<select id="mouseMode">
-            <option value="lock">Free look</option>
-            <option value="cursor">Cursor + edge turn</option>
-          </select></label
-        >
         <label>Sensitivity<input id="sens" type="range" min="25" max="220" value="100" /></label>
         <label
           >Beat offset (ms)<input id="offset" type="number" min="-150" max="150" value="0" step="5"
@@ -423,6 +625,10 @@
     <script src="arena.js"></script>
     <script src="controls.js"></script>
     <script src="enemies.js"></script>
+    <script src="analysis.js"></script>
+    <script src="timeline.js"></script>
+    <script src="chart-view.js"></script>
+    <script src="library.js"></script>
     <script src="game.js"></script>
   </body>
 </html>

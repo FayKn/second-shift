@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parent
-files = ['index.html', 'models.js', 'arena.js', 'game.js', 'controls.js', 'enemies.js', 'three.min.js', 'THREE-LICENSE',
+files = ['index.html', 'models.js', 'arena.js', 'game.js', 'controls.js','library.js','timeline.js','analysis.js','chart-view.js', 'enemies.js', 'three.min.js', 'THREE-LICENSE',
          'assets/title.ttf', 'assets/OFL.txt', 'assets/models.js']
 files += [f'assets/{i}.{ext}' for i in range(3) for ext in ('js', 'mp3')]
 with ZipFile(root / 'second-shift.zip', 'w', compression=ZIP_DEFLATED) as archive:

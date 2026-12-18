@@ -1,0 +1,143 @@
+// Some browsers report the same playback position for several frames.
+// Interpolate only between live audio ticks and never run ahead by over 50ms.
+function mediaClock(media) {
+  let anchor,
+    stamp,
+    last,
+    running = false
+  for (const event of ['pause', 'seeking', 'waiting', 'loadstart', 'ended', 'playing', 'seeked']) {
+    media.addEventListener(event, () => {
+      running = event === 'playing' || (event === 'seeked' && !media.paused)
+      anchor = undefined
+    })
+  }
+  return (now = performance.now()) => {
+    const raw = media.currentTime
+    if (!running || media.paused || media.seeking || media.readyState < 3) {
+      anchor = undefined
+      return raw
+    }
+    if (anchor !== raw) {
+      if (anchor === undefined || raw < anchor) last = raw
+      anchor = raw
+      stamp = now
+    }
+    last = Math.max(last, raw + Math.min(0.05, (now - stamp) / 1000))
+    return last
+  }
+}
+
+// Locate adjacent real beat timestamps. Extrapolate only the visual phase
+// outside the analyzed range, never award a timing bonus for a phantom beat.
+function timelineAt(chart, time) {
+  const beats = chart.beats
+  let lo = 0,
+    hi = beats.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (beats[mid].time <= time) lo = mid
+    else hi = mid
+  }
+  const current = beats[lo],
+    next = beats[hi]
+  const interval = next.time - current.time
+  const fraction = (time - current.time) / interval
+  const envelope = chart.bassEnvelope
+  let bassLevel = 0,
+    bassHit = 0
+  if (time >= 0 && time < chart.duration) {
+    if (envelope) {
+      const frame = time * 50,
+        i = Math.floor(frame)
+      const sample = (values) =>
+        values[i] + ((values[i + 1] ?? values[i]) - values[i]) * (frame - i)
+      bassLevel = sample(envelope.level)
+      bassHit = sample(envelope.hit)
+    } else if (fraction >= 0) {
+      // Older charts have one measurement per beat.
+      bassLevel = current.bass + (next.bass - current.bass) * Math.min(1, fraction)
+    }
+  }
+  return {
+    bassLevel,
+    bassHit,
+    current: fraction >= 1 ? next : current,
+    next,
+    interval,
+    phase: lo + fraction,
+    delta: time - (fraction > 0.5 ? next : current).time,
+  }
+}
+function timingOffset() {
+  return tracks[index].offset + Number($('#offset').value) / 1000
+}
+function playhead(t) {
+  return timelineAt(tracks[index].chart, t - timingOffset())
+}
+function describeChart(chart) {
+  const tempos = chart.beats
+    .slice(1)
+    .map((b, i) => 60 / (b.time - chart.beats[i].time))
+    .sort((a, b) => a - b)
+  const at = (q) => Math.round(tempos[Math.floor(tempos.length * q)])
+  return at(0.9) - at(0.1) > 9 ? at(0.1) + '–' + at(0.9) : String(at(0.5))
+}
+
+function validateChart(chart, duration) {
+  const within = (n, a, b) => Number.isFinite(n) && n >= a && n <= b
+  if (
+    chart.version !== 1 ||
+    !within(chart.duration, duration - 0.2, duration + 0.2) ||
+    !within(chart.offset ?? 0, -5, 5)
+  )
+    throw Error('Check the version, offset and song duration.')
+  const { beats, cues, visuals } = chart
+  if (chart.bassEnvelope !== undefined) {
+    for (const key of ['level', 'hit']) {
+      const samples = chart.bassEnvelope?.[key]
+      if (
+        !Array.isArray(samples) ||
+        samples.length !== Math.ceil(chart.duration * 50) ||
+        !samples.every((value) => within(value, 0, 1))
+      )
+        throw Error('Check bass envelope samples.')
+    }
+  }
+  if (!Array.isArray(beats) || beats.length < 2 || !Array.isArray(cues) || !cues.length)
+    throw Error('Missing beats or cues.')
+  let previous = -1
+  for (const beat of beats) {
+    if (
+      !within(beat.time, Math.max(0, previous + 0.075), duration) ||
+      !['bass', 'treble', 'energy', 'onset', 'density'].every((k) => within(beat[k], 0, 1)) ||
+      typeof beat.section !== 'string'
+    )
+      throw Error('Check beat order, timing and signal values.')
+    previous = beat.time
+  }
+  previous = 0
+  for (const cue of cues) {
+    if (
+      !within(cue.time, previous, duration) ||
+      typeof cue.type !== 'string' ||
+      !Object.hasOwn(types, cue.type) ||
+      (cue.force !== undefined && typeof cue.force !== 'boolean') ||
+      !within(cue.bearing, -2, 2) ||
+      !within(cue.depth, 0, 2)
+    )
+      throw Error('Check enemy type, cue order and position.')
+    previous = cue.time
+  }
+  function validateVisuals(style) {
+    if (
+      typeof style?.accent !== 'string' ||
+      !/^#[a-f0-9]{6}$/i.test(style.accent) ||
+      !within(style.lift, 0, 2) ||
+      !within(style.bass ?? 1, 0, 2) ||
+      !within(style.pulse, 0, 2)
+    )
+      throw Error('Check chart visuals.')
+  }
+  validateVisuals(visuals)
+  for (const beat of beats) if (beat.visuals) validateVisuals({ ...visuals, ...beat.visuals })
+}

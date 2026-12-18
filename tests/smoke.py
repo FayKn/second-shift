@@ -1,14 +1,18 @@
 """Run from the repo root with Playwright and its Chromium browser installed."""
+import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from tempfile import TemporaryDirectory
+from tempo_fixture import make_fixture
 
 checks = """() => {
  music.pause()
  const check=(v,msg)=>{if(!v)throw Error(msg)}
- const cue=beat*8+.025
+ const chart=tracks[index].chart,beat=60/tracks[index].bpm
+ const cue=chart.cues[0].time+.025001
  check(grade(cue)===2&&grade(cue+.22*beat)===1&&grade(cue+.48*beat)===0,'timing tiers')
  check(health===level.hp,'difficulty health')
- check(Math.abs(music.duration-tracks[index].beats*beat)<.15,'audio length')
+ check(Math.abs(music.duration-chart.duration)<.15,'audio length')
  music.currentTime=cue
  update(cue)
  check(actors.length===1,'first spawn')
@@ -40,6 +44,7 @@ checks = """() => {
  launch(shooter,at)
  for(let i=0;i<180;i++)updateHazards(.01,at+i*.01)
  check(health===before-1,'bolt')
+ check(velocity.y===0&&player.y===0,'flat knockback')
  invulnerable=0
  launch(shooter,at)
  slide();movePlayer(.01,at)
@@ -60,7 +65,12 @@ checks = """() => {
  const charger=spawn([0,0,0],at,0,'Charger')
  advance(charger,.01,at+1.3)
  check(charger.path.visible,'charge warning')
- advance(charger,.01,charger.fire+.01)
+ $('#offset').value=100
+ const release=charger.fire+timingOffset()
+ advance(charger,.01,release-.01)
+ check(charger.path.visible&&grade(release)===2,'calibrated attack')
+ advance(charger,.01,release+.01)
+ $('#offset').value=0
  check(charger.rush>0,'lunge')
  clearActors()
  resetMotion()
@@ -74,8 +84,8 @@ checks = """() => {
  player.set(0,0,3)
  health=level.hp
  let kinds=new Set(),total=0
- for(let b=0;b<tracks[index].beats;b+=2){
-    schedule(b*beat+.001)
+ for(const cue of chart.cues){
+    schedule(cue.time+.026)
     for(const n of actors){kinds.add(n.name);total++}
     clearActors()
  }
@@ -90,6 +100,64 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('index.html').resolve().as_uri())
     page.set_default_timeout(7000)
+    assert page.evaluate("""() => {
+      for (const {chart} of tracks) {
+        validateChart(chart, chart.duration)
+        const {bassEnvelope, ...legacy}=chart
+        validateChart(legacy,legacy.duration)
+        const time=chart.beats[40].time
+        if(timelineAt(legacy,time).bassLevel!==chart.beats[40].bass)return false
+        const timing=timelineAt(chart,time)
+        const shard=shardsAbove[0]
+        moveArena(40,timing,{...chart.visuals,bass:0})
+        const base=shard.scale.x, floor=bankHeight, fin=fins[0].position.y
+        const skyY=skyline.instanceMatrix.array[13]
+        moveArena(40,timing,chart.visuals)
+        if(shard.scale.x<base*1.5 || shard.position.y-shard.scale.y<=2.57 ||
+            floor!==bankHeight || fins[0].position.y<=fin || skyline.instanceMatrix.array[13]>=skyY)
+          return false
+        const peak=shard.scale.x
+        moveArena(40.65,{...timing,bassHit:0},chart.visuals)
+        if(shard.scale.x>=peak||shard.scale.x<=base)return false
+        moveArena(40.65,{...timing,bassHit:1},chart.visuals)
+        if(shard.scale.x<=peak)return false
+      }
+      return true
+    }""")
+    print('Crystal, skyline, bass gain and legacy chart checks passed')
+    assert page.evaluate("""() => {
+      const media=Object.assign(new EventTarget(),{currentTime:1,readyState:4})
+      const read=mediaClock(media)
+      media.dispatchEvent(new Event('playing'))
+      if(read(0)!==1 || read(20)!==1.02 || read(90)!==1.05)return false
+      media.currentTime=1.04
+      if(read(95)!==1.05)return false
+      media.dispatchEvent(new Event('waiting'))
+      if(read(150)!==1.04)return false
+      media.currentTime=0
+      media.seeking=true
+      return read(200)===0
+    }""")
+    # One channel carries only offbeat hats, the other only kicks.
+    assert page.evaluate("""async () => {
+      const rate=22050
+      const buffer=new AudioBuffer({numberOfChannels:2,length:rate*20,sampleRate:rate})
+      const hats=buffer.getChannelData(0), kick=buffer.getChannelData(1)
+      for (const [start,bpm] of [[0,90],[10,140]]) {
+        for(let t=start+.1;t<start+10;t+=60/bpm){
+          for(let j=0;j<2500;j++){
+            const x=j/rate
+            kick[Math.round(t*rate)+j]=.78*Math.sin(2*Math.PI*62*x)*Math.exp(-22*x)
+            hats[Math.round((t+30/bpm)*rate)+j]=.46*Math.sin(2*Math.PI*7400*x)*Math.exp(-85*x)
+          }
+        }
+      }
+      const c=await generateChart(buffer)
+      const times=c.beats.map(b=>b.time)
+      return [1,5,8,12,16,19].every(t=>Math.abs(60/timelineAt(c,t).interval-(t<10?90:140))<3)
+        && Math.abs(times[0]-.1)<.02 && times.length===39
+    }""")
+    print('Stereo beat tracking and clock passed')
     for song in range(3):
         page.click(f'.row:nth-child({song+1})')
         page.click('#listen')
@@ -113,15 +181,127 @@ with sync_playwright() as pw:
     page.keyboard.press('Space')
     page.wait_for_function("height>.1")
     page.keyboard.press('Escape')
-    page.select_option('#mouseMode','cursor')
     page.click('#again')
-    page.wait_for_function("state==='play'&&!locked")
-    page.mouse.move(300,220)
-    page.wait_for_function("aim.x<-.3")
+    page.wait_for_function("state==='play'&&locked")
+    assert page.locator('#mouseMode').count()==0
     page.mouse.click(300,220)
     page.wait_for_function("lastShot>0")
     page.evaluate("music.currentTime=music.duration-.15")
     page.wait_for_function("state==='end'")
     assert page.inner_text('h2')=='SHIFT COMPLETE'
+    page.click('#back')
+    with TemporaryDirectory() as folder:
+        wav=make_fixture(Path(folder)/'variable.wav')
+        page.set_input_files('#audioFile',wav)
+        page.wait_for_selector('#editor[open]',timeout=18000)
+    print(page.inner_text('#summary'))
+    assert page.evaluate('''() => {
+      const c=draft.chart
+      validateChart(c,c.duration)
+      const tempos=[4,12,24].map(t=>60/timelineAt(c,t).interval)
+      const at=t=>timelineAt(c,t).current
+      return c.beats.length===90&&tempos.every((v,i)=>Math.abs(v-[120,180,240][i])<5)&&
+        at(15).energy<at(12).energy&&at(25).treble>at(5).treble
+    }''')
+    page.evaluate("$('#bassGain').value='1.5'")
+    with page.expect_download() as downloaded:
+        page.click('#exportChart')
+    page.set_input_files('#chartFile',{'name':'bad.json','mimeType':'application/json','buffer':b'{}'})
+    page.wait_for_function("document.querySelector('#importNote').textContent.includes('rejected')")
+    chart=json.loads(downloaded.value.path().read_text())
+    assert chart['visuals']['bass']==1.5 and len(chart['bassEnvelope']['level'])==1500
+    chart['beats'][0]['visuals']={'lift':0,'accent':'#ff00ff'}
+    chart['cues'][1]['force']=True
+    chart['cues'][1]['time']=chart['cues'][0]['time']
+    page.set_input_files('#chartFile',{'name':'authored.json','mimeType':'application/json',
+                                      'buffer':json.dumps(chart).encode()})
+    page.wait_for_function("document.querySelector('#importNote').textContent.includes('loaded')")
+    page.fill('#songName','Import test')
+    page.fill('#phase','0')
+    page.evaluate("""()=>{
+      $('#songForm').requestSubmit()
+      $('#songForm').requestSubmit()
+      $('#cancel').click()
+    }""")
+    page.wait_for_function('index===3&&!!music.src')
+    assert page.evaluate("""async ()=>{
+      const songs=await readStore('songs')
+      const audio=await readStore('audio')
+      if (songs.length!==1 || audio.length!==1) return false
+      await saveSong('builtin-9',{...songs[0],slot:9,id:'builtin-9',added:0})
+      await saveSong('bad',{...songs[0],id:'bad',chart:{},added:1})
+      return true
+    }""")
+    page.reload()
+    page.wait_for_function('tracks.length===4')
+    page.fill('#search','Import test')
+    page.click('.row')
+    page.click('#play')
+    page.wait_for_function('locked && music.currentTime>.1')
+    print(page.evaluate("""()=>{
+      music.pause()
+      const check=(v,msg)=>{if(!v)throw Error(msg)}
+      const now=music.currentTime
+      const chart=tracks[index].chart
+      check(chart.cues.length>12,'generated chart')
+      check(chart.visuals.bass===1.5&&chart.bassEnvelope.hit.length===1500,'persisted bass')
+      moveArena(0,timelineAt(chart,.1),chart.visuals)
+      check(bankHeight===3.6&&beacon.color.g===0,'beat visual override')
+      $('#offset').value=125
+      schedule(chart.cues[0].time)
+      check(!actors.length,'calibrated spawn wait')
+      schedule(chart.cues[0].time+.126)
+      $('#offset').value=0
+      check(actors.length===2,'custom simultaneous spawn')
+      clearActors()
+      for(const t of [4.1,12.1,24.1])check(grade(t)===2,'local perfect '+t)
+      check(grade(4.35)===0&&grade(24.35)===2,'variable timing')
+      player.set(0,0,6);slide();dash()
+      check(velocity.length()>=34,'slide dash')
+      jump(now)
+      for(let i=0;i<15;i++)movePlayer(.01,now+i*.01)
+      check(height>.5&&velocity.length()>33,'momentum carry')
+      keys.add('KeyD')
+      const vx=velocity.x
+      for(let i=15;i<25;i++)movePlayer(.01,now+i*.01)
+      check(velocity.x>vx,'air strafe')
+      keys.clear()
+      dashReady=0;dash()
+      check(airDash,'air dash')
+      dashReady=0;dash()
+      check(!dashReady,'one dash per jump')
+      resetMotion()
+      player.set(0,0,-25)
+      moveArena(0);movePlayer(.01,now)
+      const bottom=height
+      moveArena(4);movePlayer(.01,now)
+      check(height>bottom+1&&bottom>4,'moving banks')
+      check(camera.position.y>height+1.5,'elevated camera')
+      const n=spawn([0,0,0],now,0)
+      n.obj.position.set(0,0,15)
+      advance(n,0,now)
+      check(n.bottom===terrace,'raised enemy')
+      const cap=pillars[0],pass=cap.clone().add(new V(0,0,1.51))
+      const top=moveBody(pass,new V(0,0,-1.51),.38,4)
+      check(top===2.57&&pass.distanceTo(cap)<.01,'pass above pillar')
+      player.set(0,0,-10);height=ground(player);velocity.set(0,0,-38)
+      jump(now)
+      movePlayer(.01,now+.01)
+      check(height>ground(player)&&!grounded,'ramp jump')
+      return 'Slide, air control, terrain and import passed'
+    }"""))
+    page.keyboard.press('Escape')
+    page.click('#back')
+    page.click('#edit')
+    page.click('#remove')
+    page.evaluate("""()=>{$('#remove').click();$('#remove').click()}""")
+    page.wait_for_function('tracks.length===3 && !saving')
+    assert page.evaluate("""async () => !((await readStore('audio')).length)
+      && tracks.every((t,i)=>t.url==='assets/'+i+'.mp3')""")
+    page.evaluate("()=>{music.play=()=>Promise.reject(new Error('simulated failure'))}")
+    page.click('#listen')
+    page.wait_for_function("$('#libraryStatus').textContent.includes('Cannot play')")
+    page.click('#play')
+    page.wait_for_function("state==='end' && $('h2').textContent==='AUDIO ERROR'")
     assert not errors,errors
     print('Input, resume and finish passed')

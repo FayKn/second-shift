@@ -1,6 +1,7 @@
 """Render three original tracks and their spawn charts. Needs NumPy, SciPy and lameenc."""
 from pathlib import Path
 import json
+import subprocess
 import lameenc
 import numpy as np
 from scipy import signal
@@ -85,7 +86,7 @@ def render(k, title, bpm, bars, key, roots, hook):
             put(at+1.5,part,.16*level,.56,music)
 
     sections=[]
-    events=[]
+
     for bar in range(bars):
         b=bar*4
         chord=roots[(bar//2)%4]
@@ -126,7 +127,7 @@ def render(k, title, bpm, bars, key, roots, hook):
             if gap and heavy:
                 for j in range(3): put(at+j/4,punch[::2],.59-.08*j)
             if 8<=at<(bars-1)*4 and i%2==0:
-                events.append([at,int(rng.integers(-2,3)),int(rng.integers(3)),section])
+                rng.integers([-2,0],[3,3])  # Preserve the noise seed of the original mix.
         # Each phrase has a different rhythm, timbre and answer at its cadence.
         pattern=[[0,1.5,2,3],[0,.5,1.5,2.5,3],[0,1,2.5,3.5]][k]
         if bar%2: pattern=[[0,1,2,2.5,3.5],[0,.75,1.5,2,3,3.5],[0,1.5,2,3]][k]
@@ -157,7 +158,10 @@ def render(k, title, bpm, bars, key, roots, hook):
     encoder.set_quality(2)
     encoder.set_in_sample_rate(R)
     (OUT/f'{k}.mp3').write_bytes(encoder.encode((mix*32767).astype('<i2').tobytes())+encoder.flush())
-    chart=dict(name=title,bpm=bpm,beats=bars*4,sections=sections,events=events)
+    samples = mix.mean(axis=1).astype('<f4')
+    result = subprocess.run(['node', str(OUT.parent/'analysis.js'),str(R),str(bpm),str(bars*4)],
+                            input=samples.tobytes(),capture_output=True,check=True)
+    chart=dict(name=title,bpm=bpm,chart=json.loads(result.stdout))
     (OUT/f'{k}.js').write_text('tracks.push('+json.dumps(chart)+')\n')
 
 if __name__=='__main__':
