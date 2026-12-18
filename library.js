@@ -78,7 +78,7 @@ async function select(i) {
     URL.revokeObjectURL(currentUrl)
     currentUrl = null
   }
-  $('#listen').textContent = '▷ Preview'
+  previewBlocked = false
   $('#listen').disabled = true
   const song = tracks[i]
   renderList()
@@ -93,23 +93,56 @@ async function select(i) {
     }
     $('#listen').disabled = false
     $('#play').disabled = !$('#list .selected')
+    startPreview()
   } catch {
+    if (token !== sourceToken) return
     $('#libraryStatus').textContent = 'Audio missing. Reimport the file.'
   }
 }
 $('#search').oninput = renderList
-$('#listen').onclick = () => {
-  if (!music.paused) {
-    pauseMusic()
-    $('#listen').textContent = '▷ Preview'
+const listen = $('#listen')
+let previewEnabled = true,
+  previewBlocked = false
+function startPreview() {
+  if (
+    !previewEnabled ||
+    state !== 'menu' ||
+    listen.disabled ||
+    editor.open ||
+    $('#menu').inert ||
+    !music.paused
+  )
     return
-  }
-  const track = tracks[index],
-    drop = track.chart.beats.find((b) => b.section === 'drop' && b.time > 5)
-  music.currentTime = drop ? Math.max(0, drop.time + timingOffset()) : 0
-  $('#listen').textContent = 'Ⅱ Stop'
+  previewBlocked = false
+  const { chart } = tracks[index]
+  const drop = chart.beats.find((b) => b.section === 'drop' && b.time > 5)
+  const start = drop ? Math.max(0, drop.time + timingOffset()) : 0
+  // Avoid looping a tiny tail if the only drop is near the end.
+  music.currentTime = start < chart.duration - 3 ? start : 0
+  listen.textContent = 'Ⅱ Preview on'
+  listen.setAttribute('aria-pressed', 'true')
   playMusic()
 }
+function previewFailed(error) {
+  previewBlocked = error.name === 'NotAllowedError'
+  listen.textContent = '▷ Preview'
+  listen.setAttribute('aria-pressed', 'false')
+  if (!previewBlocked)
+    $('#libraryStatus').textContent = 'Cannot play this audio. Try another track.'
+}
+listen.onclick = () => {
+  previewEnabled = music.paused
+  if (previewEnabled) startPreview()
+  else {
+    pauseMusic()
+    listen.textContent = '▷ Preview off'
+    listen.setAttribute('aria-pressed', 'false')
+  }
+}
+// Browsers may defer audible playback until the first menu interaction.
+document.addEventListener('click', () => {
+  if (previewBlocked) startPreview()
+})
 // Older edits can reuse the analysis of the same audio. An authored
 // envelope always takes precedence, even if its samples are all zero.
 function restoreBass(chart, source) {
@@ -174,7 +207,6 @@ function editSong(track) {
   editing = track
   draft = { ...track, duration: track.chart.duration }
   pauseMusic()
-  $('#listen').textContent = '▷ Preview'
   $('#songName').value = track.name
   displayChart()
   $('#phase').value = Math.round(track.offset * 1000)
@@ -190,6 +222,7 @@ editor.onclose = () => {
   sample.removeAttribute('src')
   if (previewUrl) URL.revokeObjectURL(previewUrl)
   previewUrl = draft = editing = null
+  startPreview()
 }
 $('#cancel').onclick = () => editor.close()
 $('#edit').onclick = () => editSong(tracks[index])
@@ -235,7 +268,6 @@ $('#audioFile').onchange = async (e) => {
   $('#libraryStatus').textContent = 'Finding the beat…'
   $('#menu').inert = $('#tools').inert = true
   pauseMusic()
-  $('#listen').textContent = '▷ Preview'
   try {
     const decoder = new OfflineAudioContext(1, 1, 22050)
     const bytes = await file.arrayBuffer()
@@ -260,6 +292,7 @@ $('#audioFile').onchange = async (e) => {
   } finally {
     $('#menu').inert = $('#tools').inert = false
     renderList()
+    startPreview()
   }
 }
 function displayChart() {

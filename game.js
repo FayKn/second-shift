@@ -32,14 +32,11 @@ async function playMusic() {
   const request = ++playbackRequest
   try {
     await music.play()
-  } catch {
+  } catch (error) {
     // Switching tracks, stopping a preview, or pausing cancels pending play.
     if (request !== playbackRequest) return
     if (state === 'play') stop('AUDIO ERROR')
-    else {
-      $('#listen').textContent = '▷ Preview'
-      $('#libraryStatus').textContent = 'Cannot play this audio. Try another track.'
-    }
+    else previewFailed(error)
   }
 }
 music.volume = 0.71
@@ -147,13 +144,13 @@ function resume() {
 $('#again').onclick = () => (state === 'pause' ? resume() : start())
 $('#back').onclick = () => {
   clearActors()
-  select(index)
   mode('menu')
+  select(index)
 }
 function pause() {
   if (state === 'play') stop('PAUSED', true)
 }
-music.onended = () => (state === 'play' ? stop('SHIFT COMPLETE') : select(index))
+music.onended = () => (state === 'play' ? stop('SHIFT COMPLETE') : startPreview())
 function feedback(msg, duration = 0.51) {
   $('#feedback').textContent = msg
   feedbackUntil = songTime() + duration

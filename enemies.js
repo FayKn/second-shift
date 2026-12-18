@@ -240,7 +240,6 @@ function advance(n, dt, now, timing = playhead(now)) {
   const ranged = drone || name === 'Shooter'
   const phase = timing.phase
   const accent = Math.cos(phase * tau)
-  const recoil = Math.max(0, 1 - (now - n.released) / 0.21)
   if (
     !drone &&
     dist < (heavy ? 1.32 : 1.02) &&
@@ -296,6 +295,7 @@ function advance(n, dt, now, timing = playhead(now)) {
     n.ready = now + (heavy ? 3.5 : charger ? 2.45 : drone ? 2.7 : 2.2) / level.speed
   }
   const charging = n.fire !== null
+  const recoil = Math.max(0, 1 - (now - n.released) / 0.21)
   n.path.visible = charger && charging
   n.charge.visible = charging
   if (charging)
@@ -340,7 +340,7 @@ function advance(n, dt, now, timing = playhead(now)) {
       speed ? Math.cos(phase * Math.PI) * n.turn * 0.74 : 0,
       (rushing ? 0.55 : charging ? 0.21 : 0.12) - Math.max(0, 0.15 - (now - n.hitAt)) * 2.6,
     )
-    if (name === 'Shooter') body.getObjectByName('trunk').rotation.set(-0.26 * recoil, 0, 0)
+    if (name === 'Shooter' && recoil) body.getObjectByName('trunk').rotation.x -= 0.26 * recoil
     if (heavy && (charging || recoil)) {
       const raise = charging ? clamp((n.fire - chartTime) / 0.14, 0, 1) : 0
       for (const s of [-1, 1]) body.getObjectByName('arm' + s).rotation.x = -2.4 * raise

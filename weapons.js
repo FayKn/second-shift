@@ -81,12 +81,17 @@ function inReach(n, origin, range, facing) {
   if (distance < 0.001) return true
   const dir = to.normalize()
   if (facing && dir.dot(facing) < 0.5) return false
-  return obstruction(origin, dir, distance) >= distance
+  if (obstruction(origin, dir, distance) >= distance) return true
+  if (facing) return false
+  // An exposed torso can catch a blast even when a ramp hides the feet.
+  const torso = pos.clone().setY(n.bottom + n.type.h / 2).sub(origin)
+  const reach = torso.length()
+  return reach <= range && obstruction(origin, torso.normalize(), reach) >= reach
 }
 
 const soundWaves = []
 const circleGeo = new T.RingGeometry(0.947, 1, 64)
-const arcGeo = new T.RingGeometry(0.92, 1, 60, -Math.PI / 3, (Math.PI * 2) / 3)
+const arcGeo = new T.RingGeometry(0.92, 1, 60, 1, -Math.PI / 3, (Math.PI * 2) / 3)
 function emitWave(position, orientation, color, scale, now, duration, arc = false) {
   const material = new T.MeshBasicMaterial({
     color,
@@ -156,6 +161,7 @@ function shoot() {
       emitWave(muzzle, camera.quaternion, gun.color, 0.215, now, 0.12)
       sound(168)
     } else {
+      point.y = Math.max(point.y, ground(point) + 0.12)
       for (const n of actors) {
         if (n === target) hits.push([n, 2])
         else if (inReach(n, point, 5)) hits.push([n, 1])

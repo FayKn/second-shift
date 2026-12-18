@@ -62,6 +62,8 @@ Kill speed adds up to 200 points, falling linearly to zero three seconds after s
 
 ### Import and edit
 
+Song previews start automatically in the library. If your browser blocks sound, click in the menu to start playback. Use **Preview** to turn previews off for the rest of the session or back on. Starting a run always plays the song from the beginning.
+
 Use **+ Import** to choose a local audio file such as MP3 or WAV, at least eight seconds long. Spotify links cannot supply audio to the offline game. The library stores audio and edits locally in IndexedDB. Browser storage is tied to the current site or local file origin. Clearing it removes imports and overrides. The ZIP only contains the bundled tracks.
 
 Search the library by title or displayed tempo. **Edit** opens the chart for any song. Click the graph to seek. Cyan shows energy, red shows bass, and the symbols above the graph mark enemy cues. Adjust the song offset, accent color, lift and pulse. **Bass** controls how strongly the arena reacts to low frequencies, from off through normal at the midpoint to double at the right. Play the audio in the editor to preview the effect. The diamond beside the tempo grows with the bass. Export a JSON chart before editing individual beats or enemy events, then use **Load JSON** and **Save track** to apply it. The JSON file contains no audio.

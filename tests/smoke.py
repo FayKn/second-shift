@@ -94,12 +94,34 @@ checks = """() => {
 }"""
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader'])
+    browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'])
     page = browser.new_page(viewport={'width': 960, 'height': 540})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('index.html').resolve().as_uri())
     page.set_default_timeout(7000)
+    page.wait_for_function("!music.paused && music.currentTime>0 && $('#listen').ariaPressed==='true'")
+    page.click('#listen')
+    page.click('.row:nth-child(2)')
+    assert page.evaluate("music.paused && $('#listen').ariaPressed==='false'")
+    page.click('#listen')
+    page.wait_for_function('!music.paused && music.currentTime>0')
+    page.click('#edit')
+    assert page.evaluate('music.paused')
+    page.click('#cancel')
+    page.wait_for_function('!music.paused')
+    # Simulate the browser withholding autoplay until the first menu gesture.
+    page.evaluate("""()=>{
+      music.play=()=>{
+        delete music.play
+        return Promise.reject(new DOMException('Gesture required','NotAllowedError'))
+      }
+      select(0)
+    }""")
+    page.wait_for_function("previewBlocked && music.paused && !$('#libraryStatus').textContent")
+    page.click('#difficulty button:nth-child(2)')
+    page.wait_for_function('!previewBlocked && !music.paused && music.currentTime>0')
+    print('Automatic previews, toggle, editor and gesture fallback passed')
     assert page.evaluate("""() => {
       for (const {chart} of tracks) {
         validateChart(chart, chart.duration)
@@ -160,17 +182,17 @@ with sync_playwright() as pw:
     print('Stereo beat tracking and clock passed')
     for song in range(3):
         page.click(f'.row:nth-child({song+1})')
-        page.click('#listen')
-        page.wait_for_function('music.currentTime>.1')
-        page.click('#listen')
+        page.wait_for_function('!music.paused && music.currentTime>.1')
         for difficulty in range(3):
             page.click(f'#difficulty button:nth-child({difficulty+1})')
             page.click('#play')
             page.wait_for_function('music.currentTime>.1 && locked')
+            assert page.evaluate('music.currentTime<5')
             print(page.evaluate(checks))
             page.keyboard.press('Escape')
             page.wait_for_function("state==='pause'")
             page.click('#back')
+            page.wait_for_function('!music.paused')
     page.click('#loadout button:nth-child(2)')
     page.click('#play')
     page.wait_for_function('locked && music.currentTime>.1')
@@ -201,6 +223,10 @@ with sync_playwright() as pw:
       const far=add('Runner',0,-2)
       shoot()
       check(kills===2 && actors.includes(behind) && actors.includes(far),'fork arc, range and damage')
+      const arc=soundWaves[0].ring
+      const sweep=arc.geometry.parameters
+      check(Math.abs(sweep.thetaLength-2*Math.PI/3)<1e-6,'fork visual arc')
+      check(new V(1,0,0).applyQuaternion(arc.quaternion).z<-.99,'fork visual direction')
       clearActors()
       equip(2)
       music.currentTime=beat(12)
@@ -227,6 +253,9 @@ with sync_playwright() as pw:
       const enemy=add('Runner',wall.x,wall.z-1.6)
       const origin=wall.clone().add(new V(0,1.5,1.6))
       check(!inReach(enemy,origin,5) && !inReach(enemy,origin,4,new V(0,0,-1)),'pillar cover')
+      const crest=add('Runner',0,-15)
+      const blast=new V(0,groundAt(0,-13)+.12,-13)
+      check(inReach(crest,blast,5),'exposed body above ramp crest')
       clearActors()
       check(!soundWaves.length,'weapon effect cleanup')
       for(const role of ['Shooter','Charger','Drone']){
@@ -242,6 +271,13 @@ with sync_playwright() as pw:
         advance(n,.01,n.fire+timingOffset()+.001)
         if(role==='Charger')check(grade(n.rush)===2,'charge duration')
         else check(hazards.length===1,'timed projectile')
+        if(role==='Shooter'){
+          const trunk=n.body.getObjectByName('trunk')
+          const lean=trunk.rotation.x
+          n.hitAt=n.released
+          advance(n,0,n.released)
+          check(trunk.rotation.x<lean-.2,'shooter flinch during recoil')
+        }
         clearActors()
       }
       const heavy=add('Heavy',0,-1)
@@ -318,7 +354,7 @@ with sync_playwright() as pw:
       $('#songForm').requestSubmit()
       $('#cancel').click()
     }""")
-    page.wait_for_function('index===3&&!!music.src')
+    page.wait_for_function('index===3&&!!music.src&&!music.paused')
     assert page.evaluate("""async ()=>{
       const songs=await readStore('songs')
       const audio=await readStore('audio')
@@ -410,6 +446,8 @@ with sync_playwright() as pw:
     page.wait_for_function('tracks.length===3 && !saving')
     assert page.evaluate("""async () => !((await readStore('audio')).length)
       && tracks.every((t,i)=>t.url==='assets/'+i+'.mp3')""")
+    page.wait_for_function('!music.paused')
+    page.click('#listen')
     page.evaluate("()=>{music.play=()=>Promise.reject(new Error('simulated failure'))}")
     page.click('#listen')
     page.wait_for_function("$('#libraryStatus').textContent.includes('Cannot play')")
