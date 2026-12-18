@@ -110,6 +110,13 @@ $('#listen').onclick = () => {
   $('#listen').textContent = 'Ⅱ Stop'
   playMusic()
 }
+// Older edits can reuse the analysis of the same audio. An authored
+// envelope always takes precedence, even if its samples are all zero.
+function restoreBass(chart, source) {
+  const envelope = source.bassEnvelope
+  if (chart.bassEnvelope === undefined && envelope?.level.length === Math.ceil(chart.duration * 50))
+    chart.bassEnvelope = envelope
+}
 function loadLibrary() {
   select(0)
   storage()
@@ -135,6 +142,7 @@ function loadLibrary() {
           )
             continue
           validateChart(chart, builtin ? tracks[slot].chart.duration : duration)
+          if (builtin) restoreBass(chart, tracks[slot].chart)
           const item = {
             id,
             added,
@@ -316,6 +324,7 @@ $('#chartFile').onchange = async (e) => {
   try {
     const c = JSON.parse(await file.text())
     validateChart(c, draft.duration)
+    restoreBass(c, editing.chart)
     draft.chart = c
     $('#phase').value = Math.round((c.offset ?? 0) * 1000)
     displayChart()

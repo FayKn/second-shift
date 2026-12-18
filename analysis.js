@@ -177,19 +177,26 @@ function analyzeSong(samples, sampleRate, knownTimes) {
   }
   const times = knownTimes ?? trackBeats()
   const norm = (x, ref) => Math.min(1, Math.round((1000 * x) / ref) / 1000)
-  // Sample a 40 ms RMS window every 20 ms, independent of the beat grid.
-  // Reference the full mix so a track with very little bass stays quiet.
+  // Center the 40 ms window so a kick on the next 20 ms frame can't
+  // saturate this one. Include the peak for sparse tracks whose 91st
+  // percentile is near silence, while keeping bright mixes subdued.
   const bassEnvelope = { level: [], hit: [] }
-  const reference = Math.max(0.015, energyRef * 0.8)
-  let level = 0,
-    hit = 0
+  let reference = Math.max(0.015, energyRef * 0.8)
   for (let frame = 0; frame < Math.ceil(duration * 50); frame++) {
     let power = 0
-    for (let j = frame * 4 - 2; j < frame * 4 + 6; j++) power += lowPower[j] ?? 0
-    const rms = Math.sqrt(power / 8) / reference
-    hit = Math.max(hit * 0.77, (rms - level - 0.065) * 1.5)
+    for (let j = frame * 4 - 4; j < frame * 4 + 4; j++) power += lowPower[j] ?? 0
+    const rms = Math.sqrt(power / 8)
+    reference = Math.max(reference, rms * 0.8)
+    bassEnvelope.level.push(rms)
+  }
+  let level = 0,
+    hit = 0
+  for (let i = 0; i < bassEnvelope.level.length; i++) {
+    // Bound the decay state itself so each accent can release immediately.
+    const rms = Math.min(1, bassEnvelope.level[i] / reference)
+    hit = Math.min(1, Math.max(hit * 0.77, (rms - level - 0.065) * 1.5))
     level = Math.max(rms, level * 0.86)
-    bassEnvelope.level.push(norm(level, 1))
+    bassEnvelope.level[i] = norm(level, 1)
     bassEnvelope.hit.push(norm(hit, 1))
   }
   const beats = times.map((time, i) => {

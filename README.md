@@ -73,7 +73,9 @@ Use an exported chart as a template. Times and offset in the JSON file are in se
 
 To add visual reactions, use the surrounding beat records and phase in `moveArena` in [arena.js](arena.js). Bass enlarges the crystals on the pillars and skyline. Strong low notes keep them extended, beats accent their size, and sudden bass hits move the fins and brighten the lights even between beats. This effect leaves the camera, collision geometry and scoring alone.
 
-Older charts use their per-beat bass values. For finer timing, reimport the audio. To keep custom beat and cue edits, copy the new `bassEnvelope` into the old exported JSON and load it in the editor.
+Older edits to built-in songs automatically use the bundled bass analysis when the sample count matches. Loading JSON without a `bassEnvelope` also keeps the song's existing analysis when the sample count matches. A chart with its own `bassEnvelope` always keeps it.
+
+Older imports without detailed analysis still use per-beat bass values. For finer timing, export the old chart, reimport the audio, then load the old JSON onto that new import to preserve beat and cue edits.
 
 ## Art
 
@@ -89,4 +91,4 @@ This writes seven standalone GLBs and [assets/models.js](assets/models.js), a fl
 
 ## Testing and packaging
 
-Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence and an offbeat kick. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

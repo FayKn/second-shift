@@ -127,6 +127,29 @@ assert.ok(
   `expected silence bassHit < 0.08, got ${silence.maxHit.toFixed(3)}`,
 )
 
+// With only two kicks, the overall loudness reference is nearly silent.
+// The first hit must release in time for a second accent 160 ms later.
+const sparse = new Float32Array(samples.length)
+for (const start of [4, 4.16]) {
+  for (let i = 0; i < sampleRate * 0.15; i++) {
+    const t = i / sampleRate
+    sparse[Math.round(start * sampleRate) + i] =
+      0.98 * Math.sin(2 * Math.PI * 62 * t) * Math.exp(-t / 0.04)
+  }
+}
+const pair = analyzeSong(sparse, sampleRate, knownTimes)
+const before = timelineAt(pair, 3.98)
+const first = timelineAt(pair, 4)
+const gap = timelineAt(pair, 4.14)
+const second = timelineAt(pair, 4.16)
+assert.ok(before.bassHit < 0.05 && before.bassLevel < 0.05, 'kick started a frame early')
+assert.ok(first.bassHit > 0.8 && first.bassLevel > 0.8, 'missing initial kick')
+assert.ok(gap.bassHit < 0.3 && gap.bassLevel < 0.6, 'bass remained saturated between kicks')
+assert.ok(
+  second.bassHit > gap.bassHit + 0.4 && second.bassLevel > gap.bassLevel + 0.3,
+  'missing second kick',
+)
+
 console.log('bass regression test passed', {
   bright: +bright.meanLevel.toFixed(3),
   steadyBass: { level: +steadyBass.meanLevel.toFixed(3), hit: +steadyBass.meanHit.toFixed(3) },

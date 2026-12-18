@@ -210,6 +210,8 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#importNote').textContent.includes('rejected')")
     chart=json.loads(downloaded.value.path().read_text())
     assert chart['visuals']['bass']==1.5 and len(chart['bassEnvelope']['level'])==1500
+    # Loading a legacy edit should keep the analysis from this audio file.
+    del chart['bassEnvelope']
     chart['beats'][0]['visuals']={'lift':0,'accent':'#ff00ff'}
     chart['cues'][1]['force']=True
     chart['cues'][1]['time']=chart['cues'][0]['time']
@@ -230,10 +232,27 @@ with sync_playwright() as pw:
       if (songs.length!==1 || audio.length!==1) return false
       await saveSong('builtin-9',{...songs[0],slot:9,id:'builtin-9',added:0})
       await saveSong('bad',{...songs[0],id:'bad',chart:{},added:1})
+      for (const [slot,track] of tracks.slice(0,3).entries()) {
+        const chart=structuredClone(track.chart)
+        if (slot===1) chart.bassEnvelope.hit.fill(0)
+        else delete chart.bassEnvelope
+        if (slot===2) chart.duration+=0.1
+        chart.visuals.accent='#336699'
+        const id='builtin-'+slot
+        await saveSong(id,{slot,id,chart,duration:chart.duration,name:'Edited '+slot,offset:0.1})
+      }
       return true
     }""")
     page.reload()
     page.wait_for_function('tracks.length===4')
+    assert page.evaluate("""() => {
+      const [legacy,custom,mismatch]=tracks
+      return legacy.name==='Edited 0' && legacy.offset===0.1 &&
+        legacy.chart.visuals.accent==='#336699' && legacy.chart.bassEnvelope.hit.some(v=>v>0) &&
+        custom.chart.bassEnvelope.hit.every(v=>v===0) && mismatch.name==='Edited 2' &&
+        mismatch.chart.bassEnvelope===undefined
+    }""")
+    print('Saved bass analysis and legacy edits passed')
     page.fill('#search','Import test')
     page.click('.row')
     page.click('#play')
