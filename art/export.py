@@ -15,7 +15,7 @@ def component(c):
 
 def node(obj):
     local = to_game @ obj.matrix_local @ to_game.inverted()
-    result = dict(name=obj.name, matrix=[round(x,6) for row in local for x in row],
+    result = dict(name=obj.get('pivot',obj.name), matrix=[round(x,6) for row in local for x in row],
                   parts={}, children=[])
     for child in obj.children:
         if child.type == 'EMPTY':
@@ -45,7 +45,7 @@ def node(obj):
         obj_eval.to_mesh_clear()
     return result
 
-for name in ['Runner','Pistol','Clock']:
+for name in ['Runner','Pistol','Clock','Shooter','Heavy','Charger','Drone']:
     root = bpy.data.objects[name]
     # Remove the studio display pose and scale only for the duration of export.
     original = root.matrix_basis.copy()

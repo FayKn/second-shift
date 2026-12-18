@@ -61,8 +61,17 @@ function fromStudio(node) {
   for (const child of node.children) g.add(fromStudio(child))
   return g
 }
+const jointCache = new WeakMap()
 function pose(g, stride, lean = 0) {
-  const joint = (name) => g.getObjectByName(name)
+  if (!jointCache.has(g)) {
+    const map = new Map()
+    g.traverse((o) => {
+      if (o.isGroup) map.set(o.name, o)
+    })
+    jointCache.set(g, map)
+  }
+  const pivots = jointCache.get(g)
+  const joint = (name) => pivots.get(name)
   joint('waist').position.y = 1.04 - 0.044 * Math.abs(stride)
   joint('trunk').rotation.set(0.105 + lean, 0.24 * stride, 0)
   joint('head').rotation.set(-0.14 - lean, -0.23 * stride, 0)

@@ -9,7 +9,7 @@ scene = bpy.context.scene
 scene.view_settings.view_transform = 'Standard'
 scene.render.engine = 'CYCLES'
 scene.cycles.samples = 8
-scene.render.resolution_x, scene.render.resolution_y = 1400, 900
+scene.render.resolution_x, scene.render.resolution_y = 1680, 690
 scene.world = bpy.data.worlds.new("Ice")
 scene.world.color = (.40, .65, .82)
 
@@ -164,15 +164,65 @@ hand = pivot(clock,'Seconds')
 block(hand,'Sweep',white,(0,6,.12),(.27,12,.1))
 block(clock,'Hour',white,(-3,3,.12),(.55,8.7,.1)).rotation_euler.y=-math.pi/4
 
+# Variants keep the same pivot names in the web bundle.
+amber = paint('Volt','ff940c')
+violet = paint('Ultraviolet','8338ff')
+cyan = paint('Arc','00eaff',True)
+def variant(name,x,armor):
+    obj = root(name,(x,0,0))
+    joints = {}
+    def duplicate(source,target):
+        for part in source.children:
+            if part.name.startswith('Blade mount'): continue
+            copy = part.copy()
+            collection.objects.link(copy)
+            copy.parent=target
+            if part.type=='EMPTY':
+                copy['pivot']=part.name
+                joints[part.name]=copy
+            elif part.data.materials[0]==red:
+                copy.data=part.data.copy()
+                copy.data.materials[0]=armor
+            duplicate(part,copy)
+    duplicate(runner,obj)
+    return joints
+
+charger = variant('Charger',-1,amber)
+shooter = variant('Shooter',-2,ice)
+heavy = variant('Heavy',-3,dark)
+drone = root('Drone',(-4.4,1.3,0))
+gem(drone,'Hull',dark,(0,0,0),(.49,.39,.45))
+gem(drone,'Iris',violet,(0,0,.235),(.314,.28,.266))
+gem(drone,'Pupil',white,(0,0,.431),(.144,.12,.099))
+for s in (-1,1):
+    fin = gem(charger['head'],'Crest',dark,(s*.108,.16,-.107),(.046,.204,.059))
+    fin.rotation_euler.x=-.64
+    block(charger['arm'+str(s)],'Ram',amber,(s*.05,.01,.04),(.215,.195,.37),.055)
+    block(charger['arm'+str(s)],'Ram tip',dark,(s*.05,.015,.216),(.164,.1,.041),.018)
+    block(shooter['trunk'],'Battery',dark,(s*.178,.441,-.136),(.133,.51,.214),.033)
+    block(shooter['trunk'],'Beacon',cyan,(s*.178,.69,-.136),(.104,.04,.16))
+    block(heavy['arm'+str(s)],'Pauldron',dark,(s*.063,.017,0),(.315,.272,.449),.067)
+    block(heavy['arm'+str(s)],'Rank',fire,(s*.075,.02,.224),(.175,.05,.01))
+    block(heavy['elbow'+str(s)],'Piston',red,(0,-.224,0),(.221,.376,.212),.042)
+    wing=block(drone,'Wing',violet,(s*.476,.05,0),(.328,.552,.223),.066)
+    wing.rotation_euler.y=s*.48
+    block(drone,'Thruster',dark,(s*.466,-.135,0),(.217,.341,.269),.04)
+    block(drone,'Exhaust',cyan,(s*.466,-.313,0),(.145,.065,.187),.014)
+block(shooter['trunk'],'Rail gun',dark,(.214,.38,.291),(.15,.146,.67),.034)
+block(shooter['trunk'],'Muzzle',cyan,(.214,.38,.63),(.081,.081,.037))
+block(shooter['trunk'],'Barrel',fire,(.214,.38,.654),(.04,.04,.02))
+block(heavy['trunk'],'Chest plate',dark,(0,.38,.13),(.392,.328,.114),.051)
+gem(heavy['trunk'],'Core',fire,(0,.38,.177),(.099,.123,.052))
+
 studio = root('Studio')
 block(studio,'Platform',ice,(0,-.055,0),(40,.11,40))
 def point(o,target):
     o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
-bpy.ops.object.camera_add(location=(1.74,-6.8,2.1))
+bpy.ops.object.camera_add(location=(-.2,-9,2.1))
 scene.camera = bpy.context.object
-point(scene.camera,(.62,0,1.11))
+point(scene.camera,(-1.43,0,1.05))
 scene.camera.data.type='ORTHO'
-scene.camera.data.ortho_scale=3.92
+scene.camera.data.ortho_scale=7.7
 bpy.ops.object.light_add(type='AREA',location=(-3,-4,6))
 key=bpy.context.object
 key.data.energy=510

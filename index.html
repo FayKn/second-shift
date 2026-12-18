@@ -80,15 +80,15 @@
         transform: skew(-12deg);
       }
       h1 {
-        font: 16vh/0.76 fast;
-        margin: 6vh 0 5.7vh -0.5vh;
+        font: 14.3vh/0.76 fast;
+        margin: 4vh 0 4vh -0.5vh;
         letter-spacing: -0.035em;
       }
       em {
         color: var(--red);
       }
       #list {
-        margin: 1.7vh 0 2.4vh;
+        margin: 1.4vh 0 1.9vh;
         width: min(45vh, 85vw);
       }
       .row,
@@ -262,36 +262,85 @@
         inset: 5px;
         border-radius: 50%;
       }
-      #pulse {
-        position: absolute;
-        bottom: 11%;
-        left: 50%;
-        transform: translateX(-50%);
+
+      #difficulty {
         display: flex;
-        align-items: center;
-        gap: var(--gap);
-        filter: drop-shadow(0 1px 1px white);
+        width: min(45vh, 85vw);
+        gap: 0.6vh;
+        margin: 1.2vh 0 2vh;
       }
-      #pulse i {
-        width: 0.68vh;
-        height: 2.1vh;
+      #difficulty button {
+        flex: 1;
+        background: #ffffffdf;
+        text-transform: uppercase;
+        font: 2.55vh fast;
+        height: 5.1vh;
+        transform: skewX(-9deg);
+      }
+      #difficulty button[aria-pressed='true'] {
+        color: white;
         background: #101827;
-        transform: skew(-12deg);
       }
-      #pulse b {
-        width: 2.15vh;
-        height: 2.15vh;
-        transform: rotate(45deg);
-        border: 0.45vh solid #101827;
+      #cross:before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: calc(2 * var(--ring));
+        height: calc(2 * var(--ring));
+        transform: translate(-50%, -50%);
+        border: 1.7px solid #10182799;
+        box-shadow: 0 0 0 1px #ffffff90;
+        border-radius: 50%;
       }
       .sync #cross,
-      .sync #pulse b {
+      .sync #cross:before {
+        border-color: #008b9e;
+      }
+      .perfect #cross,
+      .perfect #cross:before {
         border-color: var(--red);
       }
-      .sync #pulse b,
-      .sync #pulse i,
-      .sync #cross:after {
+      .perfect #cross:after {
         background: var(--red);
+      }
+      #dash,
+      #mode {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: 7vh;
+        font: 2.6vh fast;
+        color: white;
+        background: #101827;
+        padding: 0.5vh 2vh;
+      }
+      #dash.ready {
+        background: var(--red);
+      }
+      #mode {
+        bottom: 2vh;
+        font: bold 1.35vh Arial;
+      }
+      #mode:empty {
+        display: none;
+      }
+      #settings {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 2vw;
+        margin: 2.5vh auto 0;
+        font: 1.6vh Arial;
+      }
+      #settings label {
+        display: grid;
+        gap: 0.7vh;
+      }
+      #settings input,
+      #settings select {
+        accent-color: var(--red);
+        max-width: 16vw;
       }
       #hud,
       #feedback {
@@ -318,9 +367,11 @@
       <h1>SECOND<br /><em>SHIFT</em></h1>
       <div class="label">Select track</div>
       <div id="list"></div>
+      <div class="label">Difficulty</div>
+      <div id="difficulty"></div>
       <button id="play">▶ &nbsp; Start run <span>→</span></button>
       <footer>
-        WASD Move　 /　 Shift Sprint　 /　 Mouse Aim　 /　 Click Shoot　 /　 Esc Pause
+        WASD Move　 /　 Shift Slide　 /　 Space Jump　 /　 LMB Fire　 /　 RMB Dash　 /　 Esc Pause
       </footer>
     </section>
     <div id="tools">
@@ -329,7 +380,8 @@
     <div id="game" hidden>
       <canvas id="radar" width="240" height="240"></canvas>
       <div id="health"></div>
-      <div id="pulse"><i></i><b></b><i></i></div>
+      <div id="dash"></div>
+      <div id="mode"></div>
       <div id="hud"><span id="score"></span><span id="time"></span><span id="combo"></span></div>
       <div id="bar"></div>
       <div id="feedback"></div>
@@ -340,9 +392,22 @@
       <p></p>
       <div id="breakdown"></div>
       <div id="rules">
-        WASD to move　 •　 Shift to sprint　 •　 Click to fire<br />Fire on beat for double damage
-        and triple points. Kill within 3 seconds for extra points.<br />Use arrow keys or hold right
-        mouse to look if mouse capture is unavailable.
+        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash<br />
+        Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
+        Slide under bolts, dash away from charges and jump the Heavy’s shockwaves.
+      </div>
+      <div id="settings">
+        <label
+          >Mouse aim<select id="mouseMode">
+            <option value="lock">Free look</option>
+            <option value="cursor">Cursor + edge turn</option>
+          </select></label
+        >
+        <label>Sensitivity<input id="sens" type="range" min="25" max="220" value="100" /></label>
+        <label
+          >Beat offset (ms)<input id="offset" type="number" min="-150" max="150" value="0" step="5"
+        /></label>
+        <label>Music<input id="volume" type="range" min="0" max="100" value="71" /></label>
       </div>
       <button id="again"></button><button id="back">TRACKS</button>
     </div>
@@ -356,6 +421,8 @@
     <script src="assets/models.js"></script>
     <script src="models.js"></script>
     <script src="arena.js"></script>
+    <script src="controls.js"></script>
+    <script src="enemies.js"></script>
     <script src="game.js"></script>
   </body>
 </html>
