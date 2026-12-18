@@ -130,31 +130,108 @@ for s in [-1,1]:
     loft(blade,'Edge',fire,[(-.49,.001,.001,0),(-.105,.046,.026,0),(0,.036,.019,0)],4)
     block(blade,'Guard',dark,(0,-.007,0),(.03,.044,.176),.008)
 
-pistol = root('Pistol',(1.11,.61,0))
-pistol.scale = (3,3,3)
-pistol.rotation_euler.z = math.radians(65)
-def gun(name,mat,pos,dims,b=.0):
-    return block(pistol,name,mat,pos,dims,b)
+# Instrument weapons. The muzzle points down -Z in game space.
+gold = paint('Brass','ffb326')
+mint = paint('Resonance','19ffda',True)
+steel = paint('Titanium','455575')
+rose = paint('Overdrive','ff365e',True)
 
-gun('Grip',dark,(0,-.085,.033),(.043,.144,.069),.008).rotation_euler.x=-.26
-gun('Frame',dark,(0,-.022,-.067),(.048,.03,.245),.004)
-gun('Slide',dark,(0,.014,-.0805),(.054,.062,.303),.009)
-gun('Shell',ice,(0,.014,-.0835),(.06,.065,.233),.009)
-gun('Front cap',dark,(0,.014,-.2065),(.064,.071,.023),.009)
-gun('Rear cap',dark,(0,.014,.039),(.062,.07,.036),.009)
-gun('Channel',dark,(0,.047,-.077),(.018,.004,.191))
-gun('Spine',fire,(0,.05,-.077),(.006,.003,.16))
-for s in [-1,1]:
-    gun('Notch',dark,(s*.023,.054,.04),(.014,.017,.024),.002)
-    gun('Rear dot',fire,(s*.023,.056,.053),(.008,.007,.003))
-    for j in range(5):
-        gun('Vent',dark,(s*.03,.016,.009-j*.014),(.003,.028,.006)).rotation_euler.x=-.26
-    gun('Stripe',fire,(s*.03,.016,-.134),(.003,.005,.089))
-gun('Sight pin',fire,(0,.056,-.206),(.007,.015,.013))
-gun('Charge',fire,(0,.019,.072),(.036,.005,.003))
+def barrel(parent,name,mat,profile,at=(0,0,0),side=0,n=24):
+    """Turn a (z,radius) profile around the barrel or a side-mounted driver."""
+    verts,faces=[],[]
+    for j,(z,r) in enumerate(profile):
+        for i in range(n):
+            a=math.tau*i/n
+            x,y=r*math.cos(a),r*math.sin(a)
+            verts.append((side*z,y,-side*x) if side else (x,y,z))
+            if j:
+                k,m=j*n+i,j*n+(i+1)%n
+                faces.append((k-n,m-n,m,k))
+    faces.extend([tuple(reversed(range(n))),tuple(range(len(verts)-n,len(verts)))])
+    o=part(parent,name,mat,verts,faces)
+    o.location=xyz(*at)
+    return o
 
-clock = root('Clock',(.93,1.69,-1.05))
-clock.scale = (.031,)*3
+def grip(p,trim):
+    block(p,'Stock',dark,(0,-.106,.02),(.052,.185,.066),.012).rotation_euler.x=-.25
+    block(p,'Heel',trim,(0,-.185,.04),(.056,.026,.072),.007)
+    block(p,'Trigger',steel,(0,-.07,-.038),(.018,.049,.015),.004).rotation_euler.x=-.44
+    block(p,'Guard',dark,(0,-.119,-.039),(.022,.016,.089),.004)
+    block(p,'Bridge',trim,(0,-.084,-.08),(.022,.088,.016),.005).rotation_euler.x=.13
+
+def driver(p,side,at,trim):
+    def disc(mat,z,r):
+        barrel(p,'Speaker',mat,[(z-.009,r),(z,r*.92)],at,side)
+    disc(steel,.009,.054)
+    disc(trim,.015,.046)
+    disc(dark,.019,.04)
+    disc(mint,.021,.029)
+    disc(steel,.024,.024)
+    disc(dark,.027,.016)
+
+pistol=root('Pistol',(1.13,.53,0))
+pistol.scale=(2.25,)*3
+pistol.rotation_euler.z=math.radians(63)
+grip(pistol,gold)
+barrel(pistol,'Casing',gold,[(-.203,.082),(-.137,.069),(-.11,.059),(.022,.046),(.06,.029)])
+barrel(pistol,'Gasket',dark,[(-.153,.073),(-.128,.074),(-.114,.062)])
+barrel(pistol,'Coil',mint,[(-.139,.075),(-.13,.075)])
+barrel(pistol,'Horn',gold,[(-.177,.043),(-.245,.107),(-.221,.105),(-.16,.065)])
+barrel(pistol,'Mouth',dark,[(-.197,.02),(-.251,.095),(-.249,.108),(-.24,.112),(-.226,.112)])
+barrel(pistol,'Rim',mint,[(-.235,.113),(-.229,.113)])
+barrel(pistol,'Dome',mint,[(-.224,.013),(-.208,.034)])
+barrel(pistol,'Tail',dark,[(.033,.043),(.06,.039),(.073,.03)])
+barrel(pistol,'Meter',mint,[(.066,.036),(.073,.035)])
+barrel(pistol,'Hub',steel,[(.073,.029),(.08,.02)])
+for s in (-1,1):
+    driver(pistol,s,(s*.05,-.012,-.083),gold)
+    block(pistol,'Panel',ice,(s*.042,.006,-.013),(.017,.048,.095),.007)
+    block(pistol,'Cable',mint,(s*.052,.006,-.013),(.006,.009,.081),.002)
+block(pistol,'Rail',dark,(0,.055,-.052),(.037,.013,.126),.004)
+for i in range(6):
+    block(pistol,'VU',mint,(0,.062,-.095+i*.018),(.021,.004,.009))
+
+fork=root('Fork',(2.19,.39,0))
+fork.scale=(1.68,)*3
+fork.rotation_euler.y=.28
+loft(fork,'Handle',dark,[(-.168,.021,.021,0),(-.14,.029,.029,0),(.09,.023,.023,0),(.13,.04,.04,0)],12)
+for i in range(7):
+    y=-.13+.033*i
+    loft(fork,'Rib',mint if i in (0,6) else steel,[(y,.03,.03,0),(y+.009,.03,.03,0)],12)
+block(fork,'Yoke',gold,(0,.134,0),(.194,.068,.071),.016)
+driver(fork,0,(0,.134,.033),gold)
+for s in (-1,1):
+    block(fork,'Prong',ice,(s*.075,.365,0),(.04,.44,.042),.008)
+    block(fork,'Resonator',dark,(s*.075,.23,0),(.047,.14,.05),.006)
+    block(fork,'Inlay',mint,(s*.075,.377,.022),(.012,.398,.009),.003)
+    block(fork,'Tip',gold,(s*.075,.584,0),(.049,.052,.054),.007)
+    block(fork,'Edge',mint,(s*.053,.431,0),(.008,.257,.032),.002)
+
+sub=root('Sub',(1.17,1.27,0))
+sub.scale=(2.0,)*3
+sub.rotation_euler.z=math.radians(65)
+grip(sub,rose)
+barrel(sub,'Enclosure',dark,[(-.39,.102),(-.36,.129),(-.134,.129),(-.056,.087),(.053,.081),(.085,.062)],n=12)
+barrel(sub,'Cone',steel,[(-.396,.099),(-.36,.12),(-.35,.112)])
+barrel(sub,'Dust cap',rose,[(-.412,.029),(-.396,.051)])
+for z in (-.35,-.273,-.196):
+    barrel(sub,'Armor',ice,[(z,.126),(z+.01,.14),(z+.047,.14),(z+.057,.13)],n=12)
+    barrel(sub,'Bass coil',rose,[(z+.06,.131),(z+.071,.131)],n=12)
+for s in (-1,1):
+    block(sub,'Rail',dark,(s*.112,0,-.24),(.088,.103,.293),.022)
+    driver(sub,s,(s*.147,0,-.23),rose)
+    block(sub,'Cannon shoulder',red,(s*.067,0,-.057),(.062,.111,.184),.019)
+barrel(sub,'Rear speaker',steel,[(.05,.086),(.085,.073)])
+barrel(sub,'Ring',rose,[(.085,.067),(.09,.067)])
+barrel(sub,'Hub',dark,[(.09,.058),(.098,.053)])
+for i,h in enumerate([2,4,3,6,2,4,3]):
+    block(sub,'Equalizer',rose,((i-3)*.012,0,.099),(.007,h*.01,.004))
+block(sub,'Saddle',dark,(0,.122,-.203),(.072,.045,.244),.01)
+for i in range(4):
+    block(sub,'Charge bar',rose,(0,.145,-.12-i*.04),(.051,.005,.015))
+
+clock = root('Clock',(2.12,1.86,-1.05))
+clock.scale = (.026,)*3
 part(clock,'Face',fire,[(14*math.cos(i*math.tau/80),14*math.sin(i*math.tau/80),0) for i in range(80)],[tuple(range(80))])
 for i in range(60):
     a=i*math.tau/60
@@ -220,9 +297,9 @@ def point(o,target):
     o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
 bpy.ops.object.camera_add(location=(-.2,-9,2.1))
 scene.camera = bpy.context.object
-point(scene.camera,(-1.43,0,1.05))
+point(scene.camera,(-1.18,0,1.05))
 scene.camera.data.type='ORTHO'
-scene.camera.data.ortho_scale=7.7
+scene.camera.data.ortho_scale=8.2
 bpy.ops.object.light_add(type='AREA',location=(-3,-4,6))
 key=bpy.context.object
 key.data.energy=510

@@ -21,7 +21,7 @@ const keys = new Set(),
   side = new V()
 const music = new Audio(),
   canvas = renderer.domElement,
-  radar = $('#radar').getContext('2d')
+  beatDisplay = $('#beats').getContext('2d')
 const songTime = mediaClock(music)
 let playbackRequest = 0
 function pauseMusic() {
@@ -103,6 +103,7 @@ function clearActors() {
     h.obj.removeFromParent()
   }
   hazards.length = 0
+  animateWaves(Infinity)
 }
 function start() {
   ac ??= new AudioContext()
@@ -111,6 +112,7 @@ function start() {
   shards.forEach((s) => (s.born = undefined))
   nextSpawn = points = kills = beatHits = speedScore = previous = yaw = pitch = kick = walk = 0
   hurtUntil = lastShot = -1
+  for (const gun of arsenal) gun.fired = -10
   resetMotion()
   nextCue = waveIndex = 0
   health = level.hp
@@ -125,7 +127,7 @@ $('#play').onclick = start
 function stop(title, pause = false) {
   pauseMusic()
   mode(pause ? 'pause' : 'end')
-  $('h2').textContent = title
+  $('#overlay h2').textContent = title
   $('#overlay p').textContent =
     level.name +
     '　 /　 ' +
@@ -156,11 +158,18 @@ function feedback(msg, duration = 0.51) {
   $('#feedback').textContent = msg
   feedbackUntil = songTime() + duration
 }
+function gradeWindows(interval) {
+  return {
+    perfectSec: Math.min(0.045, 0.16 * interval) * level.window,
+    closeSec: Math.min(0.09, 0.325 * interval) * level.window,
+  }
+}
 function grade(t) {
   const { delta, interval } = playhead(t)
   const error = Math.abs(delta)
-  if (error <= Math.min(0.045, 0.16 * interval) * level.window) return 2
-  if (error <= Math.min(0.09, 0.325 * interval) * level.window) return 1
+  const { perfectSec, closeSec } = gradeWindows(interval)
+  if (error <= perfectSec) return 2
+  if (error <= closeSec) return 1
   return 0
 }
 const shards = Array.from({ length: 24 }, () => gem(scene, red, 0, 0, 0, 0, 0, 0))
@@ -186,6 +195,12 @@ function distanceToBody(origin, dir, center, r, h, bottom = 0) {
     z = origin.z - center.z
   const a = dir.x ** 2 + dir.z ** 2,
     b = x * dir.x + z * dir.z
+  if (a < 1e-12) {
+    if (x * x + z * z > r * r) return Infinity
+    if (origin.y < bottom) return dir.y > 0 ? (bottom - origin.y) / dir.y : Infinity
+    if (origin.y > bottom + h) return dir.y < 0 ? (bottom + h - origin.y) / dir.y : Infinity
+    return 0
+  }
   const disc = b * b - a * (x * x + z * z - r * r)
   if (disc < 0) return Infinity
   const root = Math.sqrt(disc)
@@ -198,55 +213,6 @@ function distanceToBody(origin, dir, center, r, h, bottom = 0) {
     far = Math.min(far, Math.max(y0, y1))
   } else if (origin.y > bottom + h || origin.y < bottom) return Infinity
   return near <= far ? near : Infinity
-}
-function shoot() {
-  const now = songTime()
-  if (now - lastShot < 0.118) return
-  lastShot = now
-  kick = 1
-  camera.updateMatrixWorld()
-  const ray = camera.getWorldDirection(new V())
-  let target,
-    range = Infinity
-  for (let d = 0.15; d <= radius * 2; d += 0.15) {
-    const sample = camera.position.clone().addScaledVector(ray, d)
-    if (sample.y < ground(sample)) {
-      range = d
-      break
-    }
-  }
-  for (const pillar of pillars)
-    range = Math.min(range, distanceToBody(camera.position, ray, pillar, 1, 2.57, ground(pillar)))
-  for (const n of actors) {
-    const hit = distanceToBody(camera.position, ray, n.obj.position, n.type.r, n.type.h, n.bottom)
-    if (hit < range) {
-      range = hit
-      target = n
-    }
-  }
-  if (!target) {
-    sound(118)
-    return
-  }
-  const tier = grade(now),
-    damage = tier + 1,
-    base = [100, 200, 350][tier]
-  target.hp -= damage
-  target.hitAt = now
-  if (tier) beatHits++
-  points += base
-  sound([275, 590, 950][tier])
-  let msg = ['HIT', 'CLOSE  ×2 DMG', 'PERFECT  ×3 DMG'][tier] + '  +' + base
-  if (target.hp <= 0) {
-    const speed = Math.max(0, Math.round(200 * (1 - (now - target.born) / 3)))
-    points += speed
-    speedScore += speed
-    kills++
-    if (speed) msg += '   /   SPEED +' + speed
-    shatter(target, now)
-    remove(target)
-  }
-  feedback(msg)
 }
 function moveBody(pos, delta, r, feet = 0) {
   pos.add(delta)
@@ -266,33 +232,6 @@ function moveBody(pos, delta, r, feet = 0) {
   pos.clampLength(0, radius - r)
   return Math.max(support, ground(pos))
 }
-function drawRadar() {
-  const ctx = radar
-  ctx.clearRect(0, 0, 240, 240)
-  ctx.save()
-  ctx.translate(120, 120)
-  function dot(x, y, r, fill) {
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, tau)
-    ctx.fillStyle = fill
-    ctx.fill()
-  }
-  dot(0, 0, 118, '#101827df')
-  ctx.beginPath()
-  ctx.moveTo(0, 0)
-  ctx.arc(0, 0, 116, -Math.PI / 2 - camera.aspect * 0.53, -Math.PI / 2 + camera.aspect * 0.53)
-  ctx.fillStyle = '#b9ffff33'
-  ctx.fill()
-  function mark(pos, r, fill) {
-    const v = pos.clone().sub(player).setY(0).multiplyScalar(5.35).clampLength(0, 107)
-    dot(v.dot(side), -v.dot(forward), r, fill)
-  }
-  for (const p of pillars) mark(p, 6, '#7f98ae')
-  for (const n of actors) mark(n.obj.position, n.name === 'Heavy' ? 10 : 7, n.type.color)
-  for (const h of hazards) if (!h.wave) mark(h.obj.position, 3, 'white')
-  dot(0, 0, 6, 'white')
-  ctx.restore()
-}
 function update(now) {
   const dt = Math.max(0, now - previous)
   previous = now
@@ -303,7 +242,8 @@ function update(now) {
       clock = now - left + step
     movePlayer(step, clock)
     schedule(clock)
-    for (const n of [...actors]) advance(n, step, clock)
+    const rhythm = playhead(clock)
+    for (const n of [...actors]) advance(n, step, clock, rhythm)
     updateHazards(step, clock)
     left -= step
   } while (left > 1e-8 && health > 0)
@@ -340,7 +280,7 @@ function update(now) {
   $('#dash').classList.toggle('ready', now >= dashReady && (grounded || !airDash))
   $('#mode').textContent = locked ? '' : 'CLICK OR PRESS L TO CAPTURE MOUSE'
   $('#cross').style.transform = 'translate(-50%,-50%) scale(' + (1 + 0.34 * kick) + ')'
-  drawRadar()
+  drawBeats(beatDisplay, tracks[index].chart, now - timingOffset(), tier, timing)
 }
 mode('menu')
 renderer.setAnimationLoop((ms) => {
@@ -352,20 +292,12 @@ renderer.setAnimationLoop((ms) => {
     moveArena(Math.max(0, timing?.phase ?? 0), timing, tracks[index].chart.visuals)
   }
   if (state === 'play') update(t)
-  sky.position.x = menu ? -9 : 0
+  sky.position.x = menu ? -15 : 0
   hand.rotation.z = (-t * Math.PI) / 30
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
-  weapon.position.set(
-    menu ? 0.235 : Math.min(0.24, (0.19 * camera.aspect) / 1.6),
-    -0.19 + 0.003 * Math.sin(t * 4) + kick * 0.024,
-    -0.36 + kick * 0.04,
-  )
-  weapon.rotation.set(
-    0.13 + kick * 0.32,
-    0.19,
-    -0.12 - (state === 'play' && t < slideUntil ? 0.48 : 0),
-  )
+  poseWeapon(t, menu)
+  animateWaves(t)
   for (const shard of shards) {
     const age = t - shard.born
     shard.visible = state === 'play' && age >= 0 && age < 0.34

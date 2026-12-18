@@ -239,15 +239,15 @@
       #game.hurt {
         box-shadow: inset 0 0 16vh #ff163dbb;
       }
-      #radar {
+      #beats {
         z-index: 0;
         inset: auto auto 5vh 4vw;
-        width: 18vh;
-        height: 18vh;
+        width: min(39vh, 37vw);
+        height: min(9.47vh, 9vw);
       }
       #health {
         position: absolute;
-        bottom: 24vh;
+        bottom: min(15vh, 15vw);
         left: 4vw;
         color: var(--red);
         font: 3.1vh Arial;
@@ -265,6 +265,68 @@
         border-radius: 50%;
       }
 
+      #gear {
+        position: absolute;
+        bottom: 10vh;
+        right: 4vw;
+        width: min(51vh, 41vw);
+        text-align: right;
+      }
+      #loadout {
+        display: flex;
+        gap: .55vh;
+        margin-top: 1vh;
+      }
+      #loadout button, #loadoutHud {
+        color: #101827;
+        background: #f3feffed;
+        font: 2.45vh fast;
+        text-transform: uppercase;
+        white-space: pre;
+        transform: skew(-9deg);
+      }
+      #loadout button {
+        flex: 1;
+        font-size: min(2.45vh,2vw);
+        padding: 1.15vh 0;
+      }
+      #loadout button[aria-pressed=true] {
+        background: #101827;
+        color: white;
+        box-shadow: inset 0 -.36vh #14ebdd;
+      }
+      #instrument {
+        display: inline-block;
+        font: 2.55vh fast;
+        text-transform: uppercase;
+        background: #101827;
+        color: white;
+        padding: .5vh 1.4vh;
+        transform: skew(-9deg);
+      }
+      #loadoutHud {
+        position: absolute;
+        bottom: 5vh;
+        right: 4vw;
+        background: #101827;
+        color: white;
+        padding: .7vh 1.8vh 1vh;
+      }
+      #recovery {
+        position: absolute;
+        inset: auto 0 0;
+        height: .42vh;
+        background: #14ebdd;
+        transform-origin: left;
+      }
+      @media(max-aspect-ratio: 1/1){
+        #gear {bottom:5vh; width:90vw}
+        #loadout button { font-size:2.1vh }
+        #instrument {font-size:2vh}
+        footer {display:none}
+        #menu {overflow-y:auto}
+        #health {bottom:calc(6vh + 9vw)}
+      }
       #difficulty {
         display: flex;
         width: min(45vh, 85vw);
@@ -546,8 +608,12 @@
       <div class="label">Difficulty</div>
       <div id="difficulty"></div>
       <button id="play">▶ &nbsp; Start run <span>→</span></button>
+      <section id="gear" aria-label="Starting weapon">
+        <div id="instrument"></div>
+        <div id="loadout"></div>
+      </section>
       <footer>
-        WASD Move　 /　 Shift Slide　 /　 Space Jump　 /　 LMB Fire　 /　 RMB Dash　 /　 Esc Pause
+        WASD Move　 /　 Shift Slide　 /　 Space Jump　 /　 LMB Fire　 /　 RMB Dash　 /　 1–3 Weapons　 /　 Esc Pause
       </footer>
     </section>
     <div id="tools">
@@ -585,7 +651,8 @@
     </dialog>
     <div id="game" hidden>
       <div id="speed"></div>
-      <canvas id="radar" width="240" height="240"></canvas>
+      <canvas id="beats" width="840" height="204" aria-label="Upcoming beats and tempo"></canvas>
+      <div id="loadoutHud"><span id="equipped"></span><i id="recovery"></i></div>
       <div id="health"></div>
       <div id="dash"></div>
       <div id="mode"></div>
@@ -599,7 +666,7 @@
       <p></p>
       <div id="breakdown"></div>
       <div id="rules">
-        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash<br />
+        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • 1–3 weapons<br />
         Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
         Dash within 0.2 s of sliding, then jump to keep speed. Steer with WASD and dash once in the
         air.
@@ -629,6 +696,8 @@
     <script src="timeline.js"></script>
     <script src="chart-view.js"></script>
     <script src="library.js"></script>
+    <script src="beat-display.js"></script>
+    <script src="weapons.js"></script>
     <script src="game.js"></script>
   </body>
 </html>

@@ -91,7 +91,7 @@ function spawn(event, now, serial, name = 'Runner') {
     born: now,
     hp: type.hp,
     hitAt: -1,
-    phase: serial * 2,
+    released: -1,
     turn: serial % 2 ? 1 : -1,
     ready: now + 1.15,
     fire: null,
@@ -198,7 +198,37 @@ function steer(n, direction, dist) {
     if (gap.lengthSq() < 1.15) direction.add(gap.normalize().multiplyScalar(0.84))
   }
 }
-function advance(n, dt, now) {
+// Wait at least the full telegraph. Prefer a distinct low-frequency attack
+// within the next two beats, then the bassiest chart beat if none is clear.
+function slamTime(chart, first) {
+  const start = chart.beats[first].time
+  const end = Math.min(start + 0.85, chart.beats[first + 2]?.time ?? chart.duration)
+  let time = start,
+    best = 0
+  const envelope = chart.bassEnvelope
+  if (envelope) {
+    const { hit, level } = envelope
+    for (let i = Math.ceil(start * 50); i <= end * 50 && i < hit.length; i++) {
+      if (hit[i] < 0.12 || hit[i] < hit[i - 1] || hit[i] < hit[i + 1]) continue
+      const score = hit[i] + 0.25 * level[i] - 0.12 * (i / 50 - start)
+      if (score > best) {
+        time = i / 50
+        best = score
+      }
+    }
+    if (best) return time
+  }
+  for (const beat of chart.beats.slice(first, first + 3)) {
+    if (beat.time > end) break
+    const score = beat.bass - 0.12 * (beat.time - start)
+    if (score > best) {
+      time = beat.time
+      best = score
+    }
+  }
+  return time
+}
+function advance(n, dt, now, timing = playhead(now)) {
   const { obj, body, type, name } = n,
     pos = obj.position
   const dir = player.clone().sub(pos)
@@ -208,6 +238,9 @@ function advance(n, dt, now) {
     charger = name === 'Charger',
     heavy = name === 'Heavy'
   const ranged = drone || name === 'Shooter'
+  const phase = timing.phase
+  const accent = Math.cos(phase * tau)
+  const recoil = Math.max(0, 1 - (now - n.released) / 0.21)
   if (
     !drone &&
     dist < (heavy ? 1.32 : 1.02) &&
@@ -224,10 +257,10 @@ function advance(n, dt, now) {
     n.fire = null
     moveBody(pos, dir.clone().multiplyScalar(-1.3), type.r)
   }
-  if (n.fire === null && now >= n.rush) obj.rotation.y = Math.atan2(dir.x, dir.z)
+  if ((ranged || n.fire === null) && now >= n.rush) obj.rotation.y = Math.atan2(dir.x, dir.z)
   if (drone) {
-    body.position.y = 3.12 + 0.55 * Math.sin(now * 2.7 + n.born)
-    body.rotation.z = 0.18 * Math.sin(n.phase)
+    body.position.y = 3.12 + 0.46 * Math.sin((phase * tau) / 8) * n.turn + 0.09 * accent
+    body.rotation.z = 0.18 * Math.sin((phase * tau) / 4) * n.turn
 
     n.marker.position.y = body.position.y + 0.58
     n.charge.position.y = body.position.y
@@ -244,31 +277,46 @@ function advance(n, dt, now) {
     now >= n.rush
   ) {
     const track = tracks[index]
-    const timing = timelineAt(track.chart, chartTime)
-    const target = track.chart.beats[Math.max(0, Math.ceil(timing.phase) + level.warning)]
-    n.fire = target ? target.time : chartTime + level.warning * timing.interval
+    const first = Math.max(0, Math.ceil(phase) + level.warning)
+    const target = track.chart.beats[first]
+    if (target) n.fire = heavy ? slamTime(track.chart, first) : target.time
     n.locked = dir.clone()
   }
   if (n.fire !== null && chartTime >= n.fire) {
-    if (charger) n.rush = now + 0.45
-    else launch(n, now)
+    n.released = now
+    if (charger) {
+      // Span whole chart beats at typical tempos, keeping a fixed reach.
+      const beats = tracks[index].chart.beats
+      const at = Math.round(phase)
+      const end = beats[at + (timing.interval < 0.32 ? 2 : 1)]
+      n.rushSpan = clamp(end ? end.time - n.fire : timing.interval, 0.3, 0.65)
+      n.rush = now + n.rushSpan
+    } else launch(n, now)
     n.fire = null
     n.ready = now + (heavy ? 3.5 : charger ? 2.45 : drone ? 2.7 : 2.2) / level.speed
   }
   const charging = n.fire !== null
   n.path.visible = charger && charging
   n.charge.visible = charging
-  if (charging) n.charge.scale.setScalar(0.12 + 0.18 / (1 + (n.fire - chartTime) * 6))
+  if (charging)
+    n.charge.scale.setScalar(0.13 + 0.05 * accent + 0.2 / (1 + (n.fire - chartTime) * 6))
   const rushing = now < n.rush
   let speed = type.speed * level.speed
   if (rushing) {
     dir.copy(n.locked)
-    speed = 24
+    speed = 10.8 / n.rushSpan
   } else if (charging || now < n.stunned) speed = 0
   else {
+    // Alternate sharp steps with a catch on the offbeat. The cosine has
+    // zero average so a higher BPM doesn't make enemies travel faster.
+    speed *= 1 + (ranged || charger ? 0.92 : heavy ? 0.68 : 0.42) * accent
     if (ranged && dist < 11) {
       const lateral = new V(dir.z, 0, -dir.x)
-      dir.multiplyScalar(dist < 6 ? -0.7 : 0.08).addScaledVector(lateral, n.turn)
+      const strafe = Math.floor(phase / 4) % 2 ? -n.turn : n.turn
+      dir
+        .multiplyScalar(dist < 6 ? -0.7 : 0.08)
+        .addScaledVector(lateral, strafe)
+        .normalize()
     }
     if (!drone) steer(n, dir, dist)
   }
@@ -286,16 +334,18 @@ function advance(n, dt, now) {
       const d = part.position.z
       part.position.y = 0.095 + groundAt(pos.x + n.locked.x * d, pos.z + n.locked.z * d) - n.bottom
     }
-  n.phase += pos.distanceTo(prev) * 3.6
   if (!drone) {
     pose(
       body,
-      Math.sin(n.phase) * 0.79,
+      speed ? Math.cos(phase * Math.PI) * n.turn * 0.74 : 0,
       (rushing ? 0.55 : charging ? 0.21 : 0.12) - Math.max(0, 0.15 - (now - n.hitAt)) * 2.6,
     )
-    if (name === 'Shooter') body.getObjectByName('trunk').rotation.set(0, 0, 0)
-    if (heavy && charging)
-      for (const s of [-1, 1]) body.getObjectByName('arm' + s).rotation.x = -2.2
+    if (name === 'Shooter') body.getObjectByName('trunk').rotation.set(-0.26 * recoil, 0, 0)
+    if (heavy && (charging || recoil)) {
+      const raise = charging ? clamp((n.fire - chartTime) / 0.14, 0, 1) : 0
+      for (const s of [-1, 1]) body.getObjectByName('arm' + s).rotation.x = -2.4 * raise
+      body.getObjectByName('trunk').rotation.x += 0.78 * (charging ? 1 - raise : recoil)
+    }
   }
   n.marker.rotation.y = Math.atan2(player.x - pos.x, player.z - pos.z) - obj.rotation.y
   n.hpBar.scale.x = (0.65 * n.hp) / type.hp

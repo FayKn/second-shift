@@ -4,18 +4,29 @@ A desktop WebGL arena rhythm shooter for the Open-ICT game jam. Open [index.html
 
 ## Playing
 
-Survive the length of the track. Use the radar to track flanking enemies. Pillars block movement, shots and projectiles.
+Survive the length of the track. Time attacks as the cyan beat marks cross the white line in the lower left. Taller bars mark groups of four. The colored triangles above the lane show upcoming enemy attacks, including slams between beats. Pillars block movement, shots, melee sweeps and blast damage.
 
 | Input | Action |
 | --- | --- |
 | Mouse | Look around with a fixed center reticle. Click or press L to recapture the mouse. |
-| Left click | Shoot. Hold for automatic fire or tap to time individual shots. |
+| 1 / 2 / 3 | Switch weapons. Pick a starting weapon in the menu. |
+| Left click | Attack. Hold for automatic fire or tap to time individual shots. |
 | Right click or E | Dash in the direction of movement, or forward from rest. |
 | WASD | Run in any direction. |
 | Shift or C | Slide. Jump to carry momentum into the air. |
 | Space | Jump. |
 | Escape | Pause and adjust sensitivity, beat offset or music volume. |
 | L | Retry mouse capture. |
+
+### Weapons
+
+| Key | Instrument | Attack |
+| --- | --- | --- |
+| 1 | [Echo](art/pistol.glb) | Rapid sonic pistol. Hits the first target for 1 base damage. |
+| 2 | [Pitchfork](art/fork.glb) | Tuning fork. Sweep a 120° arc up to 4 m for 2 base damage per target. |
+| 3 | [Sub Bass](art/sub.glb) | Bass cannon. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
+
+The turquoise bar under the weapon name shows recovery. Switching weapons preserves each cooldown. Close and Perfect multiply damage for every target. Each kill can earn a speed bonus.
 
 ### Movement
 
@@ -25,21 +36,21 @@ Take the marked ramps to the elevated circuit or the outer banks. The banks rise
 
 The ring contracts around your reticle as a beat approaches. Hit a red ring for Perfect, cyan for Close. The audio clock drives scoring. A positive beat offset delays the bonus window, arena pulses, enemy spawns and attacks together. The pause menu adjustment adds to the offset saved with each song.
 
-| Timing | Damage | Score | Dash recharge |
+| Timing | Damage multiplier | Score | Dash recharge |
 | --- | ---: | ---: | ---: |
-| Ordinary | 1 | 100 | 1.22 s |
-| Close | 2 | 200 | 0.67 s |
-| Perfect | 3 | 350 | 0.67 s |
+| Ordinary | ×1 | 100 | 1.22 s |
+| Close | ×2 | 200 | 0.67 s |
+| Perfect | ×3 | 350 | 0.67 s |
 
 Kill speed adds up to 200 points, falling linearly to zero three seconds after spawn. On Normal, Perfect covers 16% of a beat either side of the pulse up to 45 ms. Close extends to 32.5% up to 90 ms. Easy widens both windows by 15% and Hard narrows them by 18%. Difficulty also affects health (8, 6 or 4), movement speed of enemies, fire frequency, attack warnings and wave density.
 
 | Enemy | HP | Counter |
 | --- | ---: | --- |
 | Red Runner | 2 | Strafe and hit it with a Close or Perfect shot. |
-| Amber Charger | 3 | Dash sideways out of the marked lane, then fire during recovery. |
-| White Shooter | 3 | Slide under its bolts or use cover. |
+| Amber Charger | 3 | Dodge the marked path. The charge starts on a beat and usually lasts one or two beats. |
+| White Shooter | 3 | It switches strafe direction every four beats. Slide under its on-beat shots. |
 | Violet Drone | 2 | Aim above ground and keep moving to avoid diving shots. |
-| Black Heavy | 6 | Jump over its expanding ring and land two Perfect shots. |
+| Black Heavy | 6 | Watch its raised arms and jump the shockwave. It targets bass hits after its windup and falls back to a strong beat. |
 
 ## Music and maps
 
@@ -87,7 +98,7 @@ From the project directory, export your saved changes with the following command
 blender -b 'art/Second Shift.blend' --python-exit-code 1 -P art/export.py
 ```
 
-This writes seven standalone GLBs and [assets/models.js](assets/models.js), a flat-shaded mesh bundle that works offline. Keep the existing pivot names and custom pivot properties, use mesh children of empties and assign solid Principled BSDF materials. [art/build.py](art/build.py) rebuilds the scene from scratch and overwrites the blend file.
+This writes nine standalone GLBs and [assets/models.js](assets/models.js), a flat-shaded mesh bundle that works offline. Keep the existing pivot names and custom pivot properties, use mesh children of empties and assign solid Principled BSDF materials. [art/build.py](art/build.py) rebuilds the scene from scratch and overwrites the blend file.
 
 ## Testing and packaging
 

@@ -171,6 +171,99 @@ with sync_playwright() as pw:
             page.keyboard.press('Escape')
             page.wait_for_function("state==='pause'")
             page.click('#back')
+    page.click('#loadout button:nth-child(2)')
+    page.click('#play')
+    page.wait_for_function('locked && music.currentTime>.1')
+    page.evaluate('music.pause()')
+    assert page.evaluate('selected===1 && !!$("#beats") && !$("#radar")')
+    page.keyboard.press('3')
+    assert page.evaluate('selected===2 && arsenal[2].mesh.visible')
+    page.keyboard.press('2')
+    print(page.evaluate("""()=>{
+      const check=(v,msg)=>{if(!v)throw Error(msg)}
+      const chart=tracks[index].chart
+      const beat=i=>chart.beats[i].time+timingOffset()
+      const now=beat(10)
+      music.currentTime=now
+      function add(name,x,z){
+        const n=spawn([0,0,0],now,0,name)
+        n.obj.position.set(x,0,z)
+        n.bottom=ground(n.obj.position)
+        return n
+      }
+      clearActors()
+      player.set(0,0,3)
+      camera.position.set(0,1.6,3)
+      look(yaw,pitch)
+      const behind=add('Runner',0,4.8)
+      add('Heavy',0,0)
+      add('Runner',1.8,1)
+      const far=add('Runner',0,-2)
+      shoot()
+      check(kills===2 && actors.includes(behind) && actors.includes(far),'fork arc, range and damage')
+      clearActors()
+      equip(2)
+      music.currentTime=beat(12)
+      add('Heavy',0,-1)
+      add('Shooter',2,-1)
+      const safe=add('Runner',6,-1)
+      shoot()
+      check(kills===4 && actors.length===1 && actors[0]===safe && beatHits===2,'sub bass multi-hit')
+      const fired=lastShot
+      equip(0)
+      equip(2)
+      music.currentTime=beat(13)
+      shoot()
+      check(lastShot===fired,'switch preserves cooldown')
+      clearActors()
+      const floorTarget=add('Runner',2,1.4)
+      music.currentTime=beat(17)
+      look(0,Math.PI/4)
+      shoot()
+      check(!actors.includes(floorTarget),'floor blast')
+      look(0,pitch)
+      clearActors()
+      const wall=pillars[0]
+      const enemy=add('Runner',wall.x,wall.z-1.6)
+      const origin=wall.clone().add(new V(0,1.5,1.6))
+      check(!inReach(enemy,origin,5) && !inReach(enemy,origin,4,new V(0,0,-1)),'pillar cover')
+      clearActors()
+      check(!soundWaves.length,'weapon effect cleanup')
+      for(const role of ['Shooter','Charger','Drone']){
+        const n=add(role,0,-1)
+        const stride=t=>{
+          n.obj.position.set(0,0,-1)
+          advance(n,.01,t)
+          return n.obj.position.distanceTo(new V(0,0,-1))
+        }
+        check(stride(now)>5*stride((now+beat(11))/2),role+' rhythmic movement')
+        advance(n,.01,beat(18))
+        check(n.fire!==null && grade(n.fire+timingOffset())===2,role+' on-beat attack')
+        advance(n,.01,n.fire+timingOffset()+.001)
+        if(role==='Charger')check(grade(n.rush)===2,'charge duration')
+        else check(hazards.length===1,'timed projectile')
+        clearActors()
+      }
+      const heavy=add('Heavy',0,-1)
+      const original=chart.bassEnvelope
+      const first=18+level.warning
+      const peak=Math.round((chart.beats[first].time+.1)*50)
+      const hit=Array(original.hit.length).fill(0)
+      hit[peak]=.9
+      chart.bassEnvelope={level:hit,hit}
+      advance(heavy,0,beat(18))
+      check(heavy.fire===peak/50,'heavy selected offbeat bass peak')
+      const slam=heavy.fire+timingOffset()
+      advance(heavy,0,slam-.001)
+      check(!hazards.length,'slam waiting')
+      advance(heavy,0,slam+.001)
+      check(hazards.length===1 && hazards[0].wave,'slam shockwave')
+      chart.bassEnvelope=original
+      equip(0)
+      return 'Weapon selection, attacks, cover, choreography and bass slams passed'
+    }"""))
+    page.keyboard.press('Escape')
+    page.click('#back')
     page.click('#play')
     page.wait_for_function('locked')
     page.mouse.move(640, 420)
@@ -188,7 +281,7 @@ with sync_playwright() as pw:
     page.wait_for_function("lastShot>0")
     page.evaluate("music.currentTime=music.duration-.15")
     page.wait_for_function("state==='end'")
-    assert page.inner_text('h2')=='SHIFT COMPLETE'
+    assert page.inner_text('#overlay h2')=='SHIFT COMPLETE'
     page.click('#back')
     with TemporaryDirectory() as folder:
         wav=make_fixture(Path(folder)/'variable.wav')
@@ -321,6 +414,6 @@ with sync_playwright() as pw:
     page.click('#listen')
     page.wait_for_function("$('#libraryStatus').textContent.includes('Cannot play')")
     page.click('#play')
-    page.wait_for_function("state==='end' && $('h2').textContent==='AUDIO ERROR'")
+    page.wait_for_function("state==='end' && $('#overlay h2').textContent==='AUDIO ERROR'")
     assert not errors,errors
     print('Input, resume and finish passed')
