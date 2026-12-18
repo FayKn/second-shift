@@ -1,0 +1,11 @@
+"""Bundle the offline web build with index.html at the archive root."""
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+
+root = Path(__file__).resolve().parent
+files = ['index.html', 'models.js', 'arena.js', 'game.js', 'three.min.js', 'THREE-LICENSE',
+         'assets/title.ttf', 'assets/OFL.txt', 'assets/models.js']
+files += [f'assets/{i}.{ext}' for i in range(3) for ext in ('js', 'mp3')]
+with ZipFile(root / 'second-shift.zip', 'w', compression=ZIP_DEFLATED) as archive:
+    for name in files:
+        archive.write(root / name, name)

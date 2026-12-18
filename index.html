@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Second Shift</title>
+    <style>
+      @font-face {
+        font-family: fast;
+        src: url(assets/title.ttf);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #d5faff;
+        color: #111927;
+        font: bold 1.65vh Arial;
+        --red: #ed1639;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+        z-index: -2;
+      }
+      button {
+        color: inherit;
+        border: none;
+        cursor: pointer;
+        background: none;
+        font: inherit;
+      }
+      button:hover {
+        filter: brightness(0.91);
+      }
+      button:focus-visible {
+        outline: 3px solid #00aabb;
+      }
+      #menu {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(100deg, #efffffed 0%, #efffffaa 27%, transparent 55%);
+        padding: 6vh 6vw;
+      }
+      header,
+      footer,
+      .row,
+      #hud,
+      #tools {
+        display: flex;
+        align-items: center;
+        gap: 1.6vh;
+      }
+      header,
+      footer,
+      #tools,
+      .label {
+        font: 900 1.45vh Arial;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+      }
+      .logo {
+        width: 3.9vh;
+        height: 3.9vh;
+        border: 0.48vh solid;
+        border-radius: 100%;
+        position: relative;
+      }
+      .logo:after {
+        content: '';
+        position: absolute;
+        width: 37%;
+        height: 44%;
+        border-left: 0.42vh solid;
+        border-bottom: 0.42vh solid;
+        left: 45%;
+        top: 6%;
+        transform: skew(-12deg);
+      }
+      h1 {
+        font: 16vh/0.76 fast;
+        margin: 6vh 0 5.7vh -0.5vh;
+        letter-spacing: -0.035em;
+      }
+      em {
+        color: var(--red);
+      }
+      #list {
+        margin: 1.7vh 0 2.4vh;
+        width: min(45vh, 85vw);
+      }
+      .row,
+      #play {
+        width: 100%;
+        height: 7.3vh;
+        background: #ffffffd9;
+        margin-bottom: 0.7vh;
+        padding: 0 2.1vh;
+        clip-path: polygon(0 0, 100% 0, calc(100% - 1.25vh) 100%, 0 100%);
+      }
+      .row.selected {
+        background: var(--red);
+        color: white;
+      }
+      .row b {
+        font: 3.15vh fast;
+        text-transform: uppercase;
+      }
+      .row small {
+        margin-left: auto;
+        font-size: 1.42vh;
+        letter-spacing: 0.04em;
+      }
+      #play {
+        background: #101827;
+        color: white;
+        font: 3.6vh fast;
+        width: min(45vh, 85vw);
+        text-transform: uppercase;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        height: 8vh;
+      }
+      footer {
+        position: absolute;
+        bottom: 4vh;
+        letter-spacing: 0.08em;
+        font-size: 1.3vh;
+      }
+      #tools {
+        position: absolute;
+        right: 4vw;
+        top: 5vh;
+        z-index: 3;
+      }
+      #tools button {
+        background: #ffffffbb;
+        padding: 1.2vh 1.6vh;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #hud {
+        position: absolute;
+        top: 4%;
+        left: 5%;
+        right: 5%;
+        justify-content: space-between;
+        font: 4vh fast;
+        pointer-events: none;
+      }
+      #time {
+        font-size: 7vh;
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        color: var(--red);
+      }
+      #bar {
+        position: absolute;
+        top: 0;
+        height: 0.8vh;
+        background: var(--red);
+      }
+      #feedback {
+        position: absolute;
+        top: 17%;
+        width: 100%;
+        text-align: center;
+        font: 3.8vh fast;
+      }
+      #overlay {
+        position: absolute;
+        inset: 0;
+        background: #eaffffdb;
+        text-align: center;
+        padding-top: 24vh;
+        font-size: 2.1vh;
+      }
+      h2 {
+        font: 11vh fast;
+        margin: 1vh;
+      }
+      #overlay button {
+        padding: 1.5vh 4vh;
+        background: #101827;
+        color: white;
+        font: 3vh fast;
+        margin: 3vh 0.6vh;
+      }
+      #cross {
+        position: absolute;
+        border: 2px solid #101827;
+        box-shadow: 0 0 0 1px white;
+        border-radius: 50%;
+        width: 24px;
+        height: 24px;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+      }
+      #cross:after {
+        content: '';
+        position: absolute;
+        inset: 8px;
+        background: #111;
+      }
+      body.active {
+        cursor: none;
+        touch-action: none;
+        user-select: none;
+      }
+      @media (max-aspect-ratio: 1/1) {
+        h1 {
+          font-size: 21vw;
+        }
+        .row b {
+          font-size: 5vw;
+        }
+        footer {
+          font-size: 2vw;
+        }
+        #menu {
+          background: #efffff66;
+        }
+      }
+
+      #game {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      #game.hurt {
+        box-shadow: inset 0 0 16vh #ff163dbb;
+      }
+      #radar {
+        z-index: 0;
+        inset: auto auto 5vh 4vw;
+        width: 18vh;
+        height: 18vh;
+      }
+      #health {
+        position: absolute;
+        bottom: 24vh;
+        left: 4vw;
+        color: var(--red);
+        font: 3.1vh Arial;
+        letter-spacing: 0.02em;
+        text-shadow: 0 1px 2px white;
+      }
+      #cross {
+        top: 50%;
+        left: 50%;
+        width: 18px;
+        height: 18px;
+      }
+      #cross:after {
+        inset: 5px;
+        border-radius: 50%;
+      }
+      #pulse {
+        position: absolute;
+        bottom: 11%;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: var(--gap);
+        filter: drop-shadow(0 1px 1px white);
+      }
+      #pulse i {
+        width: 0.68vh;
+        height: 2.1vh;
+        background: #101827;
+        transform: skew(-12deg);
+      }
+      #pulse b {
+        width: 2.15vh;
+        height: 2.15vh;
+        transform: rotate(45deg);
+        border: 0.45vh solid #101827;
+      }
+      .sync #cross,
+      .sync #pulse b {
+        border-color: var(--red);
+      }
+      .sync #pulse b,
+      .sync #pulse i,
+      .sync #cross:after {
+        background: var(--red);
+      }
+      #hud,
+      #feedback {
+        text-shadow:
+          0 1px 3px white,
+          0 0 12px white;
+      }
+      #feedback {
+        font-size: 3.1vh;
+        white-space: pre;
+      }
+      #rules {
+        font: 1.75vh/1.7 Arial;
+        margin: 3vh 0 0;
+      }
+      #overlay {
+        padding-top: 17vh;
+      }
+    </style>
+  </head>
+  <body>
+    <section id="menu">
+      <header><i class="logo"></i> On the clock</header>
+      <h1>SECOND<br /><em>SHIFT</em></h1>
+      <div class="label">Select track</div>
+      <div id="list"></div>
+      <button id="play">▶ &nbsp; Start run <span>→</span></button>
+      <footer>
+        WASD Move　 /　 Shift Sprint　 /　 Mouse Aim　 /　 Click Shoot　 /　 Esc Pause
+      </footer>
+    </section>
+    <div id="tools">
+      <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
+    </div>
+    <div id="game" hidden>
+      <canvas id="radar" width="240" height="240"></canvas>
+      <div id="health"></div>
+      <div id="pulse"><i></i><b></b><i></i></div>
+      <div id="hud"><span id="score"></span><span id="time"></span><span id="combo"></span></div>
+      <div id="bar"></div>
+      <div id="feedback"></div>
+      <div id="cross"></div>
+    </div>
+    <div id="overlay" hidden>
+      <h2></h2>
+      <p></p>
+      <div id="breakdown"></div>
+      <div id="rules">
+        WASD to move　 •　 Shift to sprint　 •　 Click to fire<br />Fire on beat for double damage
+        and triple points. Kill within 3 seconds for extra points.<br />Use arrow keys or hold right
+        mouse to look if mouse capture is unavailable.
+      </div>
+      <button id="again"></button><button id="back">TRACKS</button>
+    </div>
+    <script>
+      const tracks = []
+    </script>
+    <script src="assets/0.js"></script>
+    <script src="assets/1.js"></script>
+    <script src="assets/2.js"></script>
+    <script src="three.min.js"></script>
+    <script src="assets/models.js"></script>
+    <script src="models.js"></script>
+    <script src="arena.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>
