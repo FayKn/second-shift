@@ -396,6 +396,167 @@ for (const spec of SONGS) {
   evaluateTrack(spec, analyzeSong(synthesizeSong(spec), SAMPLE_RATE))
 }
 
+// A loud passage of syncopated guitar and bass should not displace
+// the kick and snare grid or make the backbeat jump by half a beat.
+const rock = { ...SONGS[0], bpm: 87.73, name: 'syncopated rock' }
+const samples = synthesizeSong(rock)
+for (let k = 12; k < 24; k++) {
+  const t = rock.offset + ((k + 0.5) * 60) / rock.bpm
+  addBass(samples, SAMPLE_RATE, t, 0.18, 82.4, 1.3)
+  addGuitarStab(samples, SAMPLE_RATE, t, 0.13, 220, 0.55)
+}
+evaluateTrack(rock, analyzeSong(samples, SAMPLE_RATE))
+
+// A recurring pulse over most of a song must still yield to a real tempo change.
+const change = new Float32Array(SAMPLE_RATE * 30)
+const rng = makeRng(42)
+for (const [from, to, bpm] of [
+  [0, 20, 120],
+  [20, 30, 124],
+]) {
+  for (let t = from + 0.1; t < to; t += 60 / bpm) addKick(change, SAMPLE_RATE, t, 0.9, rng)
+}
+const changed = analyzeSong(change, SAMPLE_RATE)
+for (const [start, bpm] of [
+  [2, 120],
+  [22, 124],
+]) {
+  const section = changed.beats.filter((b) => b.time >= start && b.time < start + 7)
+  const tempo = (60 * (section.length - 1)) / (section.at(-1).time - section[0].time)
+  assert.ok(Math.abs(tempo - bpm) < 0.5, 'missed sustained change to ' + bpm + ' BPM')
+}
+
+function addMellowChord(buf, time, dur, freqs, gain) {
+  const start = Math.round(time * SAMPLE_RATE)
+  const len = Math.round(dur * SAMPLE_RATE)
+  for (let i = 0; i < len && start + i < buf.length; i++) {
+    if (start + i < 0) continue
+    const t = i / SAMPLE_RATE
+    const env = Math.min(1, t / 0.16) * Math.min(1, (dur - t) / 0.2)
+    let sum = 0
+    for (const f of freqs) sum += Math.sin(TAU * f * t) + 0.22 * Math.sin(TAU * 2 * f * t)
+    buf[start + i] += gain * env * (sum / freqs.length)
+  }
+}
+
+// Full groove, six quiet bars of sustained chords and soft backbeat snares,
+// then a return to the original groove. Hats keep playing sixteenth notes.
+function testSnareBreak() {
+  const PERIOD = 60 / 112,
+    OFFSET = 0.25
+  const TOTAL_BARS = 16,
+    BREAK_START_BAR = 5,
+    BREAK_END_BAR = 11
+  const rng = makeRng(1120)
+  const buf = new Float32Array(SAMPLE_RATE * 35)
+  const step16 = PERIOD / 4
+  const bassProg = [98.0, 87.31, 82.41, 73.42]
+  const chords = [
+    [196.0, 246.94, 293.66],
+    [174.61, 220.0, 261.63],
+    [164.81, 196.0, 246.94],
+    [146.83, 174.61, 220.0],
+  ]
+
+  for (let bar = 0; bar < TOTAL_BARS; bar++) {
+    const barStart = OFFSET + bar * 4 * PERIOD
+    const inBreak = bar >= BREAK_START_BAR && bar < BREAK_END_BAR
+    const chord = chords[bar % chords.length]
+    const bassRoot = bassProg[bar % bassProg.length]
+
+    addMellowChord(buf, barStart, 4 * PERIOD + 0.12, chord, inBreak ? 0.34 : 0.16)
+
+    for (let beat = 0; beat < 4; beat++) {
+      const bt = barStart + beat * PERIOD
+      if (!inBreak) {
+        if (beat === 0 || beat === 2) {
+          addKick(buf, SAMPLE_RATE, bt, 0.92, rng)
+          addBass(buf, SAMPLE_RATE, bt, PERIOD * 0.9, bassRoot, 0.42)
+        }
+        if (beat === 1 || beat === 3) addSnare(buf, SAMPLE_RATE, bt, 0.85, rng)
+        for (const s of [0, 2]) addHat(buf, SAMPLE_RATE, bt + s * step16, 0.28, false, rng)
+      } else {
+        if (beat === 1 || beat === 3) addSnare(buf, SAMPLE_RATE, bt, 0.32, rng)
+        for (let s = 0; s < 4; s++) {
+          addHat(buf, SAMPLE_RATE, bt + s * step16, s % 2 === 0 ? 0.12 : 0.095, false, rng)
+        }
+      }
+    }
+  }
+
+  const chart = analyzeSong(buf, SAMPLE_RATE)
+  const times = chart.beats.map((b) => b.time)
+  for (const [first, last] of [
+    [0, BREAK_START_BAR],
+    [BREAK_START_BAR, BREAK_END_BAR],
+    [BREAK_END_BAR, TOTAL_BARS],
+  ]) {
+    const from = OFFSET + first * 4 * PERIOD
+    const to = OFFSET + last * 4 * PERIOD
+    const local = times.filter((t) => t >= from - 0.06 && t < to - 0.06)
+    const gaps = local.slice(1).map((t, i) => t - local[i])
+    assert.ok(
+      gaps.length > 10 && gaps.every((d) => Math.abs(d / PERIOD - 1) < 0.15),
+      'unstable drum pulse from bar ' + first,
+    )
+  }
+  const attacks = []
+  for (let i = BREAK_START_BAR * 4 + 1; i < BREAK_END_BAR * 4; i += 2)
+    attacks.push(OFFSET + i * PERIOD)
+  for (let i = 0; i < 4; i++) attacks.push(OFFSET + (BREAK_END_BAR * 4 + i) * PERIOD)
+  const errors = attacks.map((t) => Math.min(...times.map((v) => Math.abs(v - t))))
+  assert.ok(
+    errors.every((d) => d < 0.055),
+    'missed quiet snare or returning groove',
+  )
+  console.log(
+    'Snare break and returning groove, median error',
+    (1000 * median(errors)).toFixed(1),
+    'ms',
+  )
+}
+testSnareBreak()
+
+// Vary what is playing in a short section of a longer steady song.
+for (const mode of ['soft', 'bridge', 'ramp', 'fast', 'pad']) {
+  const song = new Float32Array(SAMPLE_RATE * 36)
+  const random = makeRng(42)
+  const end = mode === 'bridge' ? 18 : 24
+  const inside = (time) => time >= 14 && time < end
+  const expected = []
+  if (mode !== 'fast') {
+    for (let i = 0; i < song.length; i++)
+      song[i] = (mode === 'pad' ? 0.15 : 0.065) * Math.sin((TAU * 440 * i) / SAMPLE_RATE)
+  }
+  for (let t = 0.1, k = 0; t < 36; k++) {
+    let bpm = mode === 'fast' ? 180 : 120,
+      gain = 0.85
+    if (inside(t)) {
+      expected.push(t)
+      if (mode === 'soft') {
+        gain *= 0.35
+        bpm = 148
+      }
+      if (mode === 'bridge') bpm = 150
+      if (mode === 'ramp') bpm += 3 * (t - 14)
+      if (mode === 'fast' && k % 2) gain *= 0.4
+      if (mode === 'pad') gain = 0
+    }
+    addKick(song, SAMPLE_RATE, t, gain, random)
+    t += 60 / bpm
+  }
+  const chart = analyzeSong(song, SAMPLE_RATE)
+  const matched = expected.filter((t) => chart.beats.some((b) => Math.abs(b.time - t) < 0.045))
+  assert.ok(matched.length >= 0.8 * expected.length, mode + ' lost the pulse')
+  if (mode === 'pad') {
+    const cues = chart.cues.filter((c) => inside(c.time))
+    assert.ok(
+      cues.length >= 2 && cues.length <= 6,
+      'expected occasional cues during sustained chords',
+    )
+  }
+}
+
 // A rough hint should select the intended half-time pulse while still
 // aligning to real drum hits, even when the entered tempo is a bit off.
 const slow = { ...SONGS[0], bpm: 80, name: '80bpm-guided' }

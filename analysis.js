@@ -78,15 +78,16 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
     highRef = percentile(treble, 0.92)
   // Follow a sequence of tempos. A fill has to outweigh several neighbouring
   // windows before the tracker will switch to a different subdivision.
+  // Test 60–300 BPM in half-frame steps, updating every half-second.
+  const minLag = 40,
+    maxLag = 200,
+    windowStep = fps / 2
   function tempoPath(pulse, attacks) {
-    // Test 60–300 BPM in half-frame steps, updating every half-second.
-    const minLag = 40,
-      maxLag = 200
     const width = 2 * (maxLag - minLag) + 1
     const path = []
     let previous = new Float64Array(width),
       winner = Math.round(2 * ((fps * 60) / (hint || 120) - minLag))
-    for (let center = 0; center < count; center += 100) {
+    for (let center = 0; center < count; center += windowStep) {
       const lo = Math.max(0, center - 650),
         hi = Math.min(count, center + 650)
       const corr = new Float32Array(4 * maxLag + 1)
@@ -156,6 +157,108 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
     }
     return periods
   }
+  // Look for a recurring drum phase across the recording. Sections without
+  // clear attacks can borrow this pulse instead of counting every subdivision.
+  function drumAnchor(periods, drums) {
+    const votes = new Uint32Array(2 * maxLag + 1)
+    for (const p of periods) votes[Math.round(p * 2)]++
+    let support = 0,
+      typical
+    for (let j = minLag * 2; j < votes.length; j++) {
+      let total = 0,
+        sum = 0
+      for (
+        let k = Math.round(j * 0.98);
+        k <= Math.min(votes.length - 1, Math.round(j * 1.02));
+        k++
+      ) {
+        total += votes[k]
+        sum += k * votes[k]
+      }
+      if (total > support) {
+        support = total
+        typical = sum / (2 * total)
+      }
+    }
+    if (support < periods.length * 0.55) return
+
+    // Fold prominent attacks onto one cycle. Refine the period and phase
+    // together, since even a small rounding error accumulates over a song.
+    const ref = percentile(
+      peaks.map((i) => drums[i]),
+      0.8,
+    )
+    const strong = peaks.filter((i) => drums[i] >= ref)
+    const stride = Math.max(1, Math.ceil(strong.length / 2000))
+    const bins = new Float64Array(64)
+    let best = 0,
+      period,
+      offset
+    const cycles = count / typical
+    for (let n = cycles * 0.975; n <= cycles * 1.025; n += 0.025) {
+      const p = count / n
+      bins.fill(0)
+      for (let a = 0; a < strong.length; a += stride) {
+        const i = strong[a]
+        bins[Math.round((i / p) * 64) & 63] += Math.min(3, drums[i] / ref)
+      }
+      for (let j = 0; j < 64; j++) {
+        let score = 0
+        for (let k = -3; k <= 3; k++) score += bins[(j + k) & 63] * (4 - Math.abs(k))
+        if (score > best) {
+          best = score
+          offset = (j * p) / 64
+          period = p
+        }
+      }
+    }
+    if (!period) return
+    const error = (i) => i - offset - Math.round((i - offset) / period) * period
+    // Require coherent support across the track, not just a single loop.
+    const chunks = new Float32Array(Math.ceil(count / (fps * 8)))
+    for (const i of strong) {
+      if (Math.abs(error(i)) < Math.min(6, 0.08 * period)) chunks[Math.floor(i / (fps * 8))]++
+    }
+    if (chunks.filter((n) => n >= (0.28 * fps * 8) / period).length < 0.5 * chunks.length) return
+    return { period, error, ref }
+  }
+  // Keep genuine changes. Compare the share of beats with a drum attack
+  // within 25 ms on each pulse, allowing the new tempo to start at any phase.
+  function localChange(center, local, anchor, drums) {
+    const { period, error, ref } = anchor
+    const start = Math.max(0, center - 2 * fps),
+      end = Math.min(count, center + 2 * fps)
+    function coverage(first, step) {
+      let hits = 0,
+        steps = 0
+      for (let t = first; t < end; t += step) {
+        let value = 0
+        for (
+          let i = Math.max(0, Math.round(t) - 5);
+          i <= Math.min(count - 1, Math.round(t) + 5);
+          i++
+        )
+          if (drums[i] > value) value = drums[i]
+        hits += Math.min(1, value / ref)
+        steps++
+      }
+      return hits / steps
+    }
+    const first = start - error(start)
+    const baseline = coverage(first < start ? first + period : first, period)
+    // When the tempos agree, a syncopated accent alone should not move the grid.
+    if (Math.abs(local - period) < period * 0.015 && baseline > 0.25) return false
+    for (let t = start; t < start + local; t += 3) {
+      const rival = coverage(t, local)
+      // A quiet bridge can still win when almost no hits support the old pulse.
+      if ((rival > 0.65 && rival > baseline + 0.3) || (baseline < 0.15 && rival > baseline + 0.25))
+        return true
+      // Only a faster pulse can supply extra hits between established beats.
+      if (rival > 0.98 && local < period * 0.95) return true
+    }
+    return false
+  }
+  const drums = series()
   function trackBeats() {
     // Look for low-end and drum-body increases across each transient.
     // Sustained sub-bass under unrelated high hats shouldn't boost the hats.
@@ -164,22 +267,43 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
     for (const i of peaks) {
       let lowRise = 0,
         midRise = 0,
+        highRise = 0,
         floor = 0
       for (let j = 0; j < 6; j++) {
         const a = Math.max(0, i + j - 6),
           b = Math.min(count - 1, i + j)
         lowRise += Math.sqrt(lowPower[b]) - Math.sqrt(lowPower[a])
         midRise += body[b] - body[a]
+        highRise += treble[b] - treble[a]
         floor += energy[a]
       }
-      const strength =
-        (1.65 * Math.max(0, lowRise) + Math.max(0, midRise)) / (3 * energyRef + 0.45 * floor + 0.03)
+      const scale = 3 * energyRef + 0.45 * floor + 0.03
+      const strength = (1.65 * Math.max(0, lowRise) + Math.max(0, midRise)) / scale
       attacks[i] = Math.min(5, strength) ** 0.75 + 0.06 * Math.min(2, flux[i])
+      // A snare has a sharp noisy attack and a midrange body.
+      const snare = Math.max(0, Math.min(midRise, 2 * highRise)) / scale
+      drums[i] = attacks[i] + 1.8 * snare
       for (let j = -5; j <= 5; j++)
         if (i + j >= 0 && i + j < count)
           pulse[i + j] = Math.max(pulse[i + j], attacks[i] * (1 - Math.abs(j) / 6))
     }
     const periods = tempoPath(pulse, attacks)
+    const anchor = drumAnchor(periods, drums)
+    const anchored = new Uint8Array(periods.length)
+    if (anchor) {
+      // Require several consecutive windows of evidence. Give the local
+      // tracker room on both sides to locate the transition itself.
+      anchored.fill(1)
+      const required = 3,
+        padding = (2 * fps) / windowStep
+      let run = 0
+      for (let j = 0; j < periods.length; j++) {
+        run = localChange(j * windowStep, periods[j], anchor, drums) ? run + 1 : 0
+        if (run >= required)
+          anchored.fill(0, Math.max(0, j + 1 - required - padding), j + 1 + padding)
+      }
+      for (let j = 0; j < periods.length; j++) if (anchored[j]) periods[j] = anchor.period
+    }
     const pulseRef = percentile(
       peaks.map((i) => attacks[i]),
       0.92,
@@ -190,7 +314,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
       scores = series()
     const first = peaks.find((i) => attacks[i] > pulseRef * 0.25) ?? peaks[0]
     for (let i = first; i < count; i++) {
-      const local = Math.min(periods.length - 1, Math.round(i / 100))
+      const local = Math.min(periods.length - 1, Math.round(i / windowStep))
       let best = 0,
         pre = -1
       // At abrupt transitions a beat can straddle two tempo estimates.
@@ -206,7 +330,10 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
           }
         }
       }
-      const accent = Math.min(2, pulse[i] / pulseRef)
+      const accent = anchored[local]
+        ? Math.max(0, 1 - Math.abs(anchor.error(i)) / 7) *
+          (1 + Math.min(1.5, drums[i] / anchor.ref))
+        : Math.min(2, pulse[i] / pulseRef)
       scores[i] = best + 0.065 + accent
       path[i] = pre
     }
@@ -270,6 +397,18 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
       density: norm(attacks, span / 15),
     }
   })
+  // A sustained pad can be loud during a drum break. Ease off on combat
+  // when the attacks fade, keeping the stronger hit of each pair of beats.
+  const strikes = times.map((time) => {
+    const i = Math.round(time * fps)
+    return Math.max(...drums.subarray(Math.max(0, i - 4), i + 5))
+  })
+  const strikeRef = percentile(strikes, 0.8)
+  function sparseDrums(i) {
+    if (knownTimes || strikeRef <= 0.001) return false
+    const nearby = strikes.slice(Math.max(0, i - 3), i + 5)
+    return nearby.reduce((s, v) => s + Math.min(1, v / strikeRef), 0) < 0.3 * nearby.length
+  }
   const cues = []
   const average = (i, step) => {
     let sum = 0
@@ -284,8 +423,9 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
       { time, energy, bass, treble, onset, density } = beat
     const before = average(i, -1),
       after = average(i, 1)
+    const sparse = sparseDrums(i)
     beat.section =
-      after < 0.31
+      sparse || after < 0.31
         ? 'break'
         : after - before > 0.105
           ? 'build'
@@ -293,6 +433,16 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
             ? 'drop'
             : 'groove'
     if (time < 1.8 || time > duration - 1 || energy < 0.045) continue
+    if (sparse) {
+      const other = i % 2 === 0 ? i + 1 : i - 1
+      if (strikes[i] < strikes[other] || (other < i && strikes[i] === strikes[other])) continue
+      // Leave space for the next accent. Keep occasional cues over a sustained chord.
+      if (
+        strikes[i] < 0.04 * strikeRef &&
+        (energy < 0.15 || time - last < 2 || strikes[i + 1] >= 0.04 * strikeRef)
+      )
+        continue
+    }
     const weight = 0.43 * energy + 0.26 * onset + 0.16 * density + 0.15 * bass
     if (time - last < 1.34 - Math.min(0.94, weight * 1.4)) continue
     const roles = {
