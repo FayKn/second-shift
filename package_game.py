@@ -1,10 +1,36 @@
 """Bundle the offline web build with index.html at the archive root."""
+
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZIP_DEFLATED, ZipFile
 
 root = Path(__file__).resolve().parent
-files = ['index.html', 'menu.css', 'courses.js', 'models.js', 'arena.js', 'game.js', 'controls.js','library.js','timeline.js','analysis.js','chart-view.js','beat-display.js','weapons.js', 'enemies.js', 'three.min.js', 'THREE-LICENSE',
-         'assets/title.ttf', 'assets/OFL.txt', 'assets/models.js']
+files = [
+    'index.html',
+    'menu.css',
+    'models.js',
+    'courses.js',
+    'arena.js',
+    'game.js',
+    'controls.js',
+    'library.js',
+    'timeline.js',
+    'analysis.js',
+    'chart-view.js',
+    'beat-display.js',
+    'weapons.js',
+    'enemies.js',
+    'three.min.js',
+    'THREE-LICENSE',
+    'assets/title.ttf',
+    'assets/OFL.txt',
+    'assets/models.js',
+    'assets/staff-models.js',
+    'staff.js',
+    'crew-board.js',
+    'roster.js',
+    'crew.css',
+    'night-crew.html',
+]
 files += [f'assets/{i}.{ext}' for i in range(3) for ext in ('js', 'mp3')]
 files += [f'assets/map{i}.jpg' for i in range(3)]
 with ZipFile(root / 'second-shift.zip', 'w', compression=ZIP_DEFLATED) as archive:

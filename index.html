@@ -594,6 +594,7 @@
       }
     </style>
     <link rel="stylesheet" href="menu.css" />
+    <link rel="stylesheet" href="crew.css" />
   </head>
   <body>
     <section id="menu">
@@ -619,6 +620,9 @@
         <button id="chooseMap" aria-haspopup="dialog">
           <span id="courseNumber"></span><b id="courseName"></b>
         </button>
+        <button id="chooseCrew" aria-haspopup="dialog">
+          <span>Enemy lineup</span><b id="crewName">Classic crew</b>
+        </button>
       </section>
       <section id="gear" aria-label="Starting weapon">
         <div id="instrument"></div>
@@ -631,6 +635,20 @@
     <div id="tools">
       <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
     </div>
+    <dialog id="crewPicker" class="picker" aria-labelledby="crewHeading">
+      <div class="heading">
+        <div>
+          <h2 id="crewHeading">Night <em>crew</em></h2>
+          <p>Click to recruit. Drag to rotate. Enter numbers to load your picks, or clear them for the original five.</p>
+        </div>
+        <button class="close" id="closeCrew">BACK ×</button>
+      </div>
+      <div class="hr-board" id="crewBoard"></div>
+      <div id="crewActions">
+        <label><input id="keepPair" type="checkbox" /> Keep the original Charger and Drone too</label>
+        <button id="hire">Use lineup →</button>
+      </div>
+    </dialog>
     <dialog id="mapPicker" class="picker" aria-labelledby="mapHeading">
       <div class="heading">
         <h2 id="mapHeading">Choose <em>arena</em></h2>
@@ -717,6 +735,10 @@
     <script src="models.js"></script>
     <script src="courses.js"></script>
     <script src="arena.js"></script>
+    <script src="assets/staff-models.js"></script>
+    <script src="staff.js"></script>
+    <script src="crew-board.js"></script>
+    <script src="roster.js"></script>
     <script src="controls.js"></script>
     <script src="enemies.js"></script>
     <script src="analysis.js"></script>

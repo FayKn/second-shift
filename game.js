@@ -126,6 +126,7 @@ function start() {
   for (const gun of arsenal) gun.fired = -10
   resetMotion()
   nextCue = waveIndex = 0
+  castDeck = []
   health = level.hp
   player.set(0, 0, 3)
   music.currentTime = 0
@@ -257,6 +258,7 @@ function update(now) {
 }
 mode('menu')
 renderer.setAnimationLoop((ms) => {
+  if (previewCrew(ms)) return
   const menu = state === 'menu',
     now = songTime(),
     t = menu ? ms * 0.001 : now

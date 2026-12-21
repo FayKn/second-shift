@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Second Shift · Night crew</title>
+  <style>
+    @font-face { font-family: fast; src: url(assets/title.ttf) }
+    * {box-sizing:border-box}
+    body {margin:0; color:var(--foreground,#151932); font:14px/1.45 var(--font-sans,Arial),sans-serif}
+    main {margin:auto; max-width:1280px}
+    .audition {display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    .audition button {white-space:nowrap; display:flex; gap:7px; align-items:center}
+    .audition svg {width:15px;height:15px;fill:currentColor}
+    .audition #listen {background:var(--primary,#101827);color:var(--primary-foreground,#fff);border:0}
+    .audition label {display:flex;align-items:center;gap:8px;flex:auto;min-width:150px}
+    .audition output {font:700 12px var(--font-mono,monospace);white-space:nowrap}
+    .audition input {width:65px;flex:auto;accent-color:var(--primary,#145bc6)}
+    .hr-help {margin:12px 0 14px; color:color-mix(in srgb,var(--muted-foreground,#465468), var(--foreground,#151932) 30%);font-size:13px}
+    .hr-beat {display:flex;gap:3px}
+    .hr-beat i {background:var(--border,#97a0b7);width:7px;height:14px;transform:skewX(-11deg)}
+    .hr-beat i.on {background:var(--chart-1,#ff275a)}
+    @media(max-width:470px){.audition label{flex-basis:100%}.hr-beat{margin-left:auto}}
+  </style>
+  <link rel="stylesheet" href="crew.css">
+</head>
+<body>
+  <main>
+    <div class="audition">
+      <button id="listen" aria-pressed="false">Play Angel Reactor</button>
+      <button id="motion">Pause motion</button>
+      <span class="hr-beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <label><input id="tempo" type="range" min="90" max="270" step="5" value="200" aria-label="Preview tempo"><output id="rate">200 BPM</output></label>
+    </div>
+    <p class="hr-help">Drag a model to turn it. Click to pick your crew. Use the same numbers under <b>Enemy lineup</b> in the game.</p>
+    <div class="hr-board"></div>
+  </main>
+  <audio loop preload="none" src="assets/0.mp3"></audio>
+  <script>const tracks=[]</script>
+  <script src="three.min.js"></script>
+  <script src="assets/staff-models.js"></script>
+  <script src="staff.js"></script>
+  <script src="crew-board.js"></script>
+  <script src="timeline.js"></script>
+  <script src="assets/0.js"></script>
+  <script>
+    const audio = document.querySelector('audio')
+    const listen = document.getElementById('listen')
+    const motion = document.getElementById('motion')
+    const rate = document.getElementById('rate')
+    const slider = document.getElementById('tempo')
+    const lights = document.querySelectorAll('.hr-beat i')
+    const board = makeCrewBoard(document.querySelector('.hr-board'))
+    const chart = tracks[0].chart
+    const length = chart.duration
+    let time = 38.4, last = performance.now(), speed=1
+    let frozen=matchMedia('(prefers-reduced-motion: reduce)').matches
+    let audible=false
+    audio.volume=.55
+    function labels(){
+      listen.setAttribute('aria-pressed',String(audible))
+      listen.textContent=audible?'Mute Angel Reactor':'Play Angel Reactor'
+      motion.textContent=frozen?'Resume motion':'Pause motion'
+    }
+    async function play(){
+      try {
+        audio.playbackRate=speed
+        audio.currentTime=time
+        await audio.play()
+      } catch {
+        if(!audible||frozen)return
+        audible=false
+        listen.textContent='Audio unavailable'
+      }
+    }
+    listen.onclick=()=>{
+      audible=!audible
+      if(audible){ frozen=false; play() }
+      else audio.pause()
+      labels()
+    }
+    motion.onclick=()=>{
+      frozen=!frozen
+      if(frozen)audio.pause()
+      else if(audible)play()
+      labels()
+    }
+    slider.oninput=()=>{
+      speed=Number(slider.value)/200
+      audio.playbackRate=speed
+      rate.textContent=slider.value+' BPM'
+    }
+    function frame(ms) {
+      if(ms-last>=1000/30){
+        if(!frozen)time=(!audio.paused && audio.readyState>=2)?Math.min(audio.currentTime,length):(time+speed*(ms-last)/1000)%length
+        last=ms
+        const timing=timelineAt(chart,time)
+        lights.forEach((v,i)=>v.classList.toggle('on',i===Math.floor(timing.phase)%4))
+        board.draw(timing)
+      }
+      requestAnimationFrame(frame)
+    }
+    labels()
+    board.draw(timelineAt(chart,time))
+    requestAnimationFrame(frame)
+  </script>
+</body>
+</html>

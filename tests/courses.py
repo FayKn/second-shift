@@ -1,7 +1,9 @@
 """Check map selection, persistence and terrain. Pass --photos to update picker art."""
+
+import sys
 from base64 import b64decode
 from pathlib import Path
-import sys
+
 from playwright.sync_api import sync_playwright
 
 terrain = """id=>{

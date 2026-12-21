@@ -56,6 +56,25 @@ Kill speed adds up to 200 points, falling linearly to zero three seconds after s
 | Violet Drone | 2 | It climbs after you and leads its shots. Change direction after the muzzle flashes. |
 | Black Heavy | 6 | Watch its raised arms and jump the shockwave. It targets bass hits after its windup and falls back to a strong beat. |
 
+### Night crew
+
+Open **Enemy lineup** to audition ten additional enemies. Click a card to select it or drag its portrait to rotate the model. The selected song drives the preview. Click **Use lineup** to save the picks locally. The checkbox adds the original Charger and Drone to your chosen crew. **Clear → Use classic crew** restores the original five.
+
+[The standalone picker](night-crew.html) plays Angel Reactor at an adjustable tempo. Copy the numbers from **Picks** into the same field in the game to use your selection. Each recruit gets a turn before the roster repeats. The game favors the role specified by the song when possible. A chart cue marked `force` keeps its authored enemy.
+
+| Pick | Recruit | What to watch for |
+| --- | --- | --- |
+| 01 | Hotfix | Three rocket-skate charges in a row. |
+| 02 | Merge Conflict | Sidesteps during the wind-up. Wait for the lane to lock. |
+| 03 | Debug Duck | A fast aerial orbit and shots that lead your movement. |
+| 04 | Mailer Daemon | Two incoming bolts from its wingtips. |
+| 05 | Stack Overflow | A second slam after the first bass hit. Stay airborne through both. |
+| 06 | Deadlock | Slow shockwaves that reach 13.5 metres. |
+| 07 | Paper Jam | A fan of three projectiles. |
+| 08 | Null Pointer | A fast, narrow shot. Move when its eye lights up. |
+| 09 | Scope Creep | Alternates its approach on the beat. |
+| 10 | Coffee Break | Accelerates on kick drums. |
+
 ## Arenas
 
 Use the **Arena** button in the top right before a run. Every song works with every course. Your last choice is saved in this browser when local storage is available.
@@ -122,6 +141,14 @@ blender -b 'art/Second Shift.blend' --python-exit-code 1 -P art/export.py
 
 This writes nine standalone GLBs and [assets/models.js](assets/models.js), a flat-shaded mesh bundle that works offline. Keep the existing pivot names and custom pivot properties, use mesh children of empties and assign solid Principled BSDF materials. [art/build.py](art/build.py) rebuilds the scene from scratch and overwrites the blend file.
 
+[Night Crew](art/night-crew.blend) contains the ten extra rigs in a separate Blender scene. To regenerate that scene from [art/staff.py](art/staff.py), run `blender -b --python-exit-code 1 -P art/staff.py`. This replaces the Blender file. To export your edits to [assets/staff-models.js](assets/staff-models.js), use the same exporter with the crew scene.
+
+```sh
+blender -b art/night-crew.blend --python-exit-code 1 -P art/export.py
+```
+
+[staff.js](staff.js) drives the same joints in combat and in both pickers. Run `python3 art/audition.py` to produce a single shareable `night-crew-standalone.html` with Three.js, the meshes, the song, its chart and the font embedded.
+
 ## Testing and packaging
 
-Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
