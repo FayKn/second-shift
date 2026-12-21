@@ -47,9 +47,9 @@ Kill speed adds up to 200 points, falling linearly to zero three seconds after s
 | Enemy | HP | Counter |
 | --- | ---: | --- |
 | Red Runner | 2 | Strafe and hit it with a Close or Perfect shot. |
-| Amber Charger | 3 | Dodge the marked path. The charge starts on a beat and usually lasts one or two beats. |
+| Amber Charger | 3 | Watch the amber lane lock. Sidestep the first charge, then dodge its follow-up or bait it into cover for a longer stun. |
 | White Shooter | 3 | It switches strafe direction every four beats. Slide under its on-beat shots. |
-| Violet Drone | 2 | Aim above ground and keep moving to avoid diving shots. |
+| Violet Drone | 2 | It climbs after you and leads its shots. Change direction after the muzzle flashes. |
 | Black Heavy | 6 | Watch its raised arms and jump the shockwave. It targets bass hits after its windup and falls back to a strong beat. |
 
 ## Arenas

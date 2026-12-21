@@ -1,9 +1,9 @@
 const types = {
   Runner: { hp: 2, r: 0.34, h: 1.94, speed: 3.6, color: '#ff3150' },
-  Charger: { hp: 3, r: 0.39, h: 2.08, speed: 2.9, color: '#ff9b14' },
+  Charger: { hp: 3, r: 0.39, h: 2.08, speed: 5.3, color: '#ff9b14' },
   Shooter: { hp: 3, r: 0.36, h: 1.94, speed: 2.3, color: '#22e5ff' },
   Heavy: { hp: 6, r: 0.57, h: 2.44, speed: 1.85, color: '#ff4763' },
-  Drone: { hp: 2, r: 0.57, h: 0.78, speed: 3.4, color: '#b374ff' },
+  Drone: { hp: 2, r: 0.57, h: 0.78, speed: 4.7, color: '#b374ff' },
 }
 for (const [name, type] of Object.entries(types)) {
   type.model = name === 'Runner' ? enemy : fromStudio(studio.models[name])
@@ -13,6 +13,8 @@ const hazards = [],
   waveGeo = new T.RingGeometry(0.947, 1, 80)
 const amber = solid(0xff9300),
   plasma = solid(0xce16f8)
+const lungeDistance = 16.5
+const trailTransform = new T.Object3D()
 let nextCue = 0,
   waveIndex = 0
 function schedule(now) {
@@ -21,7 +23,22 @@ function schedule(now) {
   const time = now - timingOffset()
   while (nextSpawn < chart.cues.length && chart.cues[nextSpawn].time <= time) {
     const cue = chart.cues[nextSpawn++]
-    if ((!cue.force && cue.time < nextCue) || actors.length >= level.cap) continue
+    if (!cue.force && cue.time < nextCue) continue
+    // A fast lap can leave the entire wave on the far side of the arena.
+    // Recycle a distant, idle, off-screen enemy so new cues still have a slot.
+    if (actors.length >= level.cap) {
+      let distant,
+        far = 30
+      for (const n of actors) {
+        const to = n.obj.position.clone().sub(player)
+        if (n.fire === null && now >= n.rush && to.dot(forward) < 0 && to.length() > far) {
+          far = to.length()
+          distant = n
+        }
+      }
+      if (!distant) continue
+      remove(distant)
+    }
     const info = timelineAt(chart, cue.time).current
     const interval = level.interval * (1.55 - 0.76 * info.energy - 0.17 * info.density)
     nextCue = cue.time + interval
@@ -38,10 +55,9 @@ function spawn(event, now, serial, name = 'Runner') {
   let best = -Infinity
   for (let j = 0; j < 20; j++) {
     const a = angle + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.34
-    const candidate = player
-      .clone()
-      .addScaledVector(forward, Math.cos(a) * (9 + depth * 1.6))
-      .addScaledVector(side, Math.sin(a) * (9 + depth * 1.6))
+    const approach = forward.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a))
+    const lead = Math.max(0, velocity.dot(approach)) * 0.23
+    const candidate = player.clone().addScaledVector(approach, 9 + depth * 1.6 + lead)
     candidate.clampLength(0, radius - 1)
     const dist = candidate.distanceTo(player)
     if (dist < 6 || pillars.some((p) => candidate.distanceTo(p) < 1.65)) continue
@@ -74,10 +90,13 @@ function spawn(event, now, serial, name = 'Runner') {
   const hpBar = box(marker, type.signal, 0, 0, 0.019, 0.65, 0.052, 0.01)
   const charge = gem(rig, glow, 0, 1.43, 0.57, 0.13, 0.13, 0.13)
   charge.visible = false
-  const path = group(rig)
-  if (name === 'Charger')
-    for (let i = 0; i < 24; i++) box(path, amber, 0, 0.065, 0.25 + i * 0.5, 0.17, 0.035, 0.43)
-  path.visible = false
+  let path
+  if (name === 'Charger') {
+    path = new T.InstancedMesh(cube, amber, lungeDistance * 2)
+    path.frustumCulled = path.visible = false
+    path.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    rig.add(path)
+  }
   const n = {
     obj,
     rig,
@@ -93,7 +112,9 @@ function spawn(event, now, serial, name = 'Runner') {
     hitAt: -1,
     released: -1,
     turn: serial % 2 ? 1 : -1,
-    ready: now + 1.15,
+    ready: now + (name === 'Charger' ? 0.72 : 1.15),
+    followUp: false,
+    altitude: 3.12,
     fire: null,
     rush: 0,
     stunned: 0,
@@ -123,13 +144,16 @@ function launch(n, now) {
     const origin = pos.clone()
     origin.y = ground(pos) + (drone ? n.body.position.y : 1.43)
     const aim = player.clone()
-    aim.y = ground(player) + (drone ? 1 : 1.43)
+    // Aim at the player's current elevation. Keeping the shoulder-height
+    // target when they duck allows a ground or airborne slide to evade it.
+    aim.y = Math.max(ground(player), height) + (drone ? 1 : 1.43)
+    if (drone) aim.addScaledVector(velocity.clone().setY(0).clampLength(0, 14), 0.12)
     const dir = aim.sub(origin).normalize()
     const obj = group(scene, ...origin)
     gem(obj, drone ? plasma : glow, 0, 0, 0, 0.184, 0.184, 0.42)
     gem(obj, light, 0, 0, 0.24, 0.11, 0.11, 0.21)
     obj.lookAt(origin.clone().add(dir))
-    hazards.push({ obj, start: now, dir: dir.multiplyScalar((drone ? 7.2 : 9) * level.speed) })
+    hazards.push({ obj, start: now, dir: dir.multiplyScalar((drone ? 12 : 10) * level.speed) })
   }
 }
 function updateHazards(dt, now) {
@@ -228,6 +252,34 @@ function slamTime(chart, first) {
   }
   return time
 }
+// Align each dash mark with the actual slope, ending at cover or the rim.
+// The heading tracks early movement and freezes before the attack beat.
+function warnCharge(n) {
+  const pos = n.obj.position
+  const p = pos.clone()
+  let prev = n.bottom,
+    count = 0
+  for (let i = 0; i < lungeDistance * 2; i++) {
+    p.addScaledVector(n.locked, 0.5)
+    if (
+      p.length() > radius - n.type.r ||
+      pillars.some((c) => p.distanceToSquared(c) < (1.07 + n.type.r) ** 2)
+    )
+      break
+    const y = ground(p),
+      dy = y - prev
+    trailTransform.position.set(0, 0.085 + (y + prev) / 2 - n.bottom, 0.25 + i * 0.5)
+    trailTransform.rotation.x = -Math.atan2(dy, 0.5)
+    trailTransform.scale.set(0.18, 0.04, Math.hypot(0.5, dy) * 0.82)
+    trailTransform.updateMatrix()
+    n.path.setMatrixAt(i, trailTransform.matrix)
+    count++
+    prev = y
+  }
+  n.path.count = count
+  n.path.instanceMatrix.needsUpdate = true
+}
+
 function advance(n, dt, now, timing = playhead(now)) {
   const { obj, body, type, name } = n,
     pos = obj.position
@@ -251,14 +303,16 @@ function advance(n, dt, now, timing = playhead(now)) {
       remove(n)
       return
     }
-    n.stunned = now + 0.62
+    n.stunned = now + (charger ? 0.4 : 0.62)
     n.rush = 0
     n.fire = null
     moveBody(pos, dir.clone().multiplyScalar(-1.3), type.r)
   }
   if ((ranged || n.fire === null) && now >= n.rush) obj.rotation.y = Math.atan2(dir.x, dir.z)
   if (drone) {
-    body.position.y = 3.12 + 0.46 * Math.sin((phase * tau) / 8) * n.turn + 0.09 * accent
+    const cruise = clamp(height - ground(pos) + 0.95, 3.12, 7.6)
+    n.altitude += (cruise - n.altitude) * (1 - Math.exp(-dt * 3.2))
+    body.position.y = n.altitude + 0.46 * Math.sin((phase * tau) / 8) * n.turn + 0.09 * accent
     body.rotation.z = 0.18 * Math.sin((phase * tau) / 4) * n.turn
 
     n.marker.position.y = body.position.y + 0.58
@@ -266,7 +320,7 @@ function advance(n, dt, now, timing = playhead(now)) {
   }
   // Keep queued attacks in chart time so calibration also applies after resume.
   const chartTime = now - timingOffset()
-  const reach = heavy ? 6 : charger ? 10 : ranged ? 17 : 0
+  const reach = heavy ? 6 : charger ? lungeDistance - 1 : ranged ? 21 : 0
   if (
     reach &&
     dist < reach &&
@@ -276,27 +330,34 @@ function advance(n, dt, now, timing = playhead(now)) {
     now >= n.rush
   ) {
     const track = tracks[index]
-    const first = Math.max(0, Math.ceil(phase) + level.warning)
+    const warning = charger ? Math.max(1, level.warning - (n.followUp ? 2 : 1)) : level.warning
+    const first = Math.max(0, Math.ceil(phase) + warning)
     const target = track.chart.beats[first]
     if (target) n.fire = heavy ? slamTime(track.chart, first) : target.time
     n.locked = dir.clone()
   }
+  if (charger && n.fire !== null && n.fire - chartTime > 0.35) {
+    n.locked.copy(dir)
+    obj.rotation.y = Math.atan2(dir.x, dir.z)
+  }
   if (n.fire !== null && chartTime >= n.fire) {
     n.released = now
     if (charger) {
-      // Span whole chart beats at typical tempos, keeping a fixed reach.
-      const beats = tracks[index].chart.beats
-      const at = Math.round(phase)
-      const end = beats[at + (timing.interval < 0.32 ? 2 : 1)]
-      n.rushSpan = clamp(end ? end.time - n.fire : timing.interval, 0.3, 0.65)
+      // One beat on fast tracks and a half beat on slower ones. Dash in
+      // pairs with a quick re-lock, then leave a longer opening to punish.
+      n.rushSpan = clamp(timing.interval * (timing.interval > 0.48 ? 0.5 : 1), 0.22, 0.48)
       n.rush = now + n.rushSpan
-    } else launch(n, now)
+      n.followUp = !n.followUp
+      n.ready = n.rush + (n.followUp ? 0.18 : 0.88) / level.speed
+    } else {
+      launch(n, now)
+      n.ready = now + (heavy ? 3.5 : drone ? 2.1 : 2.2) / level.speed
+    }
     n.fire = null
-    n.ready = now + (heavy ? 3.5 : charger ? 2.45 : drone ? 2.7 : 2.2) / level.speed
   }
   const charging = n.fire !== null
   const recoil = Math.max(0, 1 - (now - n.released) / 0.21)
-  n.path.visible = charger && charging
+  if (charger) n.path.visible = charging
   n.charge.visible = charging
   if (charging)
     n.charge.scale.setScalar(0.13 + 0.05 * accent + 0.2 / (1 + (n.fire - chartTime) * 6))
@@ -304,12 +365,13 @@ function advance(n, dt, now, timing = playhead(now)) {
   let speed = type.speed * level.speed
   if (rushing) {
     dir.copy(n.locked)
-    speed = 10.8 / n.rushSpan
+    speed = lungeDistance / n.rushSpan
   } else if (charging || now < n.stunned) speed = 0
   else {
     // Alternate sharp steps with a catch on the offbeat. The cosine has
     // zero average so a higher BPM doesn't make enemies travel faster.
     speed *= 1 + (ranged || charger ? 0.92 : heavy ? 0.68 : 0.42) * accent
+    speed *= 1 + 0.85 * rise(dist, 15, 32)
     if (ranged && dist < 11) {
       const lateral = new V(dir.z, 0, -dir.x)
       const strafe = Math.floor(phase / 4) % 2 ? -n.turn : n.turn
@@ -320,20 +382,20 @@ function advance(n, dt, now, timing = playhead(now)) {
     }
     if (!drone) steer(n, dir, dist)
   }
-  const prev = pos.clone()
-  if (drone) pos.addScaledVector(dir, speed * dt).clampLength(0, radius - 1)
-  else moveBody(pos, dir.setLength(speed * dt), type.r)
-  if (rushing && (pos.distanceTo(prev) < speed * dt * 0.8 || now + dt >= n.rush)) {
-    n.rush = 0
-    n.stunned = now + 0.78
+  const delta = dir.setLength(speed * dt)
+  const intended = rushing ? pos.clone().add(delta) : null
+  if (drone) pos.add(delta).clampLength(0, radius - 1)
+  else moveBody(pos, delta, type.r)
+  if (rushing) {
+    const blocked = pos.distanceToSquared(intended) > 1e-8
+    if (blocked || now + dt >= n.rush) {
+      n.rush = 0
+      n.stunned = now + (blocked ? 0.65 : 0.18)
+    }
   }
   n.rig.position.y = ground(pos)
   n.bottom = n.rig.position.y + (drone ? body.position.y - 0.39 : 0)
-  if (n.path.visible)
-    for (const part of n.path.children) {
-      const d = part.position.z
-      part.position.y = 0.095 + groundAt(pos.x + n.locked.x * d, pos.z + n.locked.z * d) - n.bottom
-    }
+  if (charger && charging) warnCharge(n)
   if (!drone) {
     pose(
       body,

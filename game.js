@@ -92,7 +92,10 @@ function mode(s) {
   }
 }
 function clearActors() {
-  for (const n of actors) n.obj.removeFromParent()
+  for (const n of actors) {
+    n.path?.dispose()
+    n.obj.removeFromParent()
+  }
   actors.length = 0
   for (const h of hazards) {
     if (h.wave) h.obj.geometry.dispose()
@@ -184,6 +187,7 @@ function shatter(n, now) {
   }
 }
 function remove(n) {
+  n.path?.dispose()
   n.obj.removeFromParent()
   actors.splice(actors.indexOf(n), 1)
 }
@@ -217,8 +221,8 @@ function moveBody(pos, delta, r, feet = 0) {
   pos.y = 0
   let support = 0
   for (const pillar of pillars) {
+    if (pos.distanceToSquared(pillar) >= (1.07 + r) ** 2) continue
     const offset = pos.clone().sub(pillar)
-    if (offset.lengthSq() >= (1.07 + r) ** 2) continue
     const cap = ground(pillar) + 2.57
     if (feet >= cap - 0.001) {
       support = cap
