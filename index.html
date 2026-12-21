@@ -593,6 +593,7 @@
         height: 4.7vh;
       }
     </style>
+    <link rel="stylesheet" href="menu.css" />
   </head>
   <body>
     <section id="menu">
@@ -614,6 +615,11 @@
       <div class="label">Difficulty</div>
       <div id="difficulty"></div>
       <button id="play">▶ &nbsp; Start run <span>→</span></button>
+      <section id="setup" aria-label="Run setup">
+        <button id="chooseMap" aria-haspopup="dialog">
+          <span id="courseNumber"></span><b id="courseName"></b>
+        </button>
+      </section>
       <section id="gear" aria-label="Starting weapon">
         <div id="instrument"></div>
         <div id="loadout"></div>
@@ -625,6 +631,13 @@
     <div id="tools">
       <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
     </div>
+    <dialog id="mapPicker" class="picker" aria-labelledby="mapHeading">
+      <div class="heading">
+        <h2 id="mapHeading">Choose <em>arena</em></h2>
+        <button class="close" id="closeMaps">BACK ×</button>
+      </div>
+      <div id="courses"></div>
+    </dialog>
     <dialog id="editor" aria-labelledby="editorTitle">
       <form id="songForm">
         <h2 id="editorTitle">Track timing</h2>
@@ -701,6 +714,7 @@
     <script src="three.min.js"></script>
     <script src="assets/models.js"></script>
     <script src="models.js"></script>
+    <script src="courses.js"></script>
     <script src="arena.js"></script>
     <script src="controls.js"></script>
     <script src="enemies.js"></script>

@@ -125,6 +125,8 @@ function stop(title, pause = false) {
   mode(pause ? 'pause' : 'end')
   $('#overlay h2').textContent = title
   $('#overlay p').textContent =
+    arena.spec.name +
+    '　 /　 ' +
     level.name +
     '　 /　 ' +
     tracks[index].name +
@@ -287,7 +289,7 @@ renderer.setAnimationLoop((ms) => {
     moveArena(Math.max(0, timing?.phase ?? 0), timing, tracks[index].chart.visuals)
   }
   if (state === 'play') update(t)
-  sky.position.x = menu ? -15 : 0
+  sky.position.x = menu ? sky.position.z * 0.278 : 0
   hand.rotation.z = (-t * Math.PI) / 30
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)

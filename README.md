@@ -52,6 +52,18 @@ Kill speed adds up to 200 points, falling linearly to zero three seconds after s
 | Violet Drone | 2 | Aim above ground and keep moving to avoid diving shots. |
 | Black Heavy | 6 | Watch its raised arms and jump the shockwave. It targets bass hits after its windup and falls back to a strong beat. |
 
+## Arenas
+
+Use the **Arena** button in the top right before a run. Every song works with every course. Your last choice is saved in this browser when local storage is available.
+
+| Arena | Diameter | Route |
+| --- | ---: | --- |
+| Dial Tone | 76 m | Cross the central dial, jump off one of four rising banks and circle the outer loop. |
+| Switchyard | 92 m | Carve across the twin halfpipes, or dash down the straight through two moving jumps. |
+| Night Shift | 104 m | Link the three launch ramps and take the high road around the server district. |
+
+The surface and collision code in [courses.js](courses.js) share the same triangles. [arena.js](arena.js) keeps the cover on fixed sections of the floor. After changing a layout run `python3 tests/courses.py --photos` with Playwright and Chromium to refresh the picker images.
+
 ## Music and maps
 
 | Track | BPM | Audio | Map |
