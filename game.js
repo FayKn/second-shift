@@ -61,6 +61,37 @@ $('#full').onclick = () =>
 document.onfullscreenchange = () =>
   ($('#full').textContent = document.fullscreenElement ? 'Exit fullscreen' : '⛶ Fullscreen')
 let ac
+// A picked string loses a little treble on each trip around the delay line.
+// Cache the six pitches so a fast chain only schedules playback.
+const strings = new Map()
+function pluck(freq, order) {
+  let note = strings.get(freq)
+  if (!note) {
+    const rate = ac.sampleRate,
+      delay = Math.round(rate / freq - 0.5)
+    note = ac.createBuffer(1, Math.round(rate * 0.23), rate)
+    const data = note.getChannelData(0)
+    for (let i = 0; i <= delay; i++) {
+      const a = (2 * Math.PI * i) / (delay + 0.5)
+      data[i] =
+        Math.sin(a) + 0.34 * Math.sin(3 * a) + 0.16 * Math.sin(5 * a) + 0.38 * (Math.random() - 0.5)
+    }
+    for (let i = delay + 1; i < data.length; i++) {
+      data[i] = 0.494 * (data[i - delay] + data[i - delay - 1])
+    }
+    // Soft amp saturation, a short pick attack and a palm-muted release.
+    for (let i = 0; i < data.length; i++) {
+      const t = i / rate
+      const env = Math.min(1, t / 0.0015, (0.23 - t) / 0.015) * Math.exp(-12 * t)
+      data[i] = 0.085 * Math.tanh(2.6 * data[i]) * env
+    }
+    strings.set(freq, note)
+  }
+  const voice = ac.createBufferSource()
+  voice.buffer = note
+  voice.connect(ac.destination)
+  voice.start(ac.currentTime + 0.004 * order)
+}
 function sound(freq) {
   const o = ac.createOscillator(),
     v = ac.createGain()

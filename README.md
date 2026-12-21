@@ -23,7 +23,7 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | Key | Instrument | Attack |
 | --- | --- | --- |
 | 1 | [Echo](art/pistol.glb) | Semi-automatic sonic pistol. Hits the first target for 1 base damage. |
-| 2 | [Overdrive](art/guitar.glb) | Electric guitar. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Each click alternates the swing. |
+| 2 | [Overdrive](art/guitar.glb) | Electric guitar. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Swings alternate direction and play a power chord. Close and Perfect add an octave. |
 | 3 | [Sub Bass](art/sub.glb) | Bass cannon. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
 
 The turquoise bar under the weapon name shows recovery. Switching weapons preserves each cooldown. Close and Perfect multiply damage for every target. Each kill can earn a speed bonus.
@@ -71,7 +71,7 @@ Open **Enemy lineup** to audition ten additional enemies. Click a card to select
 | 05 | Stack Overflow | A second slam after the first bass hit. Stay airborne through both. |
 | 06 | Deadlock | Slow shockwaves that reach 13.5 metres. |
 | 07 | Paper Jam | A fan of three projectiles. |
-| 08 | Null Pointer | A fast, narrow shot. Move when its eye lights up. |
+| 08 | Null Pointer | A fast, narrow shot. Move as it charges. |
 | 09 | Scope Creep | Alternates its approach on the beat. |
 | 10 | Coffee Break | Accelerates on kick drums. |
 
@@ -151,4 +151,4 @@ blender -b art/night-crew.blend --python-exit-code 1 -P art/export.py
 
 ## Testing and packaging
 
-Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/flight.py` to check the guitar audio and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

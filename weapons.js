@@ -364,10 +364,10 @@ function shoot() {
       ? Math.min(gun.delay, Math.max(0.15, beatReady(now, tier, true) - now))
       : gun.delay
     emitSlash(origin, aimQuat, gun.color, SLASH_RANGE, now, activeSlashDir, tier)
-    const root = activeSlashDir > 0 ? 330 : 370
-    sound(root)
-    sound(root * 1.5)
-    if (tier) sound(root * 2)
+    const root = activeSlashDir > 0 ? 164.81 : 196
+    pluck(root, 0)
+    pluck(root * 1.5, 1)
+    if (tier) pluck(root * 2, 2)
   } else {
     let range = obstruction(origin, ray, radius * 2)
     let target

@@ -180,6 +180,7 @@ function makeHarness() {
     songTime: () => nowTime,
     grade: () => currentTier,
     sound: (f) => sounds.push(f),
+    pluck: (freq, order) => sounds.push({ freq, order }),
     feedback: (m) => feedbacks.push(m),
     shatter: (n, t) => shattered.push([n, t]),
     remove: (n) => {
@@ -784,6 +785,12 @@ for (const [tier, dmg, pts, label, minNotes] of [
   assert.ok(feedbacks[0].startsWith(label), `tier ${tier} feedback prefix: ${feedbacks[0]}`)
   // Sounds include swing chord (2 off-beat, 3 on-beat) + 1 hit confirm sound
   assert.equal(sounds.length, minNotes + 1, `tier ${tier} sound count`)
+  const root = sounds[0].freq
+  assert.ok(root === 164.81 || root === 196)
+  assert.deepEqual(
+    sounds.slice(0, -1),
+    [root, root * 1.5, root * 2].slice(0, minNotes).map((freq, order) => ({ freq, order })),
+  )
 }
 
 // 7. Visual trail cleanup on expiration and animateWaves(Infinity)

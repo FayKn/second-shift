@@ -108,8 +108,10 @@ with sync_playwright() as pw:
     print('Selection, drag, persistence, cancel and reset passed')
     path = Path('night-crew.html')
     if path.exists():
-        page.set_viewport_size({'width': 728, 'height': 800})
+        page.set_viewport_size({'width': 360, 'height': 800})
         page.goto(path.resolve().as_uri())
+        assert page.evaluate('document.body.scrollWidth <= innerWidth')
+        page.set_viewport_size({'width': 728, 'height': 800})
         check_cards(page)
         page.click('#listen')
         page.wait_for_function('!audio.paused && audio.currentTime>0 && audio.readyState>=2')
