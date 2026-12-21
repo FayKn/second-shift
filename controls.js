@@ -15,6 +15,12 @@ for (const opt of levels) {
   $('#difficulty').append(button)
 }
 const clamp = T.MathUtils.clamp
+const maxSpeed = 48,
+  airSlideStart = 13.5,
+  airSlideStall = 11.5,
+  maxAirChain = 6,
+  airSoftCeiling = 4.5,
+  airHardCeiling = 7.5
 let locked = false,
   height = 0,
   vertical = 0,
@@ -24,14 +30,30 @@ let locked = false,
   slideReady = 0,
   invulnerable = 0
 const velocity = new V()
-let lastLanding = -1
+let lastLanding = -1,
+  airChain = 0,
+  airSlideSpent = false,
+  airSlideReady = 0,
+  airJumpReady = 0,
+  cameraRoll = 0
 function resetMotion() {
   grounded = true
-  airDash = false
+  airDash = airSlideSpent = false
   jumpQueued = slideStarted = lastLanding = -1
-  lastGround = 0
+  lastGround = airChain = 0
   velocity.set(0, 0, 0)
-  height = vertical = dashReady = dashUntil = slideUntil = slideReady = invulnerable = 0
+  height =
+    vertical =
+    dashReady =
+    dashUntil =
+    slideUntil =
+    slideReady =
+    airSlideReady =
+    airJumpReady =
+    invulnerable =
+    cameraRoll =
+      0
+  camera.rotation.z = 0
 }
 function capture() {
   try {
@@ -49,7 +71,7 @@ document.onpointerlockchange = () => {
 function look(dx, dy) {
   yaw -= dx
   pitch = clamp(pitch - dy, -1.27, 1.23)
-  camera.rotation.set(pitch, yaw, 0)
+  camera.rotation.set(pitch, yaw, cameraRoll)
   forward.set(-Math.sin(yaw), 0, -Math.cos(yaw))
   side.set(Math.cos(yaw), 0, -Math.sin(yaw))
 }
@@ -110,12 +132,109 @@ function boost(speed) {
   const dir = wish()
   velocity.copy(dir.lengthSq() ? dir : forward).multiplyScalar(speed)
 }
+// A late hit followed by an early one must fit into the timing windows.
+// Air jumps and guitar strikes can chain every beat. Air dashes recharge
+// over two beats at high tempos and one beat at slower tempos.
+function beatReady(now, tier, quick = false) {
+  const { phase, interval, delta } = playhead(now)
+  const beats = tracks[index].chart.beats
+  const gap = quick || interval >= 0.46 ? 1 : 2
+  const slot = Math.round(phase) + gap
+  const target = beats[slot]
+  const at = target ? target.time + timingOffset() : now - delta + gap * interval
+  const window = gradeWindows(
+    target && beats[slot - 1] ? target.time - beats[slot - 1].time : interval,
+  )
+  const limit = quick ? 0.28 : tier === 2 ? 0.46 : 0.56
+  return clamp(
+    at - window.closeSec - (tier === 2 ? 0.018 : 0),
+    now + (quick ? 0.1 : 0.24),
+    now + limit,
+  )
+}
+function supportHeight(x, z, feet) {
+  let floor = groundAt(x, z)
+  for (const p of pillars) {
+    if ((x - p.x) ** 2 + (z - p.z) ** 2 >= (1.07 + 0.38) ** 2) continue
+    const cap = ground(p) + 2.57
+    if (feet >= cap - 0.001) floor = Math.max(floor, cap)
+  }
+  return floor
+}
+// Check the same interval buffered by Space, including rising ramps and caps.
+function landingSoon() {
+  for (let i = 1; i <= 4; i++) {
+    const dt = i * 0.029
+    const floor = supportHeight(player.x + velocity.x * dt, player.z + velocity.z * dt, height)
+    if (height + vertical * dt - 1.6 * dt * dt <= floor) return true
+  }
+  return false
+}
+function canAirSlide(now = songTime()) {
+  return (
+    !grounded &&
+    now >= slideUntil &&
+    now >= airSlideReady &&
+    !airSlideSpent &&
+    velocity.length() >= airSlideStart
+  )
+}
+function motionLabel(now = songTime()) {
+  if (grounded) return now < slideUntil ? '  /  SLIDE' : ''
+  if (now < slideUntil) {
+    if (airChain >= maxAirChain) return '  /  AIR SLIDE MAX'
+    return airChain ? '  /  AIR SLIDE ×' + airChain : '  /  AIR SLIDE'
+  }
+  if (canAirSlide(now)) {
+    return airChain ? '  /  AIR ×' + airChain + '  /  SHIFT SLIDE' : '  /  AIR  /  SHIFT SLIDE'
+  }
+  return airChain ? '  /  AIR ×' + airChain : '  /  AIR'
+}
 function dash() {
   const now = songTime()
   if (now < dashReady || (!grounded && airDash)) return
-  const sync = grade(now) > 0
+  if (!grounded) lastGround = -1
+  const tier = grade(now)
+  const sync = tier > 0
   const link = grounded && now < slideUntil && now - slideStarted <= 0.2
+  const airSlide = !grounded && now < slideUntil
   const speed = velocity.length()
+  if (airSlide) {
+    // On-beat dashes during an air slide renew airtime and speed up to the chain cap.
+    const quickLink = now - slideStarted <= 0.22
+    const canChain = sync && airChain < maxAirChain
+    if (canChain) airChain++
+    const maxed = airChain >= maxAirChain
+    airDash = !canChain || maxed
+    dashUntil = now + (sync ? 0.2 : 0.17)
+    invulnerable = Math.max(invulnerable, now + 0.19)
+    dashReady = sync ? beatReady(now, tier) : now + 1.22
+    if (canChain) {
+      const span = clamp(playhead(now).interval * 2.15, tier === 2 ? 0.96 : 0.86, 1.15)
+      slideUntil = now + span
+    } else {
+      slideUntil = Math.max(slideUntil, now + 0.42)
+    }
+    const bonus = (sync ? (tier === 2 ? 9 : 6) : 4) + (quickLink ? 2 : 0)
+    boost(Math.min(maxSpeed, Math.max(sync ? 33 : 29, speed + bonus)))
+    const clearance = height - supportHeight(player.x, player.z, height)
+    if (canChain) {
+      vertical = Math.max(vertical, clearance < airSoftCeiling ? (tier === 2 ? 2.4 : 1.6) : -0.8)
+    } else {
+      vertical = Math.max(vertical, -2.4)
+    }
+    feedback(
+      canChain
+        ? (tier === 2 ? 'PERFECT' : 'BEAT') +
+            ' AIR DASH ×' +
+            airChain +
+            (maxed ? '  /  TOUCH DOWN' : '')
+        : 'AIR SLIDE DASH',
+      0.42,
+    )
+    sound(sync ? (tier === 2 ? 780 : 660) : 225)
+    return
+  }
   if (!grounded) airDash = true
   dashUntil = now + (link ? 0.225 : 0.17)
   invulnerable = Math.max(invulnerable, now + 0.17)
@@ -134,28 +253,110 @@ function dash() {
 }
 function slide() {
   const now = songTime()
-  if (!grounded || now < slideReady || now < dashUntil) return
+  if (grounded) {
+    if (now < slideReady || now < dashUntil) return
+    slideStarted = now
+    slideUntil = now + 0.58
+    slideReady = now + 0.76
+    if (velocity.length() < 16) boost(16)
+    return
+  }
+  if (!canAirSlide(now)) return
+  lastGround = -1
+  const speed = velocity.length()
+  const tier = grade(now)
+  const sync = tier > 0
+  const canRenew = sync && airChain < maxAirChain
+  if (airDash && canRenew) {
+    // Catching an ordinary air dash on beat transitions into the air chain.
+    airChain++
+    airDash = airChain >= maxAirChain
+    dashReady = Math.min(dashReady, beatReady(now, tier))
+  }
   slideStarted = now
-  slideUntil = now + 0.58
-  slideReady = now + 0.76
-  if (velocity.length() < 13) boost(13)
+  airSlideSpent = true
+  airSlideReady = now + 0.25
+  const span = canRenew
+    ? clamp(playhead(now).interval * 2.1, tier === 2 ? 0.92 : 0.82, 1.1)
+    : clamp(playhead(now).interval * 1.15, 0.7, 1.15)
+  slideUntil = now + span
+  dashUntil = Math.min(dashUntil, now)
+  if (canRenew) velocity.setLength(Math.min(maxSpeed, speed + (tier === 2 ? 3.5 : 2)))
+  if (vertical < 0) vertical = Math.max(vertical, canRenew ? (tier === 2 ? -0.9 : -1.4) : -2.2)
+  feedback(
+    canRenew
+      ? (tier === 2 ? 'PERFECT AIR SLIDE' : 'BEAT AIR SLIDE') +
+          (airChain
+            ? ' ×' + airChain + (airChain >= maxAirChain ? '  /  TOUCH DOWN' : '')
+            : '   /   BEAT DASH OR JUMP')
+      : airChain >= maxAirChain
+        ? 'AIR SLIDE MAX'
+        : 'AIR SLIDE   /   BEAT DASH OR JUMP',
+    0.38,
+  )
+  sound(canRenew ? (tier === 2 ? 620 : 520) : 310)
 }
 function jump(now) {
-  if (!grounded && now - lastGround > 0.09) return false
-  grounded = false
-  jumpQueued = lastGround = -1
-  const sliding = now < slideUntil
-  if (sliding) {
-    velocity.multiplyScalar(1.075).clampLength(0, 48)
-    if (now < dashUntil) feedback('SLIDE JUMP', 0.38)
+  if (grounded || now - lastGround <= 0.09) {
+    grounded = false
+    jumpQueued = lastGround = -1
+    airChain = 0
+    airSlideSpent = false
+    airJumpReady = 0
+    airSlideReady = now + 0.12
+    const sliding = now < slideUntil
+    if (sliding) {
+      velocity.multiplyScalar(1.075).clampLength(0, maxSpeed)
+      if (now < dashUntil) feedback('SLIDE JUMP', 0.38)
+    }
+    // Redirect part of a fast uphill run into the jump. Limit launch energy
+    // on the steepest banks so the entire arena stays in view.
+    const up =
+      groundAt(player.x + velocity.x * 0.025, player.z + velocity.z * 0.025) - ground(player)
+    const slopeSpeed = height - ground(player) > 0.5 ? 0 : Math.max(0, up / 0.025)
+    if (slopeSpeed > 12) velocity.multiplyScalar(12 / slopeSpeed)
+    vertical = 8.1 + Math.min(12, slopeSpeed)
+    slideUntil = dashUntil = 0
+    return true
   }
-  // Redirect part of a fast uphill run into the jump. Limit launch energy
-  // on the steepest banks so the entire arena stays in view.
-  const up = groundAt(player.x + velocity.x * 0.025, player.z + velocity.z * 0.025) - ground(player)
-  const slopeSpeed = Math.max(0, up / 0.025)
-  if (slopeSpeed > 12) velocity.multiplyScalar(12 / slopeSpeed)
-  vertical = 8.1 + Math.min(12, slopeSpeed)
+  // An on-beat jump renews the next air slide and dash.
+  const floor = supportHeight(player.x, player.z, height)
+  if (now >= slideUntil || airChain >= maxAirChain || now < airJumpReady) return false
+  if (landingSoon()) return false
+  const tier = grade(now)
+  if (!tier) return false
+  airChain++
+  const maxed = airChain >= maxAirChain
+  jumpQueued = lastGround = -1
+  const speed = velocity.length()
+  const mult = tier === 2 ? 1.075 : 1.045
+  const targetSpeed = clamp(Math.max(speed * mult, airSlideStart + 3.5), 0, maxSpeed)
+  const dir = wish()
+  if (dir.lengthSq() && speed > 1) {
+    velocity.addScaledVector(dir, speed * 0.25).setLength(targetSpeed)
+  } else if (speed > 1e-4) {
+    velocity.setLength(targetSpeed)
+  }
+  const clearance = Math.max(0, height - floor)
+  const ceilingFactor = clamp(
+    (airHardCeiling - clearance) / (airHardCeiling - airSoftCeiling),
+    0,
+    1,
+  )
+  const fatigue = Math.max(0.45, 1 - (airChain - 1) * 0.09)
+  const lift = (tier === 2 ? 7.2 : 6.2) * fatigue * ceilingFactor
+  vertical = lift > 0 ? Math.max(vertical, lift) : Math.max(vertical, -1)
   slideUntil = dashUntil = 0
+  airSlideSpent = false
+  airSlideReady = now + 0.14
+  airJumpReady = beatReady(now, tier, true)
+  if (airDash) dashReady = Math.min(dashReady, beatReady(now, tier))
+  airDash = maxed
+  feedback(
+    (tier === 2 ? 'PERFECT' : 'BEAT') + ' AIR JUMP ×' + airChain + (maxed ? '  /  TOUCH DOWN' : ''),
+    0.4,
+  )
+  sound(tier === 2 ? 840 : 700)
   return true
 }
 function airMove(dt, dir) {
@@ -168,7 +369,24 @@ function airMove(dt, dir) {
   if (speed > 4 && velocity.dot(dir) > 0) {
     velocity.addScaledVector(dir, dt * speed * 1.65).setLength(speed)
   }
-  velocity.clampLength(0, 48)
+  velocity.clampLength(0, maxSpeed)
+}
+function brakeWeight(align) {
+  return clamp((-align - 0.6) / 0.35, 0, 1)
+}
+function airSlideMove(dt, steer) {
+  const speed = velocity.length()
+  if (speed < 1e-4) return
+  const align = steer.lengthSq() ? velocity.dot(steer) / speed : 0
+  const brake = brakeWeight(align)
+  if (steer.lengthSq()) {
+    velocity.addScaledVector(steer, dt * speed * 2.55)
+  }
+  const lateral = steer.lengthSq() ? Math.sqrt(Math.max(0, 1 - align * align)) : 0
+  const fatigue = Math.min(1, airChain / maxAirChain)
+  const drag = 0.34 - 0.1 * lateral + 0.12 * fatigue + 2.86 * brake
+  const nextSpeed = Math.min(maxSpeed, speed * Math.exp(-dt * drag))
+  if (velocity.lengthSq() > 1e-8) velocity.setLength(nextSpeed)
 }
 function movePlayer(dt, now) {
   const key = (code) => Number(keys.has(code))
@@ -177,33 +395,70 @@ function movePlayer(dt, now) {
     (key('ArrowDown') - key('ArrowUp')) * 1.6 * dt,
   )
   const sliding = now < slideUntil
+  const steer = wish()
   if (now >= dashUntil) {
-    if (!grounded) airMove(dt, wish())
-    else if (sliding) {
-      const steer = wish(),
-        speed = velocity.length()
+    if (!grounded) {
+      if (sliding) airSlideMove(dt, steer)
+      else airMove(dt, steer)
+    } else if (sliding) {
+      const speed = velocity.length()
       velocity.addScaledVector(steer, dt * speed * 1.5).setLength(speed * Math.exp(-dt * 0.94))
     } else if (now - lastLanding > 0.088 || velocity.length() < 11) {
-      velocity.lerp(wish().multiplyScalar(7.6), 1 - Math.exp(-dt * 16))
+      velocity.lerp(steer.clone().multiplyScalar(7.6), 1 - Math.exp(-dt * 16))
     }
   }
   const old = player.clone()
   const floor = moveBody(player, velocity.clone().multiplyScalar(dt), 0.38, height)
-  if (grounded && height - floor > 0.75) grounded = false
   if (dt > 1e-8)
     velocity
       .copy(player)
       .sub(old)
       .multiplyScalar(1 / dt)
+  // Walk off caps, or leave a fast falling slope at a consistent speed
+  // regardless of the frame rate.
+  if (grounded && (height - floor > 0.75 || (sliding && dt > 0 && height - floor > dt * 14))) {
+    grounded = false
+    if (sliding && velocity.length() >= airSlideStart) {
+      airSlideSpent = true
+      slideUntil = Math.max(slideUntil, now + 0.65)
+    } else if (sliding) {
+      slideUntil = 0
+    }
+  }
   walk += player.distanceTo(old) * 1.95
-  if (sliding && velocity.length() < 1) slideUntil = 0
+  if (now < slideUntil && velocity.length() < (grounded ? 1 : airSlideStall)) slideUntil = 0
+  const slidingNow = now < slideUntil
   if (!grounded) {
-    vertical -= 21 * dt
+    if (slidingNow && vertical <= 0) {
+      const speed = velocity.length()
+      const speedFrac = clamp((speed - airSlideStall) / (38 - airSlideStall), 0, 1)
+      const tired = Math.min(1, airChain / maxAirChain)
+      const brake = brakeWeight(velocity.dot(steer) / speed)
+      const gGlide = 14.8 - 11.6 * speedFrac + 3.8 * tired + 11 * brake
+      const maxSink = -(1.45 + 2.35 * tired + (1 - speedFrac) * 6.5 + 6 * brake)
+      if (vertical < maxSink) {
+        vertical += (maxSink - vertical) * (1 - Math.exp(-dt * 10))
+      } else {
+        vertical = Math.max(maxSink, vertical - gGlide * dt)
+      }
+    } else {
+      vertical -= 21 * dt
+    }
     height += vertical * dt
     if (height < floor || (height === floor && vertical <= 0)) {
       grounded = true
       lastLanding = now
       airDash = false
+      airChain = 0
+      airSlideSpent = false
+      airSlideReady = 0
+      airJumpReady = 0
+      if (now < slideUntil) {
+        // Carry an active air slide into a brief ground slide so jump queue and slide-dash chain cleanly.
+        slideStarted = now
+        slideUntil = Math.min(slideUntil, now + 0.32)
+        slideReady = Math.max(slideReady, now + 0.45)
+      }
     }
   }
   if (grounded) {
@@ -212,9 +467,18 @@ function movePlayer(dt, now) {
     vertical = 0
     if (now <= jumpQueued) jump(now)
   }
+  const cameraSliding = now < slideUntil
+  const targetRoll =
+    !grounded && cameraSliding
+      ? (0.065 * (velocity.z * steer.x - velocity.x * steer.z)) / Math.max(1, velocity.length())
+      : 0
+  cameraRoll += (targetRoll - cameraRoll) * (1 - Math.exp(-dt * 12))
+  camera.rotation.set(pitch, yaw, cameraRoll)
   camera.position.copy(player)
   camera.position.y =
-    (sliding ? 0.78 : 1.57) + Math.max(height, floor) + (grounded ? 0.022 * Math.sin(walk) : 0)
+    (cameraSliding ? 0.78 : 1.57) +
+    Math.max(height, floor) +
+    (grounded ? 0.022 * Math.sin(walk) : 0)
   const fov = 73 + Math.min(13, Math.max(0, velocity.length() - 9) * 0.39)
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 12))
   camera.updateProjectionMatrix()

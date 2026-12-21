@@ -221,13 +221,12 @@ with sync_playwright() as pw:
       const behind=add('Runner',0,4.8)
       add('Heavy',0,0)
       add('Runner',1.8,1)
-      const far=add('Runner',0,-2)
+      const far=add('Runner',0,-3.3)
       shoot()
-      check(kills===2 && actors.includes(behind) && actors.includes(far),'fork arc, range and damage')
-      const arc=soundWaves[0].ring
-      const sweep=arc.geometry.parameters
-      check(Math.abs(sweep.thetaLength-2*Math.PI/3)<1e-6,'fork visual arc')
-      check(new V(1,0,0).applyQuaternion(arc.quaternion).z<-.99,'fork visual direction')
+      check(kills===2 && actors.includes(behind) && actors.includes(far),'guitar arc, range and damage')
+      const sweep=soundWaves[0]
+      check(sweep.slash && sweep.dir===1 && sweep.wake.isMesh,'guitar slash trail')
+      check(new V(1,0,0).applyQuaternion(sweep.ring.quaternion).z<-.99,'guitar visual direction')
       clearActors()
       equip(2)
       music.currentTime=beat(12)

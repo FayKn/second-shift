@@ -45,7 +45,7 @@ def node(obj):
         obj_eval.to_mesh_clear()
     return result
 
-for name in ['Runner','Pistol','Clock','Shooter','Heavy','Charger','Drone','Fork','Sub']:
+for name in ['Runner','Pistol','Clock','Shooter','Heavy','Charger','Drone','Guitar','Sub']:
     root = bpy.data.objects[name]
     # Remove the studio display pose and scale only for the duration of export.
     original = root.matrix_basis.copy()

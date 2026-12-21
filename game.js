@@ -4,6 +4,7 @@ let state = 'menu',
   kills,
   beatHits,
   speedScore,
+  airScore,
   health,
   previous,
   nextSpawn
@@ -109,7 +110,18 @@ function start() {
   ac.resume()
   clearActors()
   shards.forEach((s) => (s.born = undefined))
-  nextSpawn = points = kills = beatHits = speedScore = previous = yaw = pitch = kick = walk = 0
+  nextSpawn =
+    points =
+    kills =
+    beatHits =
+    speedScore =
+    airScore =
+    previous =
+    yaw =
+    pitch =
+    kick =
+    walk =
+      0
   hurtUntil = lastShot = -1
   for (const gun of arsenal) gun.fired = -10
   resetMotion()
@@ -138,7 +150,8 @@ function stop(title, pause = false) {
     ' PTS　 /　 ' +
     kills +
     ' KILLS'
-  $('#breakdown').textContent = beatHits + ' ON BEAT　 +' + speedScore + ' SPEED BONUS'
+  $('#breakdown').textContent =
+    beatHits + ' ON BEAT　 +' + speedScore + ' SPEED　 +' + airScore + ' AIR'
   $('#again').textContent = pause ? 'RESUME' : 'RETRY'
 }
 function resume() {
@@ -191,49 +204,6 @@ function remove(n) {
   n.obj.removeFromParent()
   actors.splice(actors.indexOf(n), 1)
 }
-// First intersection of a ray with a vertical cylinder, including its flat ends.
-function distanceToBody(origin, dir, center, r, h, bottom = 0) {
-  const x = origin.x - center.x,
-    z = origin.z - center.z
-  const a = dir.x ** 2 + dir.z ** 2,
-    b = x * dir.x + z * dir.z
-  if (a < 1e-12) {
-    if (x * x + z * z > r * r) return Infinity
-    if (origin.y < bottom) return dir.y > 0 ? (bottom - origin.y) / dir.y : Infinity
-    if (origin.y > bottom + h) return dir.y < 0 ? (bottom + h - origin.y) / dir.y : Infinity
-    return 0
-  }
-  const disc = b * b - a * (x * x + z * z - r * r)
-  if (disc < 0) return Infinity
-  const root = Math.sqrt(disc)
-  let near = Math.max(0, (-b - root) / a),
-    far = (-b + root) / a
-  if (dir.y !== 0) {
-    const y0 = (bottom - origin.y) / dir.y,
-      y1 = (bottom + h - origin.y) / dir.y
-    near = Math.max(near, Math.min(y0, y1))
-    far = Math.min(far, Math.max(y0, y1))
-  } else if (origin.y > bottom + h || origin.y < bottom) return Infinity
-  return near <= far ? near : Infinity
-}
-function moveBody(pos, delta, r, feet = 0) {
-  pos.add(delta)
-  pos.y = 0
-  let support = 0
-  for (const pillar of pillars) {
-    if (pos.distanceToSquared(pillar) >= (1.07 + r) ** 2) continue
-    const offset = pos.clone().sub(pillar)
-    const cap = ground(pillar) + 2.57
-    if (feet >= cap - 0.001) {
-      support = cap
-      continue
-    }
-    if (!offset.lengthSq()) offset.x = 1
-    pos.copy(pillar).add(offset.setLength(1.07 + r))
-  }
-  pos.clampLength(0, radius - r)
-  return Math.max(support, ground(pos))
-}
 function update(now) {
   const dt = Math.max(0, now - previous)
   previous = now
@@ -268,13 +238,15 @@ function update(now) {
     '--ring',
     10 + Math.min(0.5, Math.abs(timing.delta / timing.interval)) * 36 + 'px',
   )
-  $('#speed').textContent =
-    Math.round(velocity.length()) +
-    ' M/S' +
-    (!grounded ? '  /  AIR' : now < slideUntil ? '  /  SLIDE' : '')
+  $('#speed').textContent = Math.round(velocity.length()) + ' M/S' + motionLabel(now)
+  const renew = airChain < maxAirChain && (canAirSlide(now) || now < slideUntil)
   $('#dash').textContent =
     !grounded && airDash
-      ? 'LAND TO RECHARGE'
+      ? renew
+        ? now < slideUntil
+          ? 'JUMP ON BEAT'
+          : 'SLIDE ON BEAT'
+        : 'LAND TO RECHARGE'
       : now >= dashReady
         ? 'DASH READY'
         : 'DASH  ' + (dashReady - now).toFixed(1) + 's'

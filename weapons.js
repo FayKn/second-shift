@@ -1,4 +1,11 @@
 // Each instrument keeps its own recovery when the player switches.
+const SLASH_RANGE = 5.5
+const SLASH_TAN_YAW = Math.tan(Math.PI / 3)
+const SLASH_TAN_PITCH = Math.tan(0.84)
+const SLASH_PAD_YAW = 0.22
+const SLASH_PAD_PITCH = 0.3
+const SLASH_ROLL = 0.38
+const SLASH_SWING_DURATION = 0.31
 const arsenal = [
   {
     name: 'Echo',
@@ -9,10 +16,10 @@ const arsenal = [
     color: 0x13ffe0,
   },
   {
-    name: 'Pitchfork',
-    model: 'Fork',
-    role: 'Tuning fork',
-    detail: 'Sweep a 4 m arc',
+    name: 'Overdrive',
+    model: 'Guitar',
+    role: 'Electric guitar',
+    detail: 'Slash a 5.5 m 3D arc',
     delay: 0.32,
     color: 0xffbc2b,
   },
@@ -27,6 +34,8 @@ const arsenal = [
 ]
 const weapon = group(camera)
 let selected = 0
+let nextSlashDir = 1
+let activeSlashDir = 1
 function equip(id) {
   selected = id
   arsenal.forEach((gun, i) => {
@@ -84,33 +93,249 @@ function inReach(n, origin, range, facing) {
   if (obstruction(origin, dir, distance) >= distance) return true
   if (facing) return false
   // An exposed torso can catch a blast even when a ramp hides the feet.
-  const torso = pos.clone().setY(n.bottom + n.type.h / 2).sub(origin)
+  const torso = pos
+    .clone()
+    .setY(n.bottom + n.type.h / 2)
+    .sub(origin)
   const reach = torso.length()
   return reach <= range && obstruction(origin, torso.normalize(), reach) >= reach
+}
+// 3D aimed slash volume aligned to camera yaw and pitch with a forgiving
+// vertical sweep for airborne combat and strict pillar/terrain occlusion.
+function slashAxes(orientation) {
+  return {
+    aim: new V(0, 0, -1).applyQuaternion(orientation),
+    right: new V(1, 0, 0).applyQuaternion(orientation),
+    up: new V(0, 1, 0).applyQuaternion(orientation),
+  }
+}
+function inSlash(n, origin, orientation, range = SLASH_RANGE, axes = slashAxes(orientation)) {
+  const pos = n.obj.position
+  const dx = pos.x - origin.x,
+    dz = pos.z - origin.z
+  const horiz = Math.hypot(dx, dz)
+  const { r, h } = n.type
+  const bottom = n.bottom,
+    top = bottom + h
+  const nearY = clamp(origin.y, bottom, top)
+  if (Math.hypot(Math.max(0, horiz - r), nearY - origin.y) > range) return false
+  const { aim, right, up } = axes
+  // A skim along an exposed shoulder must connect even when the centre
+  // of the cylinder is obscured by cover.
+  const direct = distanceToBody(origin, aim, pos, r, h, bottom)
+  if (direct <= range && obstruction(origin, aim, direct) >= direct) return true
+  const pad = Math.min(0.06, h * 0.15)
+  const aimDist = clamp((dx * aim.x + dz * aim.z) / Math.max(0.001, 1 - aim.y * aim.y), 0, range)
+  const ys = [
+    nearY,
+    clamp(origin.y + aim.y * aimDist, bottom + pad, top - pad),
+    bottom + h * 0.55,
+    top - pad,
+    bottom + pad,
+  ]
+  const dir = new V()
+  function column(x, z) {
+    for (const y of ys) {
+      dir.set(x, y - origin.y, z)
+      const dist = dir.length()
+      if (dist > range) continue
+      if (dist < 0.001) return true
+      const depth = dir.dot(aim)
+      if (depth <= 0) continue
+      const lat = dir.dot(right) / (depth * SLASH_TAN_YAW + SLASH_PAD_YAW)
+      const vert = dir.dot(up) / (depth * SLASH_TAN_PITCH + SLASH_PAD_PITCH)
+      if (lat * lat + vert * vert <= 1 && obstruction(origin, dir.divideScalar(dist), dist) >= dist)
+        return true
+    }
+    return false
+  }
+  if (horiz <= r) {
+    // At the apex of a pass the centre can already be behind the player,
+    // with the forward rim still inside the slash.
+    const ahead = r / Math.max(0.001, Math.hypot(aim.x, aim.z))
+    return column(0, 0) || column(dx, dz) || column(dx + aim.x * ahead, dz + aim.z * ahead)
+  }
+  const k = r / horiz
+  return (
+    column(dx * (1 - k), dz * (1 - k)) ||
+    column(dx + dz * k * 0.88, dz - dx * k * 0.88) ||
+    column(dx - dz * k * 0.88, dz + dx * k * 0.88)
+  )
+}
+
+function makeSlashGeo(start, end, innerAt, outerAt, depthAt, segments, withColors = false) {
+  const positions = []
+  const colors = []
+  const indices = []
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments
+    const a = start + (end - start) * u
+    const c = Math.cos(a),
+      s = Math.sin(a)
+    const rIn = innerAt(u),
+      rOut = outerAt(u)
+    const zIn = depthAt(u, 0),
+      zOut = depthAt(u, 1)
+    positions.push(rIn * c, rIn * s, zIn, rOut * c, rOut * s, zOut)
+    if (withColors) {
+      const lead = Math.pow(u, 0.7)
+      colors.push(
+        0.55 + 0.45 * lead,
+        0.35 + 0.55 * lead,
+        0.15 + 0.55 * lead,
+        0.95 + 0.05 * lead,
+        0.85 + 0.15 * lead,
+        0.65 + 0.35 * lead,
+      )
+    }
+    if (i < segments) {
+      const k = i * 2
+      indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  if (withColors) geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geo.setIndex(indices)
+  return geo
 }
 
 const soundWaves = []
 const circleGeo = new T.RingGeometry(0.947, 1, 64)
-const arcGeo = new T.RingGeometry(0.92, 1, 60, 1, -Math.PI / 3, (Math.PI * 2) / 3)
-function emitWave(position, orientation, color, scale, now, duration, arc = false) {
+const slashBaseQuat = new T.Quaternion().setFromEuler(new T.Euler(-Math.PI / 2, 0, Math.PI / 2))
+const SLASH_WAKE_START = -0.48
+const SLASH_WAKE_END = 0.52
+const SLASH_EDGE_START = -0.3
+const slashOuter = (u) => 0.96 + 0.04 * Math.sin(Math.PI * Math.pow(u, 0.65))
+// Bow the ribbon along the third axis so it reads as a crescent even when
+// viewed edge-on. The bright leading strip uses the same curve as the wake.
+const arcLift = (u) => 0.125 * Math.sin(u * Math.PI) - 0.04
+const edgeTime = (u) =>
+  (SLASH_EDGE_START + (SLASH_WAKE_END - SLASH_EDGE_START) * u - SLASH_WAKE_START) /
+  (SLASH_WAKE_END - SLASH_WAKE_START)
+const slashWakeGeo = makeSlashGeo(
+  SLASH_WAKE_START,
+  SLASH_WAKE_END,
+  (u) => slashOuter(u) - 0.42 * Math.sin(Math.PI * Math.pow(u, 0.72)),
+  slashOuter,
+  (u, outer) => arcLift(u) - (outer ? 0 : 0.095 * Math.sin(Math.PI * u)),
+  40,
+  true,
+)
+const slashEdgeGeo = makeSlashGeo(
+  SLASH_EDGE_START,
+  SLASH_WAKE_END,
+  (u) => slashOuter(edgeTime(u)) + 0.008 - 0.065 * Math.sin(Math.PI * Math.pow(u, 0.65)),
+  (u) => slashOuter(edgeTime(u)) + 0.008,
+  (u, outer) => arcLift(edgeTime(u)) + (outer ? 0.014 : -0.008) * Math.sin(Math.PI * u),
+  36,
+)
+
+function emitWave(position, orientation, color, scale, now, duration) {
   const material = new T.MeshBasicMaterial({
     color,
     transparent: true,
     side: T.DoubleSide,
     depthWrite: false,
   })
-  const ring = mesh(scene, arc ? arcGeo : circleGeo, material, ...position, 0.01, 0.01, 1)
+  const ring = mesh(scene, circleGeo, material, ...position, 0.01, 0.01, 1)
   ring.quaternion.copy(orientation)
   soundWaves.push({ ring, scale, now, duration })
 }
+
+function updateSlashVisual(entry, fraction) {
+  const ease = 1 - (1 - fraction) ** 3
+  const sweepEase = 1 - (1 - Math.min(1, fraction * 1.45)) ** 3
+  const radial = entry.scale * (0.42 + 0.58 * ease)
+  entry.sweep.scale.set(radial, entry.dir * radial, radial)
+  entry.sweep.rotation.z = entry.dir * (-1.02 + 1.64 * sweepEase)
+  entry.wake.material.opacity = (0.72 + entry.tier * 0.09) * (1 - fraction) ** 1.4
+  entry.edge.material.opacity = (0.95 + entry.tier * 0.025) * (1 - fraction) ** 1.1
+}
+
+function emitSlash(origin, orientation, color, range, now, dir, tier) {
+  const aim = new V(0, 0, -1).applyQuaternion(orientation)
+  const right = new V(1, 0, 0).applyQuaternion(orientation)
+  const up = new V(0, 1, 0).applyQuaternion(orientation)
+  const pos = origin
+    .clone()
+    .addScaledVector(aim, 0.24)
+    .addScaledVector(up, -0.15)
+    .addScaledVector(right, 0.04 * dir)
+  const roll = dir * SLASH_ROLL
+  const slashQuat = orientation
+    .clone()
+    .multiply(new T.Quaternion().setFromAxisAngle(new V(0, 0, 1), roll))
+    .multiply(slashBaseQuat)
+  const ring = group(scene, pos.x, pos.y, pos.z)
+  ring.quaternion.copy(slashQuat)
+  const sweep = group(ring)
+  const wakeColor = [color, 0xffca3a, 0xff5e4d][tier] ?? color
+  const edgeColor = [0xfff3c4, 0xfffbe6, 0xffffff][tier] ?? 0xfff3c4
+  const wakeMat = new T.MeshBasicMaterial({
+    color: wakeColor,
+    vertexColors: true,
+    transparent: true,
+    side: T.DoubleSide,
+    depthWrite: false,
+    fog: false,
+  })
+  const edgeMat = new T.MeshBasicMaterial({
+    color: edgeColor,
+    transparent: true,
+    side: T.DoubleSide,
+    depthWrite: false,
+    fog: false,
+  })
+  const wake = new T.Mesh(slashWakeGeo, wakeMat)
+  const edge = new T.Mesh(slashEdgeGeo, edgeMat)
+  sweep.add(wake, edge)
+  const scale = range * ([0.88, 0.94, 1][tier] ?? 0.88)
+  const duration = [0.21, 0.23, 0.25][tier] ?? 0.21
+  const entry = {
+    ring,
+    sweep,
+    wake,
+    edge,
+    offset: pos.sub(origin),
+    slash: true,
+    dir,
+    roll,
+    tier,
+    scale,
+    now,
+    duration,
+  }
+  updateSlashVisual(entry, 0)
+  soundWaves.push(entry)
+  return entry
+}
+
 function animateWaves(now) {
+  if (now === Infinity) {
+    nextSlashDir = 1
+    activeSlashDir = 1
+  }
   for (let i = soundWaves.length - 1; i >= 0; i--) {
-    const { ring, scale, now: start, duration } = soundWaves[i]
+    const entry = soundWaves[i]
+    const { ring, scale, now: start, duration } = entry
     const fraction = (now - start) / duration
     if (fraction >= 1 || fraction < 0) {
       ring.removeFromParent()
-      ring.material.dispose()
+      if (entry.slash) {
+        entry.wake.material.dispose()
+        entry.edge.material.dispose()
+      } else {
+        ring.material.dispose()
+      }
       soundWaves.splice(i, 1)
+      continue
+    }
+    if (entry.slash) {
+      // Carry translation through a fast glide. Keep the attack's original
+      // direction even if the player has already turned to the next target.
+      ring.position.copy(camera.position).add(entry.offset)
+      updateSlashVisual(entry, fraction)
       continue
     }
     const size = scale * (1 - (1 - fraction) ** 3)
@@ -121,7 +346,7 @@ function animateWaves(now) {
 function shoot() {
   const now = songTime(),
     gun = arsenal[selected]
-  if (now - lastShot < 0.118 || now - gun.fired < gun.delay) return
+  if (now - lastShot < 0.118 || now - gun.fired < (gun.recovery ?? gun.delay)) return
   lastShot = gun.fired = now
   kick = 1
   const ray = camera.getWorldDirection(new V()),
@@ -129,21 +354,20 @@ function shoot() {
   const tier = grade(now),
     hits = []
   if (selected === 1) {
-    for (const n of actors) if (inReach(n, origin, 4, ray)) hits.push([n, 2])
-    const rotation = camera.quaternion
-      .clone()
-      .multiply(new T.Quaternion().setFromEuler(new T.Euler(-Math.PI / 2, 0, Math.PI / 2)))
-    emitWave(
-      origin.clone().addScaledVector(new V(0, -0.38, 0).applyQuaternion(camera.quaternion), 1),
-      rotation,
-      gun.color,
-      4,
-      now,
-      0.21,
-      true,
-    )
-    sound(740)
-    sound(1110)
+    const aimQuat = camera.getWorldQuaternion(new T.Quaternion())
+    activeSlashDir = nextSlashDir
+    nextSlashDir = -nextSlashDir
+    const axes = slashAxes(aimQuat)
+    for (const n of actors) if (inSlash(n, origin, aimQuat, SLASH_RANGE, axes)) hits.push([n, 2])
+    // A clean hit on the beat leaves enough time to strike the next one.
+    gun.recovery = tier
+      ? Math.min(gun.delay, Math.max(0.15, beatReady(now, tier, true) - now))
+      : gun.delay
+    emitSlash(origin, aimQuat, gun.color, SLASH_RANGE, now, activeSlashDir, tier)
+    const root = activeSlashDir > 0 ? 330 : 370
+    sound(root)
+    sound(root * 1.5)
+    if (tier) sound(root * 2)
   } else {
     let range = obstruction(origin, ray, radius * 2)
     let target
@@ -190,44 +414,92 @@ function shoot() {
     }
   }
   if (tier) beatHits++
-  points += base + bonus
+  const airBonus = !grounded && now < slideUntil ? (50 + 25 * airChain) * tier * hits.length : 0
+  points += base + bonus + airBonus
   speedScore += bonus
+  airScore += airBonus
   sound([275, 590, 950][tier])
   let msg = ['HIT', 'CLOSE  ×2 DMG', 'PERFECT  ×3 DMG'][tier] + '  +' + base
   if (hits.length > 1) msg += '   /   ' + hits.length + ' TARGETS'
   if (bonus) msg += '   /   SPEED +' + bonus
+  if (airBonus) msg += '   /   AIR +' + airBonus
   feedback(msg)
+}
+function smoothStep(x) {
+  return x * x * (3 - 2 * x)
 }
 function poseWeapon(t, menu) {
   const gun = arsenal[selected],
-    fork = selected === 1,
+    guitar = selected === 1,
     sub = selected === 2
   if (menu) {
     // Present the selected instrument in profile above the selector.
-    weapon.scale.setScalar(fork ? 0.28 : sub ? 0.44 : 0.62)
-    weapon.position.set(
-      0.124 * camera.aspect + (fork ? -0.015 : 0.07),
-      fork ? -0.162 : -0.08,
-      -0.62,
-    )
-    weapon.rotation.set(0.16, fork ? 0.2 : 1.04 + 0.08 * Math.sin(t * 1.6), fork ? -0.99 : -0.12)
+    if (guitar) {
+      weapon.scale.setScalar(0.215)
+      weapon.position.set(0.124 * camera.aspect - 0.055, -0.155, -0.68)
+      weapon.rotation.set(0.12, -0.22 + 0.08 * Math.sin(t * 1.6), -0.94)
+      return
+    }
+    weapon.scale.setScalar(sub ? 0.44 : 0.62)
+    weapon.position.set(0.124 * camera.aspect + 0.07, -0.08, -0.62)
+    weapon.rotation.set(0.16, 1.04 + 0.08 * Math.sin(t * 1.6), -0.12)
     return
   }
   const elapsed = t - gun.fired
-  const recoil = clamp(1 - elapsed / (sub ? 0.29 : 0.15), 0, 1)
-  const sweep = fork ? Math.sin(Math.PI * clamp(elapsed / 0.31, 0, 1)) : 0
+  $('#recovery').style.transform =
+    'scaleX(' + clamp(elapsed / (gun.recovery ?? gun.delay), 0, 1) + ')'
   const roll = state === 'play' && t < slideUntil ? 0.42 : 0
+  if (guitar) {
+    const duration = Math.min(SLASH_SWING_DURATION, (gun.recovery ?? gun.delay) + 0.04)
+    const u = elapsed >= 0 && elapsed < duration ? elapsed / duration : 1
+    let wind = 0,
+      strike = 0
+    if (u < 1) {
+      if (u < 0.09) {
+        wind = smoothStep(u / 0.09)
+      } else if (u < 0.44) {
+        const k = (u - 0.09) / 0.35
+        const snap = 1 - (1 - k) ** 3
+        wind = 1 - snap
+        strike = snap
+      } else {
+        strike = 1 - smoothStep((u - 0.44) / 0.56)
+      }
+    }
+    const gx = Math.min(0.35, 0.195 * camera.aspect)
+    let px = gx,
+      py = -0.37 + 0.004 * Math.sin(t * 3.8),
+      pz = -0.56
+    let rx = -0.32,
+      ry = -0.36,
+      rz = -0.22 - roll * 0.85 + 0.015 * Math.sin(t * 2.2)
+    if (u < 1) {
+      if (activeSlashDir > 0) {
+        // Forehand diagonal smash: high-right to low-left.
+        px += wind * 0.07 - strike * 0.52
+        py += wind * 0.1 - strike * 0.09 + Math.sin(Math.PI * strike) * 0.05
+        pz += -wind * 0.02 - strike * 0.1
+        rx += wind * 0.2 - strike * 0.72
+        ry += -wind * 0.16 + strike * 0.82
+        rz += -wind * 0.22 + strike * 1.46
+      } else {
+        // Backhand diagonal slash: high-left to low-right.
+        px += -wind * 0.46 + strike * 0.11
+        py += wind * 0.11 - strike * 0.09 + Math.sin(Math.PI * strike) * 0.06
+        pz += -wind * 0.05 - strike * 0.08
+        rx += -wind * 0.3 - strike * 0.56
+        ry += wind * 0.86 - strike * 0.38
+        rz += wind * 1.16 - strike * 0.7
+      }
+    }
+    weapon.scale.setScalar(0.44)
+    weapon.position.set(px, py, pz)
+    weapon.rotation.set(rx, ry, rz)
+    return
+  }
+  const recoil = clamp(1 - elapsed / (sub ? 0.29 : 0.15), 0, 1)
   const x = Math.min(0.24, 0.125 * camera.aspect)
-  weapon.scale.setScalar(fork ? 0.56 : sub ? 0.72 : 0.91)
-  weapon.position.set(
-    x - sweep * 0.34,
-    (fork ? -0.28 : -0.19) + 0.003 * Math.sin(t * 4) + 0.02 * recoil,
-    -0.39 + 0.045 * recoil,
-  )
-  weapon.rotation.set(
-    fork ? -0.83 - sweep * 0.6 : 0.14 + recoil * 0.24,
-    0.24,
-    fork ? -0.3 + 1.24 * sweep - roll : -0.12 - roll,
-  )
-  $('#recovery').style.transform = 'scaleX(' + clamp(elapsed / gun.delay, 0, 1) + ')'
+  weapon.scale.setScalar(sub ? 0.72 : 0.91)
+  weapon.position.set(x, -0.19 + 0.003 * Math.sin(t * 4) + 0.02 * recoil, -0.39 + 0.045 * recoil)
+  weapon.rotation.set(0.14 + recoil * 0.24, 0.24, -0.12 - roll)
 }

@@ -13,8 +13,8 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | Left click | One attack per click for every weapon. Holding or switching weapons never repeats an attack. |
 | Right click or E | Dash in the direction of movement, or forward from rest. |
 | WASD | Run in any direction. |
-| Shift or C | Slide. Jump to carry momentum into the air. |
-| Space | Jump. |
+| Shift or C | Slide. Tap again in the air above 13.5 m/s to glide. |
+| Space | Jump from the ground, or jump on beat during an air slide. |
 | Escape | Pause and adjust sensitivity, beat offset or music volume. |
 | L | Retry mouse capture. |
 
@@ -23,20 +23,24 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | Key | Instrument | Attack |
 | --- | --- | --- |
 | 1 | [Echo](art/pistol.glb) | Semi-automatic sonic pistol. Hits the first target for 1 base damage. |
-| 2 | [Pitchfork](art/fork.glb) | Tuning fork. Sweep a 120° arc up to 4 m for 2 base damage per target. |
+| 2 | [Overdrive](art/guitar.glb) | Electric guitar. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Each click alternates the swing. |
 | 3 | [Sub Bass](art/sub.glb) | Bass cannon. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
 
 The turquoise bar under the weapon name shows recovery. Switching weapons preserves each cooldown. Close and Perfect multiply damage for every target. Each kill can earn a speed bonus.
 
 ### Movement
 
-Press Shift or C, dash within 200 ms, then jump while sliding to carry speed into the air. Timing the dash to the music gives a larger boost. Steer with WASD, turn the camera while strafing to build speed and use one air dash per jump. The speed cap is 48 m/s. A jump pressed up to 120 ms before landing fires on contact. Jump again within 88 ms after landing to preserve momentum.
+Slide with **Shift**, dash within **200 ms**, then jump. Tap **Shift again in the air** to glide. Turn with the mouse and WASD to carve. Steer against your momentum to brake and drop. Air slides stall below 11.5 m/s. Speed tops out at 48 m/s.
+
+During a glide, **dash on beat** for more speed and airtime or **jump on beat** to lift off again. After an air jump, tap Shift to re-enter the slide. These moves chain up to six times before you need to land. An ordinary air dash works once per jump. Catch it with an on-beat slide to start chaining. Space buffers for 120 ms before landing. Jump again within 88 ms of touchdown to keep momentum.
+
+Every instrument earns extra points for each target hit during an air slide. A Close hit adds 50 points plus 25 per chained move. A Perfect hit doubles that bonus. Off-beat hits still deal base damage.
 
 Take the marked ramps to the elevated circuit or the outer banks. The banks rise and fall over eight beats. You can jump over or land on cover pillars. The fins, light strips, floating crystals and floor ring follow the music. The speed readout shows horizontal velocity.
 
 The ring contracts around your reticle as a beat approaches. Hit a red ring for Perfect, cyan for Close. The audio clock drives scoring. A positive beat offset delays the bonus window, arena pulses, enemy spawns and attacks together. The pause menu adjustment adds to the offset saved with each song.
 
-| Timing | Damage multiplier | Score | Dash recharge |
+| Timing | Damage multiplier | Score | Ground dash recharge |
 | --- | ---: | ---: | ---: |
 | Ordinary | ×1 | 100 | 1.22 s |
 | Close | ×2 | 200 | 0.67 s |
@@ -106,9 +110,11 @@ Older imports without detailed analysis still use per-beat bass values. For fine
 
 ## Art
 
-Edit [Second Shift.blend](art/Second%20Shift.blend) in Blender 4.3.2. The characters use named pivots for rigid joints. The game animates them in [models.js](models.js) and [enemies.js](enemies.js). The studio layout is removed on export. The arena is built in [arena.js](arena.js).
+Edit [Second Shift.blend](art/Second%20Shift.blend) in Blender 5.3.1. The characters use named pivots for rigid joints. The game animates them in [models.js](models.js) and [enemies.js](enemies.js). The studio layout is removed on export. The arena is built in [arena.js](arena.js).
 
-From the project directory, export your saved changes with the following command.
+[Overdrive](art/guitar.blend) is an editable collection with its pivot at the grip. [art/guitar.py](art/guitar.py) and [art/kit.py](art/kit.py) generate the hardware. To regenerate it, run `blender -b --python-exit-code 1 -P art/guitar.py`, then `blender -b --python-exit-code 1 -P art/build.py` to rebuild the studio with that collection. Both steps replace the corresponding Blender files.
+
+From the project directory, export the saved studio with the following command.
 
 ```sh
 blender -b 'art/Second Shift.blend' --python-exit-code 1 -P art/export.py
@@ -118,4 +124,4 @@ This writes nine standalone GLBs and [assets/models.js](assets/models.js), a fla
 
 ## Testing and packaging
 
-Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

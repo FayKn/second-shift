@@ -191,21 +191,16 @@ block(pistol,'Rail',dark,(0,.055,-.052),(.037,.013,.126),.004)
 for i in range(6):
     block(pistol,'VU',mint,(0,.062,-.095+i*.018),(.021,.004,.009))
 
-fork=root('Fork',(2.19,.39,0))
-fork.scale=(1.68,)*3
-fork.rotation_euler.y=.28
-loft(fork,'Handle',dark,[(-.168,.021,.021,0),(-.14,.029,.029,0),(.09,.023,.023,0),(.13,.04,.04,0)],12)
-for i in range(7):
-    y=-.13+.033*i
-    loft(fork,'Rib',mint if i in (0,6) else steel,[(y,.03,.03,0),(y+.009,.03,.03,0)],12)
-block(fork,'Yoke',gold,(0,.134,0),(.194,.068,.071),.016)
-driver(fork,0,(0,.134,.033),gold)
-for s in (-1,1):
-    block(fork,'Prong',ice,(s*.075,.365,0),(.04,.44,.042),.008)
-    block(fork,'Resonator',dark,(s*.075,.23,0),(.047,.14,.05),.006)
-    block(fork,'Inlay',mint,(s*.075,.377,.022),(.012,.398,.009),.003)
-    block(fork,'Tip',gold,(s*.075,.584,0),(.049,.052,.054),.007)
-    block(fork,'Edge',mint,(s*.053,.431,0),(.008,.257,.032),.002)
+# Append the guitar authored by the Blender MCP session. Keep its grip as
+# the origin. Only the studio pose is applied here.
+with bpy.data.libraries.load(str(Path(__file__).with_name('guitar.blend'))) as (src, dst):
+    dst.collections = ['Guitar']
+scene.collection.children.link(dst.collections[0])
+guitar = bpy.data.objects['Guitar']
+guitar.location = xyz(2.32, .51, .08)
+guitar.scale = (1.25,)*3
+guitar.rotation_euler.y = -.26
+guitar.rotation_euler.z = -.23
 
 sub=root('Sub',(1.17,1.27,0))
 sub.scale=(2.0,)*3
