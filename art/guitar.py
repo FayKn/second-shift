@@ -13,6 +13,7 @@ folder = Path(__file__).resolve().parent
 if str(folder) not in sys.path:
     sys.path.insert(0, str(folder))
 from kit import Kit, material
+from devices import keyboard
 
 
 def build(scene):
@@ -145,21 +146,10 @@ def build(scene):
             (0.011, 0.026, 0.008),
             0.001,
         )
-    for i, (x, y) in enumerate(((0.145, 0.746), (0.11, 0.769), (0.068, 0.78))):
-        g.dial(p, 'Volume washer', black, (x, y, 0.047), 0.021, 0.006)
-        g.dial(p, 'Volume knob', gold, (x, y, 0.059), 0.015, 0.022, 10, 0.013)
-        g.box(p, 'Tick', black, (x, y - 0.006, 0.070), (0.003, 0.01, 0.002), roll=i * 0.25)
-    g.cable(
-        p,
-        'Tremolo',
-        silver,
-        [(-0.05, 0.715, 0.061), (-0.061, 0.709, 0.088), (-0.136, 0.613, 0.091)],
-        0.004,
-    )
-    g.post(p, 'Arm cap', black, (-0.136, 0.613, 0.091), (-0.16, 0.582, 0.091), 0.007, 8)
+    keyboard(g, p, black, ice, blue, red, gold)
     for x, y in [(-0.119, 0.47), (-0.094, 0.609), (-0.149, 0.697), (0.071, 0.496), (0.085, 0.687)]:
         g.dial(p, 'Rivet', silver, (x, y, 0.05), 0.004, 0.003, 8)
-    # Painted lightning slash and a five-step LED meter on the opposite wing.
+    # Painted lightning slash on the treble horn.
     cut(
         'Bolt',
         ice,
@@ -167,15 +157,6 @@ def build(scene):
         0.046,
         0.003,
     )
-    for i, x in enumerate((-0.176, -0.157, -0.138, -0.119, -0.1)):
-        g.box(
-            p,
-            'EQ strip',
-            blue if i < 4 else gold,
-            (x, 0.78 - 0.005 * i, 0.047),
-            (0.011, 0.011 * (i + 1), 0.004),
-            roll=-0.31,
-        )
     # Back plate is visible during the follow through.
     g.box(p, 'Bridge cover', black, (0.014, 0.672, -0.044), (0.166, 0.123, 0.007), 0.004)
     for i in range(4):

@@ -367,7 +367,7 @@ function pulseEditor() {
     localBpm(draft.chart.beats, timing.phase) + ' BPM   /   ' + current.section.toUpperCase()
   drawChart($('#graph'), draft.chart, seconds)
   moveArena(Math.max(0, timing.phase), timing, style)
-  return true
+  return timing
 }
 $('#graph').onclick = (e) => {
   if (sample.readyState) sample.currentTime = (e.offsetX / e.target.clientWidth) * draft.duration

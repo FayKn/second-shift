@@ -42,7 +42,10 @@ const glow = solid(0xff163d),
   light = solid(0xffffff)
 // Blender exports grouped triangles per material, with animation pivots retained.
 const finishes = {}
-for (const [name, [color, luminous]] of Object.entries(studio.palette)) {
+for (const [name, [color, luminous]] of Object.entries({
+  ...studio.palette,
+  ...officeModels.palette,
+})) {
   finishes[name] = luminous
     ? solid(color)
     : new T.MeshStandardMaterial({ color, flatShading: true })

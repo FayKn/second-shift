@@ -62,7 +62,7 @@ def pack(root, glb=False):
     try:
         root.matrix_basis = Matrix.Identity(4)
         bpy.context.view_layer.update()
-        bundle[root.get('staff', root.name)] = node(root)
+        bundle[root.get('staff', root.get('cabinet', root.name))] = node(root)
         if glb:
             bpy.ops.object.select_all(action='DESELECT')
             for o in [root, *root.children_recursive]:
@@ -80,7 +80,12 @@ def pack(root, glb=False):
 
 
 staff = [o for o in bpy.context.scene.objects if o.get('staff')]
-if staff:
+cabinets = [o for o in bpy.context.scene.objects if o.get('cabinet')]
+if cabinets:
+    for root in sorted(cabinets, key=lambda o: o['cabinet']):
+        pack(root)
+    file, constant = 'office-models.js', 'officeModels'
+elif staff:
     for root in sorted(staff, key=lambda o: o['staff']):
         pack(root)
     file, constant = 'staff-models.js', 'staffModels'

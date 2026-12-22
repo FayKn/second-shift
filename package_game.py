@@ -9,6 +9,8 @@ files = [
     'menu.css',
     'models.js',
     'courses.js',
+    'office.js',
+    'assets/office-models.js',
     'arena.js',
     'game.js',
     'controls.js',

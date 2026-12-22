@@ -96,7 +96,8 @@ checks = """() => {
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'])
-    page = browser.new_page(viewport={'width': 960, 'height': 540})
+    # Keep the full input layout but reduce software rasterization cost.
+    page = browser.new_page(viewport={'width': 960, 'height': 540}, device_scale_factor=0.5)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('index.html').resolve().as_uri())
@@ -190,7 +191,13 @@ with sync_playwright() as pw:
         for difficulty in range(3):
             page.click(f'#difficulty button:nth-child({difficulty+1})')
             page.click('#play')
-            page.wait_for_function('music.currentTime>.1 && locked')
+            # Pause in the same frame so a slow browser cannot advance the
+            # scheduler past the first spawn before the scripted cue checks.
+            page.wait_for_function("""() => {
+              if (!locked || music.currentTime <= .1) return false
+              music.pause()
+              return true
+            }""")
             assert page.evaluate('music.currentTime<5')
             print(page.evaluate(checks))
             page.keyboard.press('Escape')
@@ -324,6 +331,9 @@ with sync_playwright() as pw:
     page.click('#back')
     page.click('#play')
     page.wait_for_function('locked')
+    # This input and end-of-track test seeks over most of the song. Skip the
+    # waves it jumps over instead of simulating a whole run on the last frame.
+    page.evaluate('()=>{clearActors();nextSpawn=tracks[index].chart.cues.length}')
     page.mouse.move(640, 420)
     page.mouse.move(680, 420)
     page.wait_for_function('Math.abs(yaw)>.001')

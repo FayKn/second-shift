@@ -1,4 +1,4 @@
-const beacon = solid(0x12dce5)
+const beacon = finishes['IT pulse']
 const crystal = new T.MeshStandardMaterial({ flatShading: true, roughness: 0.52 })
 const spire = new T.Object3D()
 const columnGeo = new T.CylinderGeometry(1, 1, 1, 12)
@@ -30,9 +30,9 @@ function buildCourse(spec) {
     night = spec === courses[2],
     radius = spec.radius
   const sky = fromStudio(studio.models.Clock)
-  const clockDistance = radius + 23
-  sky.position.set(0, 0.246 * clockDistance, -clockDistance)
-  sky.scale.setScalar(clockDistance / 54)
+  const clockDistance = radius + 0.1
+  sky.position.set(0, night ? 24.5 : radius * 0.2 + 11.4, -clockDistance)
+  sky.scale.setScalar(night ? 0.44 : Math.min(0.52, clockDistance / 80))
   root.add(sky)
   const hand = sky.getObjectByName('Seconds')
   const waveBand = band(root, 1, 0.04, beacon, 0.018)
@@ -70,7 +70,7 @@ function buildCourse(spec) {
     skyline.setColorAt(i, new T.Color(night ? (i % 4 ? 0xd087ff : 0x50eefa) : i % 4 ? white : ink))
     if (i % 5 !== 0) continue
     for (const s of [-1, 1]) {
-      const fin = group(axis, s * 3.1, 0, -radius - 3.4)
+      const fin = group(axis, s * 3.1, 0, -radius - 9.5)
       fins.push(fin)
       fin.rotation.z = -s * (yard ? 0.08 : 0.18)
       box(fin, panel, 0, 2, 0, 1.05, 18, 1.6)
@@ -79,7 +79,7 @@ function buildCourse(spec) {
     }
     // The gantries and neon gates sit clear of the playable boundary.
     if (yard && i % 10 === 5) {
-      const crane = group(axis, 0, 0, -radius - 8)
+      const crane = group(axis, 0, 0, -radius - 11)
       for (const s of [-1, 1]) {
         box(crane, deep, s * 7, 6, 0, 1.5, 26, 2)
         box(crane, trim, s * 7, 12, 1, 1.51, 0.85, 0.15)
@@ -100,7 +100,7 @@ function buildCourse(spec) {
           size === 10 ? halo : trim,
           0,
           11,
-          -radius - 8,
+          -radius - 11,
           1,
           1,
           1,
@@ -109,32 +109,23 @@ function buildCourse(spec) {
       }
     }
   }
+  const office = furnishOffice(buildings, spec)
   for (const [x, z] of spec.cover) {
     const g = group(buildings, x, sample(x, z), z)
     pillars.push(new V(x, 0, z))
-    for (const [w, y, h, c] of [
-      [1.13, 0.14, 0.28, ink],
-      [1, 0.34, 0.12, beacon],
-      [1, 1.31, 1.84, panel],
-      [1, 2.27, 0.08, trim],
-      [1, 2.44, 0.26, panel],
-    ])
-      mesh(g, columnGeo, c, 0, y, 0, w, h, w)
+    g.rotation.y = Math.atan2(-x, -z)
+    g.add(office.cabinet.clone())
     shardsAbove.push(gem(g, crystal, 0, 3.66, 0, 0.33, 0.79, 0.33))
-    for (let j = 0; j < 4; j++) {
-      const stripe = group(g)
-      stripe.rotation.y = (j * tau) / 4
-      box(stripe, trim, 0, 1.79, 1, 0.065, 0.75, 0.035)
-      if (yard) box(stripe, deep, 0, 1.13, 1, 0.52, 0.52, 0.035).rotation.z = 0.785
-      if (night) box(stripe, halo, 0, 1, 1, 0.29, 0.45, 0.035)
-    }
   }
   batchScenery(buildings, fins, shardsAbove)
   return {
     spec,
+    office,
     root,
     radius,
     sky,
+    clockHome: sky.position.clone(),
+    menuClock: new V(-radius * 0.26, radius * (night ? 0.365 : 0.32), 4 - radius),
     hand,
     pillars,
     shardsAbove,
@@ -215,6 +206,7 @@ function moveArena(beats, timing, style) {
   const gain = info?.visuals?.bass ?? style?.bass ?? 1
   const bass = (timing?.bassLevel ?? 0) * gain
   const impact = Math.min(1.5, Math.max((timing?.bassHit ?? 0) * gain, bass * decay * 1.2))
+  arena.office.sync(beats, pulse, impact)
   const swell = 0.48 * bass + 0.9 * impact
   const lift = style?.lift ?? 1
   const liftNow = info?.visuals?.lift ?? lift

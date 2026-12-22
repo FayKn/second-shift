@@ -20,6 +20,48 @@ chord = """async () => {
   return peak(pcm)
 }"""
 
+devices = """() => {
+  state = 'play'
+  resize()
+  const ray = new T.Raycaster()
+  const panel = arsenal[0].mesh.children.find(o => o.material?.map?.isCanvasTexture).material.map
+  showTempo(tracks[0].chart, 4)
+  const first = panel.image.toDataURL()
+  showTempo(tracks[1].chart, 4)
+  if (panel.image.toDataURL() === first) throw Error('Phone tempo did not change')
+  for (const [id, value] of [
+    [0, () => receiver.position.y],
+    [1, () => keysLeft.position.z + keysRight.position.z],
+    [2, () => paper.scale.y]
+  ]) {
+    equip(id)
+    const gun = arsenal[id]
+    gun.fired = 1
+    poseWeapon(1, true)
+    const rest = value()
+    poseWeapon(1.075, false)
+    if (Math.abs(value() - rest) < 0.001) throw Error(gun.name + ' did not animate')
+    poseWeapon(2, false)
+    if (Math.abs(value() - rest) > 1e-6) throw Error(gun.name + ' did not recover')
+    for (const aspect of [4/3, 16/9, 21/9]) {
+      camera.aspect = aspect
+      camera.updateProjectionMatrix()
+      for (slideUntil of [0, 3]) {
+        for (const t of [1, 1.08, 1.16, 1.25, 1.9]) {
+          poseWeapon(t, false)
+          camera.updateMatrixWorld(true)
+          ray.setFromCamera({x:0, y:0}, camera)
+          if (ray.intersectObject(gun.mesh).length) throw Error(gun.name + ' obscures the reticle')
+        }
+      }
+    }
+    gun.fired = -10
+  }
+  slideUntil = 0
+  resize()
+  equip(0)
+}"""
+
 flight = """() => {
   state = 'play'
   sound = () => {}
@@ -94,6 +136,7 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('index.html').resolve().as_uri())
     print(f'Overdrive peak {page.evaluate(chord):.3f}')
+    page.evaluate(devices)
     routes = page.evaluate(flight)
     assert len(routes) >= 9
     for lap in routes:

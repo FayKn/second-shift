@@ -1,8 +1,12 @@
 """Generate the original studio scene. Run export.py separately after editing."""
 import bpy
 import math
+import sys
 from mathutils import Vector, Matrix
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from devices import phone, printer
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -173,23 +177,14 @@ pistol=root('Pistol',(1.13,.53,0))
 pistol.scale=(2.25,)*3
 pistol.rotation_euler.z=math.radians(63)
 grip(pistol,gold)
-barrel(pistol,'Casing',gold,[(-.203,.082),(-.137,.069),(-.11,.059),(.022,.046),(.06,.029)])
+barrel(pistol,'Casing',steel,[(-.203,.082),(-.137,.069),(-.11,.059),(.022,.046),(.06,.029)])
 barrel(pistol,'Gasket',dark,[(-.153,.073),(-.128,.074),(-.114,.062)])
 barrel(pistol,'Coil',mint,[(-.139,.075),(-.13,.075)])
 barrel(pistol,'Horn',gold,[(-.177,.043),(-.245,.107),(-.221,.105),(-.16,.065)])
 barrel(pistol,'Mouth',dark,[(-.197,.02),(-.251,.095),(-.249,.108),(-.24,.112),(-.226,.112)])
 barrel(pistol,'Rim',mint,[(-.235,.113),(-.229,.113)])
 barrel(pistol,'Dome',mint,[(-.224,.013),(-.208,.034)])
-barrel(pistol,'Tail',dark,[(.033,.043),(.06,.039),(.073,.03)])
-barrel(pistol,'Meter',mint,[(.066,.036),(.073,.035)])
-barrel(pistol,'Hub',steel,[(.073,.029),(.08,.02)])
-for s in (-1,1):
-    driver(pistol,s,(s*.05,-.012,-.083),gold)
-    block(pistol,'Panel',ice,(s*.042,.006,-.013),(.017,.048,.095),.007)
-    block(pistol,'Cable',mint,(s*.052,.006,-.013),(.006,.009,.081),.002)
-block(pistol,'Rail',dark,(0,.055,-.052),(.037,.013,.126),.004)
-for i in range(6):
-    block(pistol,'VU',mint,(0,.062,-.095+i*.018),(.021,.004,.009))
+phone(scene,pistol,dark,ice,steel,mint)
 
 # Append the guitar authored by the Blender MCP session. Keep its grip as
 # the origin. Only the studio pose is applied here.
@@ -215,15 +210,13 @@ for z in (-.35,-.273,-.196):
 for s in (-1,1):
     block(sub,'Rail',dark,(s*.112,0,-.24),(.088,.103,.293),.022)
     driver(sub,s,(s*.147,0,-.23),rose)
-    block(sub,'Cannon shoulder',red,(s*.067,0,-.057),(.062,.111,.184),.019)
+
 barrel(sub,'Rear speaker',steel,[(.05,.086),(.085,.073)])
 barrel(sub,'Ring',rose,[(.085,.067),(.09,.067)])
 barrel(sub,'Hub',dark,[(.09,.058),(.098,.053)])
 for i,h in enumerate([2,4,3,6,2,4,3]):
     block(sub,'Equalizer',rose,((i-3)*.012,0,.099),(.007,h*.01,.004))
-block(sub,'Saddle',dark,(0,.122,-.203),(.072,.045,.244),.01)
-for i in range(4):
-    block(sub,'Charge bar',rose,(0,.145,-.12-i*.04),(.051,.005,.015))
+printer(scene,sub,dark,ice,steel,red,rose,white)
 
 clock = root('Clock',(2.12,1.86,-1.05))
 clock.scale = (.026,)*3

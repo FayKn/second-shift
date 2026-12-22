@@ -284,18 +284,20 @@ function update(now) {
   $('#cross').style.transform = 'translate(-50%,-50%) scale(' + (1 + 0.34 * kick) + ')'
   drawBeats(beatDisplay, tracks[index].chart, now - timingOffset(), tier, timing)
 }
+const showTempo = phoneDisplay(arsenal[0].mesh)
 mode('menu')
 renderer.setAnimationLoop((ms) => {
   if (previewCrew(ms)) return
   const menu = state === 'menu',
     now = songTime(),
     t = menu ? ms * 0.001 : now
-  if (!pulseEditor()) {
-    const timing = menu && music.paused ? null : playhead(now)
-    moveArena(Math.max(0, timing?.phase ?? 0), timing, tracks[index].chart.visuals)
-  }
+  const preview = pulseEditor()
+  const chart = preview ? draft.chart : tracks[index].chart
+  const timing = preview ?? (menu && music.paused ? null : playhead(now))
+  if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart.visuals)
+  if (selected === 0) showTempo(chart, timing?.phase ?? 0)
   if (state === 'play') update(t)
-  sky.position.x = menu ? sky.position.z * 0.278 : 0
+  sky.position.copy(menu ? arena.menuClock : arena.clockHome)
   hand.rotation.z = (-t * Math.PI) / 30
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)

@@ -10,7 +10,7 @@ const arsenal = [
   {
     name: 'Echo',
     model: 'Pistol',
-    role: 'Sonic pistol',
+    role: 'Desk phone pistol',
     detail: 'Single precision shots',
     delay: 0.118,
     color: 0x13ffe0,
@@ -18,7 +18,7 @@ const arsenal = [
   {
     name: 'Overdrive',
     model: 'Guitar',
-    role: 'Electric guitar',
+    role: 'Keyboard guitar',
     detail: 'Slash a 5.5 m 3D arc',
     delay: 0.32,
     color: 0xffbc2b,
@@ -26,7 +26,7 @@ const arsenal = [
   {
     name: 'Sub Bass',
     model: 'Sub',
-    role: 'Bass cannon',
+    role: 'Printer cannon',
     detail: 'Blast a 5 m radius',
     delay: 0.78,
     color: 0xff3055,
@@ -57,6 +57,10 @@ arsenal.forEach((gun, i) => {
   $('#loadout').append(button)
 })
 equip(0)
+const receiver = arsenal[0].mesh.getObjectByName('Receiver')
+const keysLeft = arsenal[1].mesh.getObjectByName('Keybank-1')
+const keysRight = arsenal[1].mesh.getObjectByName('Keybank1')
+const paper = arsenal[2].mesh.getObjectByName('Printout')
 
 function obstruction(origin, ray, limit) {
   for (const p of pillars)
@@ -432,6 +436,21 @@ function poseWeapon(t, menu) {
   const gun = arsenal[selected],
     guitar = selected === 1,
     sub = selected === 2
+  // Spring-loaded handset, split key presses and the printer feed are cosmetic.
+  const elapsed = menu ? Infinity : t - gun.fired
+  if (guitar) {
+    const press = Math.sin(Math.PI * clamp(elapsed / 0.24, 0, 1))
+    keysLeft.position.z = 0.049 - (activeSlashDir > 0 ? 0.012 : 0.003) * press
+    keysRight.position.z = 0.049 - (activeSlashDir < 0 ? 0.012 : 0.003) * press
+  } else if (sub) {
+    const progress = clamp(elapsed / gun.delay, 0, 1)
+    paper.scale.y = 0.18 + 0.82 * smoothStep(progress)
+    paper.rotation.x = -0.3 + 0.24 * Math.sin(progress * Math.PI * 4) * (1 - progress)
+  } else {
+    const lift = Math.sin(Math.PI * clamp(elapsed / 0.15, 0, 1))
+    receiver.position.y = 0.024 + 0.016 * lift
+    receiver.rotation.x = -0.13 * lift
+  }
   if (menu) {
     // Present the selected instrument in profile above the selector.
     if (guitar) {
@@ -441,11 +460,10 @@ function poseWeapon(t, menu) {
       return
     }
     weapon.scale.setScalar(sub ? 0.44 : 0.62)
-    weapon.position.set(0.124 * camera.aspect + 0.07, -0.08, -0.62)
-    weapon.rotation.set(0.16, 1.04 + 0.08 * Math.sin(t * 1.6), -0.12)
+    weapon.position.set(0.124 * camera.aspect + 0.07, -0.061, -0.62)
+    weapon.rotation.set(0.16, 0.72 + 0.08 * Math.sin(t * 1.6), -0.12)
     return
   }
-  const elapsed = t - gun.fired
   $('#recovery').style.transform =
     'scaleX(' + clamp(elapsed / (gun.recovery ?? gun.delay), 0, 1) + ')'
   const roll = state === 'play' && t < slideUntil ? 0.42 : 0
@@ -499,7 +517,11 @@ function poseWeapon(t, menu) {
   }
   const recoil = clamp(1 - elapsed / (sub ? 0.29 : 0.15), 0, 1)
   const x = Math.min(0.24, 0.125 * camera.aspect)
-  weapon.scale.setScalar(sub ? 0.72 : 0.91)
-  weapon.position.set(x, -0.19 + 0.003 * Math.sin(t * 4) + 0.02 * recoil, -0.39 + 0.045 * recoil)
+  weapon.scale.setScalar(sub ? 0.65 : 0.83)
+  weapon.position.set(
+    x,
+    (sub ? -0.225 : -0.166) + 0.003 * Math.sin(t * 4) + 0.02 * recoil,
+    -0.405 + 0.04 * recoil,
+  )
   weapon.rotation.set(0.14 + recoil * 0.24, 0.24, -0.12 - roll)
 }

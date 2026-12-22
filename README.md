@@ -4,7 +4,7 @@ A desktop WebGL arena rhythm shooter for the Open-ICT game jam. Open [index.html
 
 ## Playing
 
-Survive the length of the track. Time attacks as the cyan beat marks cross the white line in the lower left. Taller bars mark groups of four. The colored triangles above the lane show upcoming enemy attacks. Split colors mean several enemies are about to attack together. Two pointers above an enemy’s health bar close in on its attack time. Only the cyan bars count for player timing. Pillars block movement, shots, melee sweeps and blast damage.
+Survive the length of the track. Time attacks as the cyan beat marks cross the white line in the lower left. Taller bars mark groups of four. The colored triangles above the lane show upcoming enemy attacks. Split colors mean several enemies are about to attack together. Two pointers above an enemy’s health bar close in on its attack time. Only the cyan bars count for player timing. Equipment cabinets block movement, shots, melee sweeps and blast damage.
 
 | Input | Action |
 | --- | --- |
@@ -22,9 +22,9 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 
 | Key | Instrument | Attack |
 | --- | --- | --- |
-| 1 | [Echo](art/pistol.glb) | Semi-automatic sonic pistol. Hits the first target for 1 base damage. |
-| 2 | [Overdrive](art/guitar.glb) | Electric guitar. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Swings alternate direction and play a power chord. Close and Perfect add an octave. |
-| 3 | [Sub Bass](art/sub.glb) | Bass cannon. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
+| 1 | [Echo](art/pistol.glb) | Desk phone with a sonic horn. The receiver kicks up with each shot and the dial shows local BPM. Hits the first target for 1 base damage. |
+| 2 | [Overdrive](art/guitar.glb) | Electric guitar with a split mechanical keyboard. The keys depress on alternate swings. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Swings alternate direction and play a power chord. Close and Perfect add an octave. |
+| 3 | [Sub Bass](art/sub.glb) | Printer bass cannon. A waveform prints as the cannon recharges. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
 
 The turquoise bar under the weapon name shows recovery. Switching weapons preserves each cooldown. Close and Perfect multiply damage for every target. Each kill can earn a speed bonus.
 
@@ -36,7 +36,7 @@ During a glide, **dash on beat** for more speed and airtime or **jump on beat** 
 
 Every instrument earns extra points for each target hit during an air slide. A Close hit adds 50 points plus 25 per chained move. A Perfect hit doubles that bonus. Off-beat hits still deal base damage.
 
-Take the marked ramps to the elevated circuit or the outer banks. The banks rise and fall over eight beats. You can jump over or land on cover pillars. The fins, light strips, floating crystals and floor ring follow the music. The speed readout shows horizontal velocity.
+Take the marked ramps to the elevated circuit or the outer banks. The banks rise and fall over eight beats. You can jump over or land on equipment cabinets. The fins, light strips, floating crystals and floor ring follow the music. The speed readout shows horizontal velocity.
 
 The ring contracts around your reticle as a beat approaches. Hit a red ring for Perfect, cyan for Close. The audio clock drives scoring. A positive beat offset delays the bonus window, arena pulses, enemy spawns and attacks together. The pause menu adjustment adds to the offset saved with each song.
 
@@ -83,9 +83,11 @@ Use the **Arena** button in the top right before a run. Every song works with ev
 
 | Arena | Diameter | Route |
 | --- | ---: | --- |
-| Dial Tone | 76 m | Cross the central dial, jump off one of four rising banks and circle the outer loop. |
-| Switchyard | 92 m | Carve across the twin halfpipes, or dash down the straight through two moving jumps. |
-| Night Shift | 104 m | Link the three launch ramps and take the high road around the server district. |
+| Dial Tone | 76 m | Cross the support desk floor, jump off one of four rising banks and circle the outer loop. |
+| Switchyard | 92 m | Carve across the hardware lab’s twin halfpipes, or dash down the straight through two moving jumps. |
+| Night Shift | 104 m | Link the three launch ramps and take the high road around the server room. |
+
+Look for the pixel operator on Dial Tone’s terminals, the moving oscilloscope traces on Switchyard, and the CPU and network meters on Night Shift. Each screen reacts to the music. The workstations around the perimeter sit outside the playable lanes.
 
 The surface and collision code in [courses.js](courses.js) share the same triangles. [arena.js](arena.js) keeps the cover on fixed sections of the floor. After changing a layout run `python3 tests/courses.py --photos` with Playwright and Chromium to refresh the picker images.
 
@@ -124,7 +126,7 @@ Use an exported chart as a template. Times and offset in the JSON file are in se
 | `bassEnvelope` | Optional `level` and `hit` arrays. Each holds `ceil(duration × 50)` values from 0 to 1, starting at song time zero. They describe sustained bass and sudden increases in bass energy. |
 | `visuals` | `accent` is a six-digit hex color. `lift`, `pulse` and optional `bass` are multipliers from 0 to 2. Bass defaults to 1. Add a partial `visuals` object on any beat to override a setting for that beat. Lift blends between adjacent values. |
 
-To add visual reactions, use the surrounding beat records and phase in `moveArena` in [arena.js](arena.js). Bass enlarges the crystals on the pillars and skyline. Strong low notes keep them extended, beats accent their size, and sudden bass hits move the fins and brighten the lights even between beats. This effect leaves the camera, collision geometry and scoring alone.
+To add visual reactions, use the surrounding beat records and phase in `moveArena` in [arena.js](arena.js). Bass enlarges the crystals on the cabinets and skyline. Strong low notes keep them extended, beats accent their size, and sudden bass hits move the fins and brighten the lights even between beats. This effect leaves the camera, collision geometry and scoring alone.
 
 [attacks.js](attacks.js) selects a fitting hit after the enemy’s warning period. Bar-based patterns count groups of four from the first chart beat. Imported drum parts are estimates from changes in bass, midrange and treble. Dense mixes can make a synth or guitar sound like percussion. If a part is unavailable, the game uses the closest matching beat features.
 
@@ -134,7 +136,7 @@ Older built-in edits and JSON charts can reuse the same song’s percussion and 
 
 Edit [Second Shift.blend](art/Second%20Shift.blend) in Blender 5.3.1. The characters use named pivots for rigid joints. The game animates them in [models.js](models.js) and [enemies.js](enemies.js). The studio layout is removed on export. The arena is built in [arena.js](arena.js).
 
-[Overdrive](art/guitar.blend) is an editable collection with its pivot at the grip. [art/guitar.py](art/guitar.py) and [art/kit.py](art/kit.py) generate the hardware. To regenerate it, run `blender -b --python-exit-code 1 -P art/guitar.py`, then `blender -b --python-exit-code 1 -P art/build.py` to rebuild the studio with that collection. Both steps replace the corresponding Blender files.
+[Overdrive](art/guitar.blend) is an editable collection with its pivot at the grip. [art/guitar.py](art/guitar.py) and [art/kit.py](art/kit.py) generate the hardware. [art/devices.py](art/devices.py) builds the phone, keyboard and printer parts. To regenerate it, run `blender -b --python-exit-code 1 -P art/guitar.py`, then `blender -b --python-exit-code 1 -P art/build.py` to rebuild the studio with that collection. Both steps replace the corresponding Blender files.
 
 From the project directory, export the saved studio with the following command.
 
@@ -143,6 +145,13 @@ blender -b 'art/Second Shift.blend' --python-exit-code 1 -P art/export.py
 ```
 
 This writes nine standalone GLBs and [assets/models.js](assets/models.js), a flat-shaded mesh bundle that works offline. Keep the existing pivot names and custom pivot properties, use mesh children of empties and assign solid Principled BSDF materials. [art/build.py](art/build.py) rebuilds the scene from scratch and overwrites the blend file.
+
+[Office equipment](art/office.blend) contains the three cover models. [office.js](office.js) adds their live displays, perimeter workstations and overhead lights. The first command rebuilds the Blender scene from scratch. Run only the second to export manual edits to [assets/office-models.js](assets/office-models.js).
+
+```sh
+blender -b --python-exit-code 1 -P art/office.py
+blender -b art/office.blend --python-exit-code 1 -P art/export.py
+```
 
 [Night Crew](art/night-crew.blend) contains the ten extra rigs in a separate Blender scene. To regenerate that scene from [art/staff.py](art/staff.py), run `blender -b --python-exit-code 1 -P art/staff.py`. This replaces the Blender file. To export your edits to [assets/staff-models.js](assets/staff-models.js), use the same exporter with the crew scene.
 

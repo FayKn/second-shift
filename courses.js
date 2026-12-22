@@ -18,7 +18,7 @@ function posts(count, distance, phase = 0.5) {
 const courses = [
   {
     name: 'Dial Tone',
-    location: 'Rooftop',
+    location: 'Support desk',
     tip: 'Ride the four rising banks into the outer loop.',
     radius: 38,
     sky: 0x87e4ef,
@@ -37,7 +37,7 @@ const courses = [
   },
   {
     name: 'Switchyard',
-    location: 'Freight terminal',
+    location: 'Hardware lab',
     tip: 'Cut across twin halfpipes or take the long straight.',
     radius: 46,
     sky: 0xffb178,
@@ -71,7 +71,7 @@ const courses = [
   },
   {
     name: 'Night Shift',
-    location: 'Server district',
+    location: 'Server room',
     tip: 'Chain the three launch ramps across a high central bowl.',
     radius: 52,
     sky: 0x201c56,
@@ -147,11 +147,326 @@ function paintDeck(spec) {
     c.fillText(text, 0, 0)
     c.restore()
   }
+  function fade(alpha, fn) {
+    c.save()
+    c.globalAlpha *= alpha
+    fn()
+    c.restore()
+  }
+  function at(x, z, a, fn) {
+    c.save()
+    c.translate(x, z)
+    if (a) c.rotate(a)
+    fn()
+    c.restore()
+  }
+  function tag(text, x, z, size, color, alpha = 0.56) {
+    fade(alpha, () =>
+      at(x, z, 0, () => {
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.fillStyle = color
+        c.font = '800 100px Arial'
+        c.scale(size / 100, size / 100)
+        c.fillText(text, 0, 0)
+      }),
+    )
+  }
+  function grid(step, color, alpha, keepOut = 0, cross = 0) {
+    c.save()
+    if (keepOut) {
+      c.beginPath()
+      c.arc(0, 0, r + 0.6, 0, tau)
+      c.moveTo(keepOut, 0)
+      c.arc(0, 0, keepOut, 0, tau)
+      c.clip('evenodd')
+    }
+    c.globalAlpha *= alpha
+    c.strokeStyle = color
+    c.lineWidth = 0.06
+    const lim = Math.ceil((r + 1) / step) * step
+    c.beginPath()
+    for (let p = -lim; p <= lim; p += step) {
+      c.moveTo(p, -lim)
+      c.lineTo(p, lim)
+      c.moveTo(-lim, p)
+      c.lineTo(lim, p)
+    }
+    c.stroke()
+    if (cross) {
+      c.lineWidth = 0.08
+      const arm = 0.22
+      c.beginPath()
+      for (let x = -lim; x <= lim; x += step * cross)
+        for (let z = -lim; z <= lim; z += step * cross) {
+          c.moveTo(x - arm, z)
+          c.lineTo(x + arm, z)
+          c.moveTo(x, z - arm)
+          c.lineTo(x, z + arm)
+        }
+      c.stroke()
+    }
+    c.restore()
+  }
+  function trace(pts, w, color, pad = 0, ends = 3) {
+    const p = pts.map((pt) => [pt[0], pt[1]])
+    const trim = (i, j) => {
+      const dx = p[j][0] - p[i][0],
+        dz = p[j][1] - p[i][1],
+        d = Math.hypot(dx, dz)
+      if (d > pad) {
+        p[i][0] += (dx * pad) / d
+        p[i][1] += (dz * pad) / d
+      }
+    }
+    if (pad && p.length > 1) {
+      if (ends & 1) trim(0, 1)
+      if (ends & 2) trim(p.length - 1, p.length - 2)
+    }
+    c.save()
+    c.strokeStyle = color
+    c.lineWidth = w
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    c.beginPath()
+    p.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)))
+    c.stroke()
+    if (pad) {
+      c.lineWidth = Math.max(w * 1.15, pad * 0.48)
+      const caps = []
+      if (ends & 1) caps.push(pts[0])
+      if (ends & 2) caps.push(pts[pts.length - 1])
+      for (const [x, z] of caps) {
+        c.beginPath()
+        c.arc(x, z, pad, 0, tau)
+        c.stroke()
+      }
+    }
+    c.restore()
+  }
+  function dot(x, z, rad, color) {
+    c.fillStyle = color
+    c.beginPath()
+    c.arc(x, z, rad, 0, tau)
+    c.fill()
+  }
+  function frame(w, h, corner, lw, color) {
+    const hw = w / 2,
+      hh = h / 2
+    c.save()
+    c.strokeStyle = color
+    c.lineWidth = lw
+    c.lineCap = 'square'
+    c.beginPath()
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        c.moveTo(sx * (hw - corner), sz * hh)
+        c.lineTo(sx * hw, sz * hh)
+        c.lineTo(sx * hw, sz * (hh - corner))
+      }
+    c.stroke()
+    c.restore()
+  }
+  function strokeBox(x, z, w, h, lw, color) {
+    c.strokeStyle = color
+    c.lineWidth = lw
+    c.strokeRect(x, z, w, h)
+  }
+  function officeIcon(kind, ink, pop) {
+    c.save()
+    c.strokeStyle = ink
+    c.fillStyle = ink
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    if (kind === 0) {
+      // Support headset
+      c.lineWidth = 0.2
+      c.beginPath()
+      c.arc(0, 0.08, 0.96, Math.PI * 1.04, Math.PI * 1.96)
+      c.stroke()
+      rect(-1.18, -0.22, 0.36, 0.84, ink)
+      rect(0.82, -0.22, 0.36, 0.84, ink)
+      c.lineWidth = 0.14
+      c.beginPath()
+      c.moveTo(0.95, 0.56)
+      c.quadraticCurveTo(0.84, 1.02, 0.22, 1.02)
+      c.stroke()
+      dot(0.16, 1.02, 0.15, pop)
+    } else if (kind === 1) {
+      // Dial keypad (3x3 + 0)
+      for (let row = 0; row < 3; row++)
+        for (let col = 0; col < 3; col++) {
+          rect(-0.82 + col * 0.62, -1.04 + row * 0.58, 0.4, 0.38, row === 1 && col === 1 ? pop : ink)
+        }
+      rect(-0.2, 0.7, 0.4, 0.36, ink)
+    } else if (kind === 2) {
+      // Support ticket card
+      c.lineWidth = 0.16
+      c.beginPath()
+      c.moveTo(-1.18, -0.74)
+      c.lineTo(1.18, -0.74)
+      c.lineTo(1.18, -0.24)
+      c.arc(1.18, 0, 0.24, -Math.PI / 2, Math.PI / 2, true)
+      c.lineTo(1.18, 0.74)
+      c.lineTo(-1.18, 0.74)
+      c.lineTo(-1.18, 0.24)
+      c.arc(-1.18, 0, 0.24, Math.PI / 2, -Math.PI / 2, true)
+      c.closePath()
+      c.stroke()
+      c.setLineDash([0.16, 0.16])
+      c.beginPath()
+      c.moveTo(-0.42, -0.62)
+      c.lineTo(-0.42, 0.62)
+      c.stroke()
+      c.setLineDash([])
+      rect(-0.12, -0.32, 0.94, 0.16, ink)
+      rect(-0.12, 0.04, 0.68, 0.16, ink)
+      dot(-0.8, 0, 0.17, pop)
+    } else {
+      // Help desk terminal monitor
+      strokeBox(-1.12, -0.92, 2.24, 1.38, 0.17, ink)
+      rect(-0.16, 0.48, 0.32, 0.34, ink)
+      rect(-0.62, 0.82, 1.24, 0.16, ink)
+      c.lineWidth = 0.13
+      c.beginPath()
+      c.moveTo(-0.82, -0.22)
+      c.lineTo(-0.44, -0.22)
+      c.lineTo(-0.24, -0.58)
+      c.lineTo(0.06, 0.12)
+      c.lineTo(0.28, -0.36)
+      c.lineTo(0.46, -0.22)
+      c.lineTo(0.82, -0.22)
+      c.stroke()
+      dot(0.84, 0.22, 0.11, pop)
+    }
+    c.restore()
+  }
+  function labIcon(kind, ink, pop) {
+    c.save()
+    c.strokeStyle = ink
+    c.fillStyle = ink
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    if (kind === 0) {
+      // IC microchip package
+      strokeBox(-0.74, -0.74, 1.48, 1.48, 0.16, ink)
+      strokeBox(-0.42, -0.42, 0.84, 0.84, 0.09, ink)
+      for (const p of [-0.46, 0, 0.46]) {
+        rect(p - 0.08, -1.12, 0.16, 0.32, ink)
+        rect(p - 0.08, 0.8, 0.16, 0.32, ink)
+        rect(-1.12, p - 0.08, 0.32, 0.16, ink)
+        rect(0.8, p - 0.08, 0.32, 0.16, ink)
+      }
+      dot(-0.48, -0.48, 0.13, pop)
+    } else if (kind === 1) {
+      // Oscilloscope / diagnostic waveform
+      strokeBox(-1.08, -0.78, 2.16, 1.56, 0.16, ink)
+      c.lineWidth = 0.08
+      c.beginPath()
+      c.moveTo(-1.04, 0)
+      c.lineTo(1.04, 0)
+      c.stroke()
+      c.lineWidth = 0.15
+      c.beginPath()
+      c.moveTo(-0.84, 0.36)
+      c.lineTo(-0.46, 0.36)
+      c.lineTo(-0.46, -0.4)
+      c.lineTo(0.02, -0.4)
+      c.lineTo(0.02, 0.36)
+      c.lineTo(0.46, 0.36)
+      c.lineTo(0.46, -0.4)
+      c.lineTo(0.84, -0.4)
+      c.stroke()
+      dot(0.82, 0.46, 0.13, pop)
+    } else if (kind === 2) {
+      // Open-end hardware wrench
+      c.rotate(-Math.PI / 4)
+      rect(-0.84, -0.13, 1.44, 0.26, ink)
+      c.lineWidth = 0.19
+      c.beginPath()
+      c.arc(0.74, 0, 0.42, 0.58, tau - 0.58)
+      c.stroke()
+      c.beginPath()
+      c.arc(-0.9, 0, 0.3, 0, tau)
+      c.stroke()
+      dot(-0.9, 0, 0.11, pop)
+    } else {
+      // ESD earth ground schematic
+      c.lineWidth = 0.16
+      c.beginPath()
+      c.moveTo(0, -0.82)
+      c.lineTo(0, -0.08)
+      c.moveTo(-0.86, -0.08)
+      c.lineTo(0.86, -0.08)
+      c.moveTo(-0.56, 0.3)
+      c.lineTo(0.56, 0.3)
+      c.moveTo(-0.26, 0.68)
+      c.lineTo(0.26, 0.68)
+      c.stroke()
+      dot(0, -0.84, 0.15, pop)
+    }
+    c.restore()
+  }
+  function serverIcon(kind, ink, pop) {
+    c.save()
+    c.strokeStyle = ink
+    c.fillStyle = ink
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    if (kind === 0) {
+      // 3U server rack stack
+      for (let row = -1; row <= 1; row++) {
+        const y = row * 0.72
+        strokeBox(-1.32, y - 0.24, 2.64, 0.48, 0.13, ink)
+        for (let k = 0; k < 4; k++) rect(-1.08 + k * 0.28, y - 0.07, 0.15, 0.14, ink)
+        dot(0.96, y, 0.12, row === 0 ? pop : ink)
+      }
+    } else if (kind === 1) {
+      // Network switch topology
+      c.lineWidth = 0.14
+      const nodes = [
+        [-1.12, -0.68],
+        [1.12, -0.68],
+        [-1.12, 0.68],
+        [1.12, 0.68],
+      ]
+      for (const [nx, nz] of nodes) {
+        c.beginPath()
+        c.moveTo(nx * 0.36, nz * 0.36)
+        c.lineTo(nx * 0.78, nz * 0.78)
+        c.stroke()
+        c.beginPath()
+        c.arc(nx, nz, 0.24, 0, tau)
+        c.stroke()
+      }
+      strokeBox(-0.44, -0.44, 0.88, 0.88, 0.16, ink)
+      dot(0, 0, 0.16, pop)
+    } else {
+      // NOC terminal console
+      strokeBox(-1.28, -0.92, 2.56, 1.84, 0.16, ink)
+      c.lineWidth = 0.12
+      c.beginPath()
+      c.moveTo(-1.26, -0.44)
+      c.lineTo(1.26, -0.44)
+      c.stroke()
+      c.lineWidth = 0.18
+      c.beginPath()
+      c.moveTo(-0.84, -0.06)
+      c.lineTo(-0.34, 0.26)
+      c.lineTo(-0.84, 0.58)
+      c.stroke()
+      rect(-0.08, 0.44, 0.74, 0.18, pop)
+      dot(-0.96, -0.68, 0.09, pop)
+      dot(-0.66, -0.68, 0.09, ink)
+    }
+    c.restore()
+  }
   c.beginPath()
   c.arc(0, 0, r + 0.52, 0, tau)
   c.clip()
   rect(-r - 1, -r - 1, 2 * r + 2, 2 * r + 2, deck)
   if (spec === courses[0]) {
+    grid(2.4, stripe, 0.22, 8, 2)
     ring(11, 6, ramp)
     ring(21, 6, ramp)
     ring(27.5, 5, ramp)
@@ -163,6 +478,59 @@ function paintDeck(spec) {
     ticks(12, 17.6, 1.35, 0.2, line)
     ticks(60, 13.4, 5, 0.04, stripe)
     ticks(120, 29.9, 4.8, 0.04, stripe)
+    const deskTags = ['DESK 01', 'EXT 404', 'QUEUE 03', 'TERMINAL']
+    for (let i = 0; i < 4; i++) {
+      turn((i * tau) / 4, () => {
+        tag('LINE 0' + (i + 1), 0, -15.25, 0.72, line, 0.52)
+        fade(0.45, () => dot(0, -14.55, 0.12, accent))
+      })
+      turn(((i + 0.5) * tau) / 4, () => {
+        fade(0.44, () =>
+          at(0, -21.1, 0, () => {
+            frame(3.7, 2.9, 0.45, 0.12, line)
+            officeIcon(i, line, accent)
+          }),
+        )
+        fade(0.42, () => {
+          for (const s of [-1, 1]) {
+            trace(
+              [
+                [s * 2.35, -21.55],
+                [s * 3.5, -21.55],
+                [s * 4.35, -22.4],
+                [s * 5.2, -22.4],
+              ],
+              0.11,
+              line,
+              0.24,
+            )
+            trace(
+              [
+                [s * 2.35, -20.65],
+                [s * 3.3, -20.65],
+                [s * 4.15, -19.8],
+                [s * 4.95, -19.8],
+              ],
+              0.1,
+              stripe,
+              0.22,
+            )
+          }
+          for (const s of [-1, 1]) {
+            trace(
+              [
+                [s * 3.6, -32.25],
+                [s * 5.2, -32.25],
+              ],
+              0.1,
+              stripe,
+              0.22,
+            )
+          }
+        })
+        tag(deskTags[i], 0, -32.25, 1.0, line, 0.56)
+      })
+    }
     for (let i = 0; i < 12; i++)
       turn((i * tau) / 12, () => {
         boost(0, -12.1)
@@ -173,6 +541,7 @@ function paintDeck(spec) {
         stencil(String(i || 12).padStart(2, '0'), 0, -31, 2.7, line)
       })
   } else if (spec === courses[1]) {
+    grid(2.2, stripe, 0.2, 7.2, 2)
     for (let j = 0; j < 2; j++)
       turn(j * Math.PI, () => {
         for (const [x, w] of [
@@ -198,15 +567,181 @@ function paintDeck(spec) {
         boost(0, -23, line)
         stencil('02', 0, -27, 4, line)
         for (let i = 0; i < 16; i++) rect(-3 + i * 0.4, -18.7, 0.19, 0.52, accent)
+        // Far straightaway bay wayfinding
+        tag(j ? 'BAY 02' : 'BAY 01', 0, -38.6, 0.92, line, 0.56)
+        fade(0.42, () => {
+          for (const s of [-1, 1]) {
+            trace(
+              [
+                [s * 2.35, -38.6],
+                [s * 2.85, -38.6],
+              ],
+              0.1,
+              stripe,
+              0.18,
+              2,
+            )
+          }
+        })
       })
+    // Twin halfpipe spine decks & outer hardware repair trenches
+    for (const s of [-1, 1]) {
+      const sx = s * 20
+      fade(0.42, () => {
+        // PCB bus traces along each flat spine deck
+        trace(
+          [
+            [sx - s * 0.55, -36],
+            [sx - s * 0.55, -28.5],
+            [sx + s * 0.55, -27.4],
+            [sx + s * 0.55, -26.4],
+          ],
+          0.11,
+          stripe,
+          0.25,
+        )
+        trace(
+          [
+            [sx - s * 0.55, -18.2],
+            [sx - s * 0.55, -11.5],
+            [sx + s * 0.55, -10.4],
+            [sx + s * 0.55, -5],
+          ],
+          0.11,
+          stripe,
+          0.25,
+        )
+        trace(
+          [
+            [sx + s * 0.55, 5],
+            [sx + s * 0.55, 10.4],
+            [sx - s * 0.55, 11.5],
+            [sx - s * 0.55, 18.2],
+          ],
+          0.11,
+          stripe,
+          0.25,
+        )
+        trace(
+          [
+            [sx + s * 0.55, 26.4],
+            [sx + s * 0.55, 27.4],
+            [sx - s * 0.55, 28.5],
+            [sx - s * 0.55, 36],
+          ],
+          0.11,
+          stripe,
+          0.25,
+        )
+        // Secondary parallel hairlines on the spine
+        for (const [z0, z1] of [
+          [-34.5, -29.2],
+          [-16.8, -6.5],
+          [6.5, 16.8],
+          [29.2, 34.5],
+        ]) {
+          trace(
+            [
+              [sx + s * 0.95, z0],
+              [sx + s * 0.95, z1],
+            ],
+            0.09,
+            line,
+            0.2,
+          )
+        }
+        // Subtle inner corridor PCB traces in pillar-free gaps
+        for (const [z0, z1] of [
+          [-28.5, -18.5],
+          [20.5, 28.5],
+        ]) {
+          trace(
+            [
+              [s * 7.8, z0],
+              [s * 7.8, z1],
+            ],
+            0.09,
+            stripe,
+            0.22,
+          )
+        }
+      })
+      // Three hardware lab icon bays on each spine deck
+      const stations = [
+        [-22, 0, s < 0 ? 'LAB A1' : 'LAB B1', -25.1, 0],
+        [0, 1, s < 0 ? 'DIAG A' : 'DIAG B', -3.1, 0],
+        [22, 2, 'ESD 02', 25.1, Math.PI],
+      ]
+      for (const [z, kind, label, lz, rot] of stations) {
+        fade(0.46, () =>
+          at(sx, z, rot, () => {
+            frame(2.85, 2.85, 0.42, 0.11, line)
+            labIcon(kind, line, accent)
+          }),
+        )
+        at(sx, lz, rot, () => tag(label, 0, 0, 0.66, line, 0.55))
+      }
+      // Outer flat trenches (safe gaps between pillars at z = -26, -5, 13, 26)
+      const tx = s * 31.7
+      fade(0.44, () => {
+        at(tx, -15.5, 0, () => {
+          frame(2.8, 2.6, 0.38, 0.11, line)
+          labIcon(3, line, accent)
+        })
+        trace(
+          [
+            [tx - s * 1.1, -22.8],
+            [tx - s * 1.1, -21.5],
+          ],
+          0.11,
+          stripe,
+          0.22,
+        )
+        trace(
+          [
+            [tx + s * 1.1, -9.2],
+            [tx + s * 1.1, -11.8],
+            [tx, -12.9],
+          ],
+          0.11,
+          stripe,
+          0.24,
+          1,
+        )
+        // Calibration test-pad array in z = [-1..9] gap
+        for (let k = 0; k < 3; k++) {
+          const pz = 0.8 + k * 2.4
+          trace(
+            [
+              [tx - s * 1.15, pz],
+              [tx + s * 1.15, pz],
+            ],
+            0.1,
+            stripe,
+            0.26,
+          )
+        }
+      })
+      tag('ESD GND', tx, -20.1, 0.72, line, 0.54)
+      tag('CAL RIG', tx, 8.2, 0.72, line, 0.54)
+    }
   } else {
+    grid(2.4, stripe, 0.22, 9, 2)
     ring(13, 8, ramp)
     ring(47.5, 7, ramp)
     for (const d of [9, 10, 16.9, 17.4, 22, 24, 31.7, 38, 43, 44, 50]) ring(d, 0.12, stripe)
+    fade(0.36, () => {
+      c.save()
+      c.setLineDash([0.9, 0.7])
+      ring(23, 0.09, line)
+      c.restore()
+    })
     ticks(90, 16.9, 7, 0.055, stripe)
     ticks(120, 50, 5.9, 0.09, stripe)
     ticks(24, 44, 3.8, 0.22, line)
-    for (let i = 0; i < 3; i++)
+    const bayHeads = ['RACK A1', 'CORE B2', 'NOC C3']
+    const bayFoots = ['COLD AISLE', 'UPLINK 10G', 'VLAN 03']
+    for (let i = 0; i < 3; i++) {
       turn((i * tau) / 3, () => {
         ring(31, 13.6, ramp, -2.16, -0.98)
         for (const r of [24, 31, 32, 38]) ring(r, 0.22, accent, -2.16, -0.98)
@@ -217,12 +752,70 @@ function paintDeck(spec) {
           })
         ring(20, 1.1, stripe, -2.36, -0.79)
         stencil('0' + (i + 1), 0, -33.5, 5, line)
+        tag('BUS 0' + (i + 1), 0, -39.15, 0.96, line, 0.52)
         for (let j = 0; j < 6; j++)
           turn((j * tau) / 18, () => {
             boost(0, -14.5)
             boost(0, -48.3)
           })
       })
+      // Three wide inter-ramp server room bays
+      turn(((i + 0.5) * tau) / 3, () => {
+        tag(bayHeads[i], 0, -25.65, 1.15, line, 0.58)
+        fade(0.48, () =>
+          at(0, -28.9, 0, () => {
+            frame(4.4, 3.1, 0.5, 0.13, line)
+            serverIcon(i, line, accent)
+          }),
+        )
+        fade(0.42, () => {
+          for (const s of [-1, 1]) {
+            trace(
+              [
+                [s * 2.8, -29.4],
+                [s * 4.5, -29.4],
+                [s * 5.4, -30.3],
+                [s * 6.9, -30.3],
+              ],
+              0.12,
+              line,
+              0.26,
+            )
+            trace(
+              [
+                [s * 2.8, -28.35],
+                [s * 4.2, -28.35],
+                [s * 5.2, -27.35],
+                [s * 6.5, -27.35],
+              ],
+              0.11,
+              stripe,
+              0.24,
+            )
+            dot(s * 6.9, -30.3, 0.11, accent)
+          }
+          // Perforated cold-aisle floor grate tiles in r = 32.5..37
+          for (const s of [-1, 1]) {
+            const gx = s * 6.3
+            strokeBox(gx - 1.7, -36.2, 3.4, 2.8, 0.11, stripe)
+            for (let row = 0; row < 4; row++)
+              for (let col = 0; col < 5; col++) {
+                dot(gx - 1.16 + col * 0.58, -35.7 + row * 0.6, 0.095, stripe)
+              }
+            trace(
+              [
+                [gx + s * 2.1, -34.8],
+                [gx + s * 3.4, -34.8],
+              ],
+              0.11,
+              line,
+              0.24,
+            )
+          }
+        })
+        tag(bayFoots[i], 0, -34.8, 0.9, line, 0.56)
+      })
+    }
   }
   if (spec !== courses[1]) {
     ring(7.85, 0.08, stripe)

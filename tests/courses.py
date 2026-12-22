@@ -8,6 +8,10 @@ from playwright.sync_api import sync_playwright
 
 terrain = """id=>{
   if(arena.spec!==courses[id] || radius<=28) throw Error('Wrong course after reload')
+  const cabinet=arena.office.cabinet
+  if(cabinet.name!==['Terminal','ScopeBench','Rack'][id]) throw Error('Wrong office cover')
+  const display=cabinet.children.find(o=>o.material?.map?.isCanvasTexture).material.map
+  const initial=display.version
   const heights=pillars.map(ground)
   const ray=new T.Raycaster(new V(),new V(0,-1,0))
   const mesh=arena.floor
@@ -25,6 +29,7 @@ terrain = """id=>{
       peak=Math.max(peak,y)
     }
   }
+  if(display.version<=initial) throw Error('Office monitor did not update')
   if(peak<5) throw Error('No elevated launch lanes')
   return [arena.spec.name,radius,peak]
 }"""
@@ -70,10 +75,10 @@ photograph = """id=>{
   const cam=new T.PerspectiveCamera(54,960/590,.1,220)
   const [x,y,z,look]=[[.34,.51,.81,-.15],[.29,.44,.77,-.2],[-.25,.51,.82,-.18]][id]
   cam.position.set(radius*x,radius*y,radius*z)
-  cam.lookAt(0,3,look*radius)
+  cam.lookAt(0,5.75,look*radius)
   scene.fog.density=arena.spec.density*.7
   moveArena(4,timelineAt(tracks[0].chart,1.2),tracks[0].chart.visuals)
-  sky.position.x=0
+  sky.position.copy(arena.clockHome)
   hand.rotation.z=-1.05
   renderer.render(scene,cam)
   return renderer.domElement.toDataURL('image/jpeg',.91)
