@@ -1,6 +1,8 @@
 // One transparent WebGL canvas and ten scissored views, each mapped to its
 // own focusable card. Drag a portrait to turn it without changing the picks.
-function makeCrewBoard(parent, initial = [], changed = () => {}) {
+const defaultCrew = ['hotfix', 'duck', 'lock', 'printer', 'scope', 'coffee']
+
+function makeCrewBoard(parent, initial = defaultCrew, changed = () => {}) {
   const T = THREE
   const scene = new T.Scene()
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 24)
@@ -14,8 +16,11 @@ function makeCrewBoard(parent, initial = [], changed = () => {}) {
   parent.innerHTML = `
     <div class="hr-toolbar">
       <label class="hr-picks">Picks <input type="text" aria-label="Crew numbers" placeholder="Choose below" maxlength="40" spellcheck="false"></label>
-      <button type="button" class="hr-all">All ten</button>
-      <button type="button" class="hr-reset">Clear</button>
+      <div class="hr-actions">
+        <button type="button" class="hr-default">Default six</button>
+        <button type="button" class="hr-all">All ten</button>
+        <button type="button" class="hr-reset">Clear</button>
+      </div>
     </div>
     <div class="hr-grid"></div>`
   const field = parent.querySelector('input')
@@ -96,7 +101,7 @@ function makeCrewBoard(parent, initial = [], changed = () => {}) {
       .filter(({ card }) => card.getAttribute('aria-pressed') === 'true')
       .map(({ member }) => member.id)
   }
-  function set(ids, typing = false) {
+  function set(ids, typing = false, source = '') {
     cards.forEach(({ card, member }) =>
       card.setAttribute('aria-pressed', String(ids.includes(member.id))),
     )
@@ -106,8 +111,9 @@ function makeCrewBoard(parent, initial = [], changed = () => {}) {
           ids.includes(member.id) ? [String(i + 1).padStart(2, '0')] : [],
         )
         .join(' ')
-    changed(get())
+    changed(get(), source)
   }
+  parent.querySelector('.hr-default').onclick = () => set(defaultCrew, false, 'default')
   parent.querySelector('.hr-all').onclick = () => set(staff.members.map((m) => m.id))
   parent.querySelector('.hr-reset').onclick = () => set([])
   field.onfocus = () => field.select()
@@ -149,10 +155,49 @@ function makeCrewBoard(parent, initial = [], changed = () => {}) {
     }
     reflow = false
   }
-  function draw(timing) {
+  // Audition a phrase around the playhead. Rebuild only when the bar or
+  // song changes. A seek or loop must give the same pose as playing through.
+  let score, phrase, drums
+  function audition(chart, bar) {
+    for (const item of cards) {
+      const { member } = item
+      const cues = []
+      for (let b = Math.max(0, bar - 4); b <= bar + 4; b += 4) {
+        const hotfix = member.id === 'hotfix'
+        if (hotfix && b % 12) continue
+        const later = member.role === 'Heavy'
+        const when = attackTime(chart, member.part, b + (later ? 2 : 0))
+        if (when === null) continue
+        cues.push(when)
+        if (hotfix) {
+          const gap = timelineAt(chart, when).interval > 0.48 ? 2 : 3
+          for (const step of [gap, 2 * gap]) {
+            const follow = attackTime(chart, 'pulse', b + step)
+            if (follow !== null) cues.push(follow)
+          }
+        } else if (member.id === 'scope') {
+          const other = attackTime(chart, 'backbeat', b + 2)
+          if (other !== null && other !== when) cues.push(other)
+        } else if (member.id === 'stack') {
+          const echo = chart.beats.find((beat) => beat.time >= when + 0.19)
+          if (echo) cues.push(echo.time)
+        }
+      }
+      item.cues = cues
+    }
+  }
+  function draw(chart, time) {
     if (reflow) measure()
     if (reflow) return
+    const timing = timelineAt(chart, time)
     const phase = Math.max(0, timing.phase)
+    const bar = Math.floor(phase / 4) * 4
+    if (chart !== score || bar !== phrase || drums !== chart.percussion) {
+      score = chart
+      phrase = bar
+      drums = chart.percussion
+      audition(chart, bar)
+    }
     const beat = (1 - (phase % 1)) ** 3
     grid.style.setProperty('--thump', beat.toFixed(2))
     renderer.setScissorTest(false)
@@ -164,11 +209,15 @@ function makeCrewBoard(parent, initial = [], changed = () => {}) {
       renderer.setScissor(x, y, w, h)
       renderer.setViewport(x, y, w, h)
       const flying = member.role === 'Drone'
-      const attacker = member.role !== 'Runner'
-      const cycle = phase % 8,
-        wind = attacker && cycle >= 6 ? (cycle - 6) / 2 : 0
-      const recoil = attacker && cycle < 1 ? 1 - cycle : 0
-      const rushing = member.role === 'Charger' && cycle < 0.75
+      let wind = 0,
+        recoil = 0
+      for (const at of item.cues) {
+        const delta = time - at
+        if (delta < 0) wind = Math.max(wind, 1 + delta / 0.65)
+        else recoil = Math.max(recoil, 1 - delta / 0.21)
+      }
+      const rushing = member.role === 'Charger' && recoil > 0
+      item.card.style.setProperty('--hit', recoil.toFixed(2))
       const stride = flying ? 0 : Math.cos(phase * Math.PI) * 0.52
       staff.animate(body, member.id, timing, { stride, wind, recoil, rush: rushing })
       stand.visible = true

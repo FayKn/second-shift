@@ -14,6 +14,7 @@ files = [
     'controls.js',
     'library.js',
     'timeline.js',
+    'attacks.js',
     'analysis.js',
     'chart-view.js',
     'beat-display.js',

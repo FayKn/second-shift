@@ -43,6 +43,14 @@ def render(k, title, bpm, bars, key, roots, hook):
         y = bus[start:start+len(x)]
         y += gain*x[:len(y),None]*np.array([1-pan,1+pan])
 
+    # Keep the actual drum score, including fills, gaps and layered claps.
+    # The game's attack clock and the audio use the same event timestamps.
+    hits = {'kick': {}, 'snare': {}, 'hat': {}}
+    def strike(voice, at, sound, gain, pan=0):
+        put(at, sound, gain, pan)
+        t = round(at * B, 5)
+        hits[voice][t] = hits[voice].get(t, 0) + gain
+
     # Split the punch and pitched, gated tail. Drive the midrange on a parallel bus.
     sweep = TAU*(56*t+4.8*(1-np.exp(-58*t))+1.6*(1-np.exp(-780*t)))
     transient = np.sin(sweep) + .36*np.sin(2*sweep+.2)
@@ -109,23 +117,23 @@ def render(k, title, bpm, bars, key, roots, hook):
         for i in range(4):
             at=b+i
             gap=(bar%8==7 and i==3) or (bar==bars-1 and i>0)
-            strike=(heavy or rising or section=='outro' or (section=='intro' and i%2==0))
-            if strike and not gap:
+            has_kick=(heavy or rising or section=='outro' or (section=='intro' and i%2==0))
+            if has_kick and not gap:
                 roll=heavy and (bar%8==6 and i==3 or k==2 and bar%4==3 and i==2)
-                put(at,punch,.92)
+                strike('kick',at,punch,.92)
                 if heavy or section=='outro':
                     put(at,bass(root,bar>=32),.93 if not roll else .45)
-                if roll: put(at+.5,punch,.83)
-            if i%2 and not gap: put(at,clap,.25)
-            put(at+.5,hats,.16,.28)
-            put(at,hats,.092,-.24)
-            if heavy and (k==1 or bar%4==3): put(at+.75,hats,.09,-.45)
+                if roll: strike('kick',at+.5,punch,.83)
+            if i%2 and not gap: strike('snare',at,clap,.25)
+            strike('hat',at+.5,hats,.16,.28)
+            strike('hat',at,hats,.092,-.24)
+            if heavy and (k==1 or bar%4==3): strike('hat',at+.75,hats,.09,-.45)
             if rising:
                 steps=4 if bar%8==7 else 2 if bar%8>=6 else 1
                 for j in range(steps):
-                    if not gap: put(at+j/steps,clap,.15+.04*j)
+                    if not gap: strike('snare',at+j/steps,clap,.15+.04*j)
             if gap and heavy:
-                for j in range(3): put(at+j/4,punch[::2],.59-.08*j)
+                for j in range(3): strike('kick',at+j/4,punch[::2],.59-.08*j)
             if 8<=at<(bars-1)*4 and i%2==0:
                 rng.integers([-2,0],[3,3])  # Preserve the noise seed of the original mix.
         # Each phrase has a different rhythm, timbre and answer at its cadence.
@@ -162,6 +170,10 @@ def render(k, title, bpm, bars, key, roots, hook):
     result = subprocess.run(['node', str(OUT.parent/'analysis.js'),str(R),str(bpm),str(bars*4)],
                             input=samples.tobytes(),capture_output=True,check=True)
     chart=dict(name=title,bpm=bpm,chart=json.loads(result.stdout))
+    percussion = chart['chart']['percussion']
+    for voice, events in hits.items():
+        peak = max(events.values(), default=1)
+        percussion[voice] = [[t, round(gain / peak, 3)] for t, gain in sorted(events.items())]
     (OUT/f'{k}.js').write_text('tracks.push('+json.dumps(chart)+')\n')
 
 if __name__=='__main__':

@@ -83,13 +83,14 @@ checks = """() => {
  clearActors()
  player.set(0,0,3)
  health=level.hp
- let kinds=new Set(),total=0
+ let kinds=new Set(),crew=new Set(),total=0
  for(const cue of chart.cues){
     schedule(cue.time+.026)
-    for(const n of actors){kinds.add(n.name);total++}
+    for(const n of actors){kinds.add(n.name);crew.add(n.id);total++}
     clearActors()
  }
  check(kinds.size===5,'all enemy types')
+ check(crew.size===6 && defaultCrew.every(id=>crew.has(id)),'selected six only')
  return [tracks[index].name,level.name,total]
 }"""
 
@@ -126,7 +127,8 @@ with sync_playwright() as pw:
     assert page.evaluate("""() => {
       for (const {chart} of tracks) {
         validateChart(chart, chart.duration)
-        const {bassEnvelope, ...legacy}=chart
+        const {bassEnvelope, percussion, ...legacy}=chart
+        if(!percussion.kick.length||!percussion.snare.length||!percussion.hat.length)return false
         validateChart(legacy,legacy.duration)
         const time=chart.beats[40].time
         if(timelineAt(legacy,time).bassLevel!==chart.beats[40].bass)return false
@@ -179,6 +181,7 @@ with sync_playwright() as pw:
       const times=c.beats.map(b=>b.time)
       return [1,5,8,12,16,19].every(t=>Math.abs(60/timelineAt(c,t).interval-(t<10?90:140))<3)
         && Math.abs(times[0]-.1)<.02 && times.length===39
+        && c.percussion.kick.length>=37 && c.percussion.hat.length>=37
     }""")
     print('Stereo beat tracking and clock passed')
     for song in range(3):
@@ -358,8 +361,10 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#importNote').textContent.includes('rejected')")
     chart=json.loads(downloaded.value.path().read_text())
     assert chart['visuals']['bass']==1.5 and len(chart['bassEnvelope']['level'])==1500
+    assert len(chart['percussion']['kick'])>=80
     # Loading a legacy edit should keep the analysis from this audio file.
     del chart['bassEnvelope']
+    del chart['percussion']
     chart['beats'][0]['visuals']={'lift':0,'accent':'#ff00ff'}
     chart['cues'][1]['force']=True
     chart['cues'][1]['time']=chart['cues'][0]['time']
@@ -377,11 +382,15 @@ with sync_playwright() as pw:
     assert page.evaluate("""async ()=>{
       const songs=await readStore('songs')
       const audio=await readStore('audio')
-      if (songs.length!==1 || audio.length!==1) return false
+      if (songs.length!==1 || audio.length!==1 || !songs[0].chart.percussion.kick.length) return false
+      delete songs[0].chart.percussion
+      await saveSong(songs[0].id,songs[0])
       await saveSong('builtin-9',{...songs[0],slot:9,id:'builtin-9',added:0})
       await saveSong('bad',{...songs[0],id:'bad',chart:{},added:1})
       for (const [slot,track] of tracks.slice(0,3).entries()) {
         const chart=structuredClone(track.chart)
+        if (slot===0) delete chart.percussion
+        if (slot===1) chart.percussion.hat=[]
         if (slot===1) chart.bassEnvelope.hit.fill(0)
         else delete chart.bassEnvelope
         if (slot===2) chart.duration+=0.1
@@ -397,12 +406,15 @@ with sync_playwright() as pw:
       const [legacy,custom,mismatch]=tracks
       return legacy.name==='Edited 0' && legacy.offset===0.1 &&
         legacy.chart.visuals.accent==='#336699' && legacy.chart.bassEnvelope.hit.some(v=>v>0) &&
+        legacy.chart.percussion.hat.length>0 && !custom.chart.percussion.hat.length &&
         custom.chart.bassEnvelope.hit.every(v=>v===0) && mismatch.name==='Edited 2' &&
         mismatch.chart.bassEnvelope===undefined
     }""")
     print('Saved bass analysis and legacy edits passed')
     page.fill('#search','Import test')
     page.click('.row')
+    page.wait_for_function('tracks[3].chart.percussion?.kick.length>=80')
+    assert page.evaluate('tracks[3].chart.cues[1].force && tracks[3].chart.beats[0].visuals.accent==="#ff00ff"')
     page.click('#edit')
     page.fill('#tempoHint','316')
     page.click('#reanalyze')
@@ -448,6 +460,15 @@ with sync_playwright() as pw:
     page.click('#reanalyze')
     page.wait_for_function("!saving && draft.chart.beats.length===90")
     assert page.evaluate("draft.duration===30 && localBpm(draft.chart.beats,timelineAt(draft.chart,24).phase)===240")
+    # Import a legacy edit in the same session. Use the freshly decoded
+    # analysis without replacing its authored beat times and spawns.
+    page.evaluate('window.freshAnalysis=draft.chart')
+    page.set_input_files('#chartFile',{'name':'legacy.json','mimeType':'application/json',
+                                      'buffer':json.dumps(chart).encode()})
+    page.wait_for_function("$('#importNote').textContent.includes('loaded')")
+    assert page.evaluate("""draft.chart.cues[1].force &&
+        draft.chart.bassEnvelope === freshAnalysis.bassEnvelope &&
+        draft.chart.percussion.kick[0] === freshAnalysis.percussion.kick[0]""")
     page.click('#cancel')
     page.wait_for_function('!editor.open && !music.paused')
     print('Saved audio, guided and automatic reanalysis, and cancel passed')

@@ -42,6 +42,7 @@
   <script src="staff.js"></script>
   <script src="crew-board.js"></script>
   <script src="timeline.js"></script>
+  <script src="attacks.js"></script>
   <script src="assets/0.js"></script>
   <script>
     const audio = document.querySelector('audio')
@@ -94,14 +95,15 @@
       if(ms-last>=1000/30){
         if(!frozen)time=(!audio.paused && audio.readyState>=2)?Math.min(audio.currentTime,length):(time+speed*(ms-last)/1000)%length
         last=ms
-        const timing=timelineAt(chart,time)
+        const chartTime = time - 0.025
+        const timing=timelineAt(chart,chartTime)
         lights.forEach((v,i)=>v.classList.toggle('on',i===Math.floor(timing.phase)%4))
-        board.draw(timing)
+        board.draw(chart,chartTime)
       }
       requestAnimationFrame(frame)
     }
     labels()
-    board.draw(timelineAt(chart,time))
+    board.draw(chart,time - 0.025)
     requestAnimationFrame(frame)
   </script>
 </body>

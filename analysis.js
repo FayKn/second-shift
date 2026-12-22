@@ -258,12 +258,13 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
     }
     return false
   }
-  const drums = series()
-  function trackBeats() {
+  const drums = series(),
+    pulse = series(),
+    attacks = series()
+  const percussion = { kick: [], snare: [], hat: [] }
+  function measureAttacks() {
     // Look for low-end and drum-body increases across each transient.
     // Sustained sub-bass under unrelated high hats shouldn't boost the hats.
-    const pulse = series(),
-      attacks = series()
     for (const i of peaks) {
       let lowRise = 0,
         midRise = 0,
@@ -283,10 +284,38 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
       // A snare has a sharp noisy attack and a midrange body.
       const snare = Math.max(0, Math.min(midRise, 2 * highRise)) / scale
       drums[i] = attacks[i] + 1.8 * snare
+      // Separate attack cues from the player's pulse. A kick needs a low
+      // transient, a snare has both body and noise, and a hat is mostly hiss.
+      // Layered hits can score in more than one band.
+      const lo = Math.max(0, lowRise / scale),
+        mid = Math.max(0, midRise / scale),
+        hi = Math.max(0, highRise / scale)
+      const kick = lo - 0.32 * hi - 0.11 * mid
+      const crack = Math.min(1.7 * hi, 1.3 * (mid - 0.8 * hi)) - 0.18 * lo
+      if (kick > 0.055) percussion.kick.push([i / fps, kick])
+      if (crack > 0.055) percussion.snare.push([i / fps, crack])
       for (let j = -5; j <= 5; j++)
         if (i + j >= 0 && i + j < count)
           pulse[i + j] = Math.max(pulse[i + j], attacks[i] * (1 - Math.abs(j) / 6))
     }
+    // A hat can cut through sustained guitars without a full-mix peak.
+    // Compare 15 ms of treble with the preceding 25 ms in its own band.
+    let before = 0,
+      after = treble[0] + treble[1] + treble[2]
+    for (let i = 0; i < count - 2; i++) {
+      const floor = before / 5
+      const rise = after / 3 - floor
+      if (rise > Math.max(0.003, 0.14 * highRef, 0.28 * floor)) {
+        const weight = rise / (floor + 0.65 * highRef)
+        const last = percussion.hat.at(-1)
+        if (!last || i / fps - last[0] >= 0.055) percussion.hat.push([i / fps, weight])
+        else if (weight > last[1]) percussion.hat[percussion.hat.length - 1] = [i / fps, weight]
+      }
+      before += treble[i] - (treble[i - 5] || 0)
+      after += (treble[i + 3] || 0) - treble[i]
+    }
+  }
+  function trackBeats() {
     const periods = tempoPath(pulse, attacks)
     const anchor = drumAnchor(periods, drums)
     const anchored = new Uint8Array(periods.length)
@@ -347,8 +376,33 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
     }
     return times.reverse()
   }
+  measureAttacks()
   const times = knownTimes ?? trackBeats()
   const norm = (x, ref) => Math.min(1, Math.round((1000 * x) / ref) / 1000)
+  // Normalize each instrument separately. Snap near-coincident hits to the
+  // scored beat, retaining swung, syncopated and between-beat accents.
+  for (const key of Object.keys(percussion)) {
+    const hits = percussion[key]
+    const ref = Math.max(
+      0.15,
+      percentile(
+        hits.map((h) => h[1]),
+        0.94,
+      ),
+    )
+    const out = []
+    let b = 0
+    for (const [at, strength] of hits) {
+      const weight = norm(strength, ref)
+      if (weight < 0.2) continue
+      while (b + 1 < times.length && times[b + 1] + times[b] < 2 * at) b++
+      const time = Math.abs(times[b] - at) <= 0.025 ? Number(times[b].toFixed(5)) : at
+      const prev = out.at(-1)
+      if (!prev || time - prev[0] >= 0.055) out.push([time, weight])
+      else if (weight > prev[1]) out[out.length - 1] = [time, weight]
+    }
+    percussion[key] = out
+  }
   // Center the 40 ms window so a kick on the next 20 ms frame can't
   // saturate this one. Include the peak for sparse tracks whose 91st
   // percentile is near silence, while keeping bright mixes subdued.
@@ -468,6 +522,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
   return {
     version: 1,
     duration,
+    percussion,
     bassEnvelope,
     beats,
     cues,

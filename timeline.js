@@ -104,6 +104,24 @@ function validateChart(chart, duration) {
   )
     throw Error('Check the version, offset and song duration.')
   const { beats, cues, visuals } = chart
+  if (chart.percussion !== undefined) {
+    for (const key of ['kick', 'snare', 'hat']) {
+      const hits = chart.percussion?.[key]
+      if (!Array.isArray(hits)) throw Error('Check percussion tracks.')
+      let prev = -1
+      for (const hit of hits) {
+        if (
+          !Array.isArray(hit) ||
+          hit.length !== 2 ||
+          !within(hit[0], 0, chart.duration) ||
+          hit[0] <= prev ||
+          !within(hit[1], 0, 1)
+        )
+          throw Error('Check ' + key + ' hit times and strengths.')
+        prev = hit[0]
+      }
+    }
+  }
   if (chart.bassEnvelope !== undefined) {
     for (const key of ['level', 'hit']) {
       const samples = chart.bassEnvelope?.[key]

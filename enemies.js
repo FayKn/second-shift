@@ -24,6 +24,18 @@ const hazards = [],
 const amber = solid(0xff9300),
   plasma = solid(0xce16f8)
 const lungeDistance = 16.5
+const braceTime = 1.05
+const swipeLock = 0.17
+const pounceSpeed = 13
+// The same 120° sector is used for the warning and the actual swipe.
+const swipeGeo = new T.RingGeometry(0.92, 1, 28, 1, (-5 * Math.PI) / 6, (2 * Math.PI) / 3)
+const swipeRange = 2.15
+const cueArrow = new T.BufferGeometry()
+cueArrow.setAttribute(
+  'position',
+  new T.Float32BufferAttribute([-0.5, -0.64, 0, 0.56, 0, 0, -0.5, 0.64, 0], 3),
+)
+const cueOutline = solid(ink)
 const trailTransform = new T.Object3D()
 let nextCue = 0,
   waveIndex = 0
@@ -99,7 +111,22 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
   const marker = group(rig, 0, type.h + 0.16, 0)
   box(marker, ink, 0, 0, 0, 0.72, 0.097, 0.03)
   const hpBar = box(marker, type.signal, 0, 0, 0.019, 0.65, 0.052, 0.01)
-  const charge = gem(rig, glow, 0, 1.43, 0.57, 0.13, 0.13, 0.13)
+  // Two pointers converge above the health bar on the exact attack cue.
+  // Attach them to the player-facing marker, clear of the character's face.
+  const charge = group(marker, 0, 0.15, 0.02)
+  for (const sign of [-1, 1]) {
+    const pointer = mesh(charge, cueArrow, cueOutline, 0, 0, 0, 0.145, 0.145, 1)
+    if (sign > 0) pointer.rotation.z = Math.PI
+    mesh(pointer, cueArrow, type.signal, -0.045, 0, 0.004, 0.65, 0.65, 1)
+  }
+  let swipe
+  if (name === 'Runner') {
+    swipe = mesh(rig, swipeGeo.clone(), type.signal, 0, 0.17, 0, swipeRange, swipeRange, 1)
+    swipe.rotation.x = -Math.PI / 2
+    swipe.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
+    swipe.frustumCulled = false
+    swipe.visible = false
+  }
   charge.visible = false
   let path
   if (name === 'Charger') {
@@ -116,6 +143,7 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
     hpBar,
     charge,
     path,
+    swipe,
     name,
     type,
     id,
@@ -126,7 +154,7 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
     hitAt: -1,
     released: -1,
     turn: serial % 2 ? 1 : -1,
-    ready: now + (name === 'Charger' ? 0.72 : 1.15),
+    ready: now + (name === 'Runner' ? 0.42 : name === 'Charger' ? 0.72 : 1.15),
     followUp: false,
     altitude: 3.12,
     fire: null,
@@ -154,7 +182,7 @@ function launch(n, now) {
       waveGeo.clone(),
       n.id === 'lock' ? amber : glow,
       pos.x,
-      0,
+      0.12,
       pos.z,
       0.2,
       0.2,
@@ -217,6 +245,19 @@ function launch(n, now) {
     bolt(origin, forward)
   }
 }
+// Both the shockwave and the swipe boundary must hug moving banks. The
+// geometry lies in local XY, with local Z pointing up after the quarter turn.
+function fitRingToFloor(ring, pos, yaw, base) {
+  const vertices = ring.geometry.attributes.position
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw)
+  for (let j = 0; j < vertices.count; j++) {
+    const x = vertices.getX(j) * ring.scale.x
+    const z = -vertices.getY(j) * ring.scale.y
+    vertices.setZ(j, groundAt(pos.x + x * cos + z * sin, pos.z - x * sin + z * cos) - base)
+  }
+  vertices.needsUpdate = true
+}
 function updateHazards(dt, now) {
   for (let i = hazards.length - 1; i >= 0; i--) {
     const h = hazards[i],
@@ -225,15 +266,8 @@ function updateHazards(dt, now) {
     if (h.wave) {
       const radius = (now - h.start) * h.speed * level.speed
       h.obj.scale.set(radius, radius, 1)
-      const vertices = h.obj.geometry.attributes.position
-      for (let j = 0; j < vertices.count; j++) {
-        vertices.setZ(
-          j,
-          0.12 + groundAt(pos.x + radius * vertices.getX(j), pos.z - radius * vertices.getY(j)),
-        )
-      }
-      vertices.needsUpdate = true
-      const distance = pos.distanceTo(player)
+      fitRingToFloor(h.obj, pos, 0, 0)
+      const distance = Math.hypot(pos.x - player.x, pos.z - player.z)
       if (
         h.previous <= distance + 0.34 &&
         radius >= distance - 0.34 &&
@@ -283,36 +317,23 @@ function steer(n, direction, dist) {
     if (gap.lengthSq() < 1.15) direction.add(gap.normalize().multiplyScalar(0.84))
   }
 }
-// Wait at least the full telegraph. Prefer a distinct low-frequency attack
-// within the next two beats, then the bassiest chart beat if none is clear.
-function slamTime(chart, first) {
-  const start = chart.beats[first].time
-  const end = Math.min(start + 0.85, chart.beats[first + 2]?.time ?? chart.duration)
-  let time = start,
-    best = 0
-  const envelope = chart.bassEnvelope
-  if (envelope) {
-    const { hit, level } = envelope
-    for (let i = Math.ceil(start * 50); i <= end * 50 && i < hit.length; i++) {
-      if (hit[i] < 0.12 || hit[i] < hit[i - 1] || hit[i] < hit[i + 1]) continue
-      const score = hit[i] + 0.25 * level[i] - 0.12 * (i / 50 - start)
-      if (score > best) {
-        time = i / 50
-        best = score
-      }
-    }
-    if (best) return time
-  }
-  for (const beat of chart.beats.slice(first, first + 3)) {
-    if (beat.time > end) break
-    const score = beat.bass - 0.12 * (beat.time - start)
-    if (score > best) {
-      time = beat.time
-      best = score
-    }
-  }
-  return time
+// A runner can only hit on release. The player can leave the arc, jump
+// over it, or put cover between themselves and the attack.
+function swipe(n, now, dir, dist) {
+  const pos = n.obj.position
+  const y = ground(pos)
+  if (dist > swipeRange || (dist > 0.01 && n.locked.dot(dir) < 0.5)) return
+  if (height - y > 1.18 || y - height > 1.45) return
+  const from = pos.clone().setY(y + 0.88)
+  const to = player
+    .clone()
+    .setY(height + 0.75)
+    .sub(from)
+  const length = to.length()
+  if (obstruction(from, to.normalize(), length) >= length)
+    hurt(pos, now, (n.type.name || n.name).toUpperCase())
 }
+
 // Align each dash mark with the actual slope, ending at cover or the rim.
 // The heading tracks early movement and freezes before the attack beat.
 function warnCharge(n) {
@@ -353,24 +374,11 @@ function advance(n, dt, now, timing = playhead(now)) {
   const ranged = drone || name === 'Shooter'
   const phase = timing.phase
   const accent = Math.cos(phase * tau)
-  if (
-    !drone &&
-    dist < (heavy ? 1.32 : 1.02) &&
-    height - ground(pos) < (charger ? 1.06 : 1.33) &&
-    now >= n.stunned
-  ) {
-    hurt(pos, now, (id ? type.name : name).toUpperCase())
-    if (name === 'Runner') {
-      remove(n)
-      return
-    }
-    n.stunned = now + (charger ? 0.4 : 0.62)
-    n.rush = 0
-    n.fire = null
-    n.echo = false
-    moveBody(pos, dir.clone().multiplyScalar(-1.3), type.r)
-  }
-  if ((ranged || n.fire === null) && now >= n.rush) obj.rotation.y = Math.atan2(dir.x, dir.z)
+  const runner = name === 'Runner'
+  // Keep queued attacks in chart time so calibration also applies after resume.
+  const chartTime = now - timingOffset()
+  if ((ranged || heavy || n.fire === null) && now >= n.rush && now >= n.stunned)
+    obj.rotation.y = Math.atan2(dir.x, dir.z)
   if (drone) {
     const cruise = clamp(height - ground(pos) + 0.95, 3.12, 7.6)
     n.altitude += (cruise - n.altitude) * (1 - Math.exp(-dt * 3.2))
@@ -378,28 +386,38 @@ function advance(n, dt, now, timing = playhead(now)) {
     body.rotation.z = 0.18 * Math.sin((phase * tau) / 4) * n.turn
 
     n.marker.position.y = body.position.y + type.h / 2 + 0.19
-    n.charge.position.y = body.position.y
   }
-  // Keep queued attacks in chart time so calibration also applies after resume.
-  const chartTime = now - timingOffset()
-  const reach = heavy ? 6 : charger ? lungeDistance - 1 : ranged ? 21 : 0
+  const warning =
+    charger || runner ? Math.max(1, level.warning - (n.followUp ? 2 : 1)) : level.warning
+  let reach = heavy ? 6 : charger ? lungeDistance - 1 : 21
+  if (runner) {
+    // Arm only once the runner can close the gap during its warning. Allow
+    // for Scope's weave and the faster final step of Coffee's pounce.
+    const lead = warning * timing.interval
+    const pounce = id === 'coffee' ? Math.min(lead, swipeLock) : 0
+    const approach = type.speed * level.speed * (id === 'scope' ? 0.65 : 0.8)
+    reach = Math.min(7, swipeRange + approach * (lead - pounce) + pounceSpeed * pounce)
+  }
+  if (dist < reach && now >= n.ready && n.fire === null && now >= n.stunned && now >= n.rush) {
+    const first = Math.max(0, Math.ceil(phase - 1e-6) + warning)
+    const part = n.followUp && id === 'hotfix' ? 'pulse' : type.part || (heavy ? 'bass' : 'pulse')
+    n.fire = attackTime(tracks[index].chart, part, first, actors)
+    if (n.fire === null) {
+      // The instrument may be resting. Keep pursuing and listen again soon.
+      n.ready = now + timing.interval * 0.75
+    } else {
+      n.lead = n.fire - chartTime
+      n.locked = dir.clone()
+      if (!dist) n.locked.set(Math.sin(obj.rotation.y), 0, Math.cos(obj.rotation.y))
+    }
+  }
   if (
-    reach &&
-    dist < reach &&
-    now >= n.ready &&
-    n.fire === null &&
-    now >= n.stunned &&
-    now >= n.rush
+    (charger || runner) &&
+    n.fire !== null &&
+    n.fire - chartTime > (runner ? swipeLock : 0.35) &&
+    dist > 0.01
   ) {
-    const track = tracks[index]
-    const warning = charger ? Math.max(1, level.warning - (n.followUp ? 2 : 1)) : level.warning
-    const first = Math.max(0, Math.ceil(phase) + warning)
-    const target = track.chart.beats[first]
-    if (target) n.fire = heavy ? slamTime(track.chart, first) : target.time
-    n.locked = dir.clone()
-  }
-  if (charger && n.fire !== null && n.fire - chartTime > 0.35) {
-    if (id === 'merge') {
+    if (id === 'merge' && n.fire - chartTime <= braceTime) {
       moveBody(pos, new V(dir.z, 0, -dir.x).multiplyScalar(dt * n.turn * 5.2), type.r)
       dir.copy(player).sub(pos).normalize()
     }
@@ -409,9 +427,13 @@ function advance(n, dt, now, timing = playhead(now)) {
   if (n.fire !== null && chartTime >= n.fire) {
     n.released = now
     let echo = null
-    if (charger) {
+    if (runner) {
+      swipe(n, now, dir, dist)
+      n.stunned = now + 0.24
+      n.ready = now + 0.57 / level.speed
+    } else if (charger) {
       // One beat on fast tracks and a half beat on slower ones. Dash in
-      // pairs with a quick re-lock, then leave a longer opening to punish.
+      // pairs (triples for Hotfix) with a quick re-lock between launches.
       n.rushSpan = clamp(timing.interval * (timing.interval > 0.48 ? 0.5 : 1), 0.22, 0.48)
       n.rush = now + n.rushSpan
       n.series = (n.series + 1) % (id === 'hotfix' ? 3 : 2)
@@ -430,19 +452,28 @@ function advance(n, dt, now, timing = playhead(now)) {
     }
     n.echo = echo !== null
     n.fire = echo
+    if (n.echo) n.lead = echo - chartTime
   }
   const charging = n.fire !== null
+  const remaining = charging ? n.fire - chartTime : Infinity
   const recoil = Math.max(0, 1 - (now - n.released) / 0.21)
+  if (runner) {
+    n.swipe.visible = remaining < 0.52 || recoil > 0
+    n.swipe.position.y = 0.17 + 0.61 * recoil
+  }
   if (charger) n.path.visible = charging
   n.charge.visible = charging
-  if (charging)
-    n.charge.scale.setScalar(0.13 + 0.05 * accent + 0.2 / (1 + (n.fire - chartTime) * 6))
+  if (charging) {
+    const gap = 0.08 + 0.32 * clamp(remaining / n.lead, 0, 1)
+    n.charge.children[0].position.x = -gap
+    n.charge.children[1].position.x = gap
+  }
   const rushing = now < n.rush
   let speed = type.speed * level.speed
   if (rushing) {
     dir.copy(n.locked)
     speed = lungeDistance / n.rushSpan
-  } else if (charging || now < n.stunned) speed = 0
+  } else if (now < n.stunned || (charging && !runner && remaining <= braceTime)) speed = 0
   else {
     // Alternate sharp steps with a catch on the offbeat. The cosine has
     // zero average so a higher BPM doesn't make enemies travel faster.
@@ -463,6 +494,14 @@ function advance(n, dt, now, timing = playhead(now)) {
         .normalize()
     }
     if (!drone) steer(n, dir, dist)
+    if (runner) {
+      if (remaining <= swipeLock) {
+        dir.copy(n.locked)
+        if (id === 'coffee') speed = pounceSpeed
+      }
+      // Stop at striking distance during a wind-up or a drum break.
+      if (dt > 0) speed = Math.min(speed, Math.max(0, dist - 1.55) / dt)
+    }
   }
   const delta = dir.setLength(speed * dt)
   const intended = rushing ? pos.clone().add(delta) : null
@@ -470,21 +509,24 @@ function advance(n, dt, now, timing = playhead(now)) {
   else moveBody(pos, delta, type.r)
   if (rushing) {
     const blocked = pos.distanceToSquared(intended) > 1e-8
-    if (blocked || now + dt >= n.rush) {
+    const connected = pos.distanceTo(player) < 1.02 && Math.abs(height - ground(pos)) < 1.06
+    if (connected) hurt(pos, now, (type.name || name).toUpperCase())
+    if (blocked || connected || now + dt >= n.rush) {
       n.rush = 0
-      n.stunned = now + (blocked ? 0.65 : 0.18)
+      n.stunned = now + (blocked ? 0.65 : connected ? 0.4 : 0.18)
     }
   }
   n.rig.position.y = ground(pos)
   n.bottom = n.rig.position.y + (drone ? body.position.y - type.h / 2 : 0)
+  if (n.swipe?.visible) fitRingToFloor(n.swipe, pos, obj.rotation.y, n.bottom)
   if (charger && charging) warnCharge(n)
   const stride = speed ? Math.cos(phase * Math.PI) * n.turn * 0.74 : 0
   const flinch = -Math.max(0, 0.15 - (now - n.hitAt)) * 2.6
   if (id) {
-    const wind = charging ? 1 - clamp(n.fire - chartTime, 0, 0.8) : 0
+    const wind = 1 - clamp(remaining / 0.65, 0, 1)
     staff.animate(body, id, timing, { stride, wind, recoil, rush: rushing, flinch })
   } else if (!drone) {
-    pose(body, stride, (rushing ? 0.55 : charging ? 0.21 : 0.12) + flinch)
+    pose(body, stride, (rushing || (runner && recoil) ? 0.55 : charging ? 0.21 : 0.12) + flinch)
     if (name === 'Shooter' && recoil) body.getObjectByName('trunk').rotation.x -= 0.26 * recoil
     if (heavy && (charging || recoil)) {
       const raise = charging ? clamp((n.fire - chartTime) / 0.14, 0, 1) : 0

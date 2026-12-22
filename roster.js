@@ -1,6 +1,6 @@
 const crewPicker = $('#crewPicker')
-const favorites = 'second-shift.crew.v1'
-let hires = [],
+const favorites = 'second-shift.crew.v2'
+let hires = defaultCrew.map((id) => staff.byId[id]),
   keepPair = false,
   crewBoard,
   lastFrame = -1
@@ -9,7 +9,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(favorites))
   if (Array.isArray(saved?.members)) {
     hires = staff.members.filter((m) => saved.members.includes(m.id))
-    keepPair = saved.keepPair === true
+    keepPair = hires.length > 0 && saved.keepPair === true
   }
 } catch {}
 function crewLabel() {
@@ -19,14 +19,19 @@ function crewLabel() {
 }
 crewLabel()
 
-function hiringLabel(ids) {
+function hiringLabel(ids, source) {
+  if (source === 'default') $('#keepPair').checked = false
   $('#keepPair').disabled = ids.length === 0
   $('#hire').textContent = ids.length ? 'Use lineup →' : 'Use classic crew →'
 }
 $('#chooseCrew').onclick = () => {
   crewPicker.showModal()
   $('#keepPair').checked = keepPair
-  crewBoard ??= makeCrewBoard($('#crewBoard'), [], hiringLabel)
+  crewBoard ??= makeCrewBoard(
+    $('#crewBoard'),
+    hires.map((m) => m.id),
+    hiringLabel,
+  )
   crewBoard.set(hires.map((m) => m.id))
   crewBoard.resize()
   $('#closeCrew').focus()
@@ -35,6 +40,7 @@ $('#closeCrew').onclick = () => crewPicker.close()
 $('#hire').onclick = () => {
   hires = crewBoard.get().map((id) => staff.byId[id])
   keepPair = hires.length > 0 && $('#keepPair').checked
+  castDeck = []
   try {
     localStorage.setItem(favorites, JSON.stringify({ members: crewBoard.get(), keepPair }))
   } catch {}
@@ -45,11 +51,9 @@ function previewCrew(ms) {
   if (!crewPicker.open || !crewBoard) return false
   if (ms - lastFrame >= 1000 / 30) {
     lastFrame = ms
-    const t = ms / 500
-    const timing = music.paused
-      ? { phase: t, bassHit: (1 - (t % 1)) ** 4, bassLevel: 0.4 }
-      : playhead(songTime())
-    crewBoard.draw(timing)
+    const chart = tracks[index].chart
+    const time = music.paused ? (ms / 1000) % chart.duration : songTime() - timingOffset()
+    crewBoard.draw(chart, time)
   }
   return true
 }

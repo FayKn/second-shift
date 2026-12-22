@@ -11,7 +11,8 @@ const staff = (function (T, data) {
       h: 2.01,
       speed: 5.9,
       quip: 'Pushed straight to production.',
-      move: 'Chains three rocket-skate dashes.',
+      part: 'downbeat',
+      move: 'Starts a triple dash on beat one.',
     },
     {
       id: 'merge',
@@ -23,7 +24,8 @@ const staff = (function (T, data) {
       h: 2.05,
       speed: 5.2,
       quip: 'Both branches chose violence.',
-      move: 'Sidesteps before locking a dash.',
+      part: 'backbeat',
+      move: 'Sidesteps, dashes on 2 and 4.',
     },
     {
       id: 'duck',
@@ -35,7 +37,8 @@ const staff = (function (T, data) {
       h: 1.04,
       speed: 6.1,
       quip: 'Have you tried ducking?',
-      move: 'Orbits fast and leads its shots.',
+      part: 'hat',
+      move: 'Leads shots on offbeat hi-hats.',
     },
     {
       id: 'mail',
@@ -47,7 +50,8 @@ const staff = (function (T, data) {
       h: 0.87,
       speed: 4.7,
       quip: 'Reply all. Regret immediately.',
-      move: 'Fires a pair of wing bolts.',
+      part: 'hat',
+      move: 'Fires twin bolts on bright hats.',
     },
     {
       id: 'stack',
@@ -59,6 +63,7 @@ const staff = (function (T, data) {
       h: 2.28,
       speed: 1.9,
       quip: 'One more recursive call.',
+      part: 'bass',
       move: 'Echoes a bass slam a beat later.',
     },
     {
@@ -71,7 +76,8 @@ const staff = (function (T, data) {
       h: 2.21,
       speed: 1.64,
       quip: 'Still waiting on you.',
-      move: 'Sends a slow, extra-wide bass wave.',
+      part: 'bass',
+      move: 'Slams on deep bass hits.',
     },
     {
       id: 'printer',
@@ -83,7 +89,8 @@ const staff = (function (T, data) {
       h: 1.72,
       speed: 2.1,
       quip: 'Out of magenta. Again.',
-      move: 'Prints a three-shot spread.',
+      part: 'snare',
+      move: 'Fires a three-shot fan on snares.',
     },
     {
       id: 'pointer',
@@ -95,7 +102,8 @@ const staff = (function (T, data) {
       h: 2.12,
       speed: 2.8,
       quip: 'An exception with perfect aim.',
-      move: 'Snipes with a fast laser bolt.',
+      part: 'snare',
+      move: 'Snipes on a snare accent.',
     },
     {
       id: 'scope',
@@ -107,7 +115,8 @@ const staff = (function (T, data) {
       h: 1.69,
       speed: 4.1,
       quip: '“Just one tiny change.”',
-      move: 'Zigzags on alternating beats.',
+      part: 'backbeat',
+      move: 'Swipes left or right on 2 and 4.',
     },
     {
       id: 'coffee',
@@ -119,7 +128,8 @@ const staff = (function (T, data) {
       h: 1.64,
       speed: 4.3,
       quip: 'Runs on Java.',
-      move: 'Bursts forward on kick drums.',
+      part: 'kick',
+      move: 'Pounces on kick drums.',
     },
   ]
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
@@ -274,11 +284,18 @@ const staff = (function (T, data) {
             claw.rotation.y = 0.35 * sweep
             claw.position.y = claw.userData.rest.y + 0.128 * Math.max(0, sweep)
           }
-          j['arm' + s].rotation.z = -s * (0.42 * thump + 0.21 * bass) + step * 0.134
+          const arm = j['arm' + s]
+          arm.rotation.z = -s * (0.42 * thump + 0.21 * bass + 0.8 * wind) + step * 0.134
+          const leading = s === (phase % 4 < 2 ? -1 : 1)
+          arm.rotation.x -= wind * 0.55 + recoil * (leading ? 1.75 : 0.45)
+          arm.rotation.y = s * (0.8 * wind - (leading ? 1.5 : 0.3) * recoil)
         }
+        c.rotation.x += 0.42 * recoil
         break
       case 'coffee':
-        c.rotation.x += pulse * 0.18
+        c.rotation.x += pulse * 0.13 - 0.32 * wind + 0.35 * recoil
+        c.position.y += 0.12 * recoil
+        j.arm1.rotation.x -= 0.7 * wind + 1.6 * recoil
         for (let k = 0; k < 3; k++) {
           const steam = j['steam' + k]
           steam.scale.y = 0.6 + 0.34 * Math.sin(angle + k) + kick * 0.81

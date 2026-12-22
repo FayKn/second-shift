@@ -6,20 +6,27 @@
   color: var(--foreground, #101827);
 }
 .hr-toolbar,
-.hr-picks {
+.hr-picks,
+.hr-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .hr-toolbar {
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
 .hr-picks {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   font: bold 12px var(--font-mono, monospace);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.hr-actions {
+  flex: 0 0 auto;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 .hr-picks input,
 .hr-toolbar button,
@@ -41,6 +48,7 @@
 .hr-toolbar button,
 .audition button {
   cursor: pointer;
+  white-space: nowrap;
 }
 .hr-board button:focus-visible,
 .hr-board input:focus-visible,
@@ -177,7 +185,7 @@
   width: 7px;
   height: 7px;
   background: var(--swatch);
-  transform: rotate(45deg) scale(calc(0.9 + var(--thump, 0) * 0.35));
+  transform: rotate(45deg) scale(calc(1 + var(--hit, 0) * 0.95));
 }
 .hr-copy strong {
   font:
@@ -252,7 +260,8 @@
   .hr-quip {
     font-size: 12px;
   }
-  .hr-toolbar {
+  .hr-toolbar,
+  .hr-actions {
     gap: 5px;
   }
 }

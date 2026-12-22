@@ -4,7 +4,7 @@ A desktop WebGL arena rhythm shooter for the Open-ICT game jam. Open [index.html
 
 ## Playing
 
-Survive the length of the track. Time attacks as the cyan beat marks cross the white line in the lower left. Taller bars mark groups of four. The colored triangles above the lane show upcoming enemy attacks, including slams between beats. Pillars block movement, shots, melee sweeps and blast damage.
+Survive the length of the track. Time attacks as the cyan beat marks cross the white line in the lower left. Taller bars mark groups of four. The colored triangles above the lane show upcoming enemy attacks. Split colors mean several enemies are about to attack together. Two pointers above an enemy’s health bar close in on its attack time. Only the cyan bars count for player timing. Pillars block movement, shots, melee sweeps and blast damage.
 
 | Input | Action |
 | --- | --- |
@@ -48,9 +48,11 @@ The ring contracts around your reticle as a beat approaches. Hit a red ring for 
 
 Kill speed adds up to 200 points, falling linearly to zero three seconds after spawn. On Normal, Perfect covers 16% of a beat either side of the pulse up to 45 ms. Close extends to 32.5% up to 90 ms. Easy widens both windows by 15% and Hard narrows them by 18%. Difficulty also affects health (8, 6 or 4), movement speed of enemies, fire frequency, attack warnings and wave density.
 
+### Classic crew
+
 | Enemy | HP | Counter |
 | --- | ---: | --- |
-| Red Runner | 2 | Strafe and hit it with a Close or Perfect shot. |
+| Red Runner | 2 | Jump or sidestep the marked swipe on the beat. |
 | Amber Charger | 3 | Watch the amber lane lock. Sidestep the first charge, then dodge its follow-up or bait it into cover for a longer stun. |
 | White Shooter | 3 | It switches strafe direction every four beats. Slide under its on-beat shots. |
 | Violet Drone | 2 | It climbs after you and leads its shots. Change direction after the muzzle flashes. |
@@ -58,22 +60,22 @@ Kill speed adds up to 200 points, falling linearly to zero three seconds after s
 
 ### Night crew
 
-Open **Enemy lineup** to audition ten additional enemies. Click a card to select it or drag its portrait to rotate the model. The selected song drives the preview. Click **Use lineup** to save the picks locally. The checkbox adds the original Charger and Drone to your chosen crew. **Clear → Use classic crew** restores the original five.
+The default lineup is **01 03 06 07 09 10**. Open **Enemy lineup** to audition the ten recruits. Click a card to select it or drag the portrait to rotate the model. The colored diamond pulses on that recruit’s attack. **Default six** restores the starting selection. **Use lineup** saves your choices locally. The checkbox adds the original Charger and Drone. **Clear → Use classic crew** restores the original five.
+
+| Pick | Recruit | Musical cue | Counter |
+| --- | --- | --- | --- |
+| 01 | Hotfix | Starts a three-dash sequence on beat one of a bar. Both follow-ups launch on the pulse. | Change direction after the lane locks. |
+| 03 | Debug Duck | Favors bright hi-hats between beats, including swung hits. | Change course after it leads the shot. |
+| 06 | Deadlock | Slams on a strong bass attack, even between beats. | Jump over its slow 13.5 m shockwave. |
+| 07 | Paper Jam | Fires three bolts together on a snare or clap. | Slide under the fan or use cover. |
+| 09 | Scope Creep | Swipes on beats two and four. | Leave the marked arc after it turns toward you. |
+| 10 | Coffee Break | Lunges in to hit on the kick drum. | Jump or dash through the strike. |
+
+Your scoring grid stays on the main pulse. Enemy cues mark when an attack starts. Bolts, waves and dashes still take time to reach you. Standing beside an enemy causes no damage by itself. Runner swipes deal damage only at release, within the 2.15 m arc. A musical part can drop out during a break, giving you room to recover.
+
+The four optional recruits are **02 Merge Conflict** (sidesteps into a backbeat dash), **04 Mailer Daemon** (twin bolts on bright percussion), **05 Stack Overflow** (a bass slam with an echo) and **08 Null Pointer** (a fast shot on a snare accent).
 
 [The standalone picker](night-crew.html) plays Angel Reactor at an adjustable tempo. Copy the numbers from **Picks** into the same field in the game to use your selection. Each recruit gets a turn before the roster repeats. The game favors the role specified by the song when possible. A chart cue marked `force` keeps its authored enemy.
-
-| Pick | Recruit | What to watch for |
-| --- | --- | --- |
-| 01 | Hotfix | Three rocket-skate charges in a row. |
-| 02 | Merge Conflict | Sidesteps during the wind-up. Wait for the lane to lock. |
-| 03 | Debug Duck | A fast aerial orbit and shots that lead your movement. |
-| 04 | Mailer Daemon | Two incoming bolts from its wingtips. |
-| 05 | Stack Overflow | A second slam after the first bass hit. Stay airborne through both. |
-| 06 | Deadlock | Slow shockwaves that reach 13.5 metres. |
-| 07 | Paper Jam | A fan of three projectiles. |
-| 08 | Null Pointer | A fast, narrow shot. Move as it charges. |
-| 09 | Scope Creep | Alternates its approach on the beat. |
-| 10 | Coffee Break | Accelerates on kick drums. |
 
 ## Arenas
 
@@ -107,7 +109,7 @@ For an existing import, choose **Edit → Reanalyze audio**. Leave **Drum tempo 
 
 [analysis.js](analysis.js) mixes all channels and analyzes transients and frequency bands in 5 ms frames. It estimates tempo in overlapping windows and looks for a recurring kick and snare pattern across the recording. Where that pattern is clear, it carries the pulse through quiet breaks and busy fills. Sustained changes in the drums can establish a new tempo. Breaks with weak percussion get fewer enemy cues, favoring the stronger hit of each pair. Onsets, energy, bass, treble and attack density influence cue placement and enemy selection. Sparse, syncopated and non-percussive recordings can produce missing beats or half-time sections. Tempo labels are summaries. [timeline.js](timeline.js) finds the surrounding beat times for each shot, dash and arena update.
 
-[compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times to the same analyzer and passes the final mix for feature extraction. Running it overwrites the bundled audio and charts.
+[compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times and drum hits, including rolls and fills, and passes the final mix to the analyzer for the other features. Running it overwrites the bundled audio and charts.
 
 ### Chart version 1
 
@@ -118,14 +120,15 @@ Use an exported chart as a template. Times and offset in the JSON file are in se
 | `duration`, `offset` | Song length and timing adjustment. Positive offset delays beats and cues. |
 | `beats[]` | Ordered timestamps in `time`, separated by at least 75 ms. Each beat includes `energy`, `bass`, `treble`, `onset` and `density` from 0 to 1 plus a `section` label. |
 | `cues[]` | Ordered enemy events with `time`, `type`, `bearing` from −2 to 2 and `depth` from 0 to 2. Set `force` to true to bypass the difficulty spacing filter. The simultaneous enemy cap still applies. |
+| `percussion` | Optional object containing `kick`, `snare` and `hat` arrays. Each holds increasing `[seconds, strength]` pairs with strengths from 0 to 1. Hits can fall between scored beats. |
 | `bassEnvelope` | Optional `level` and `hit` arrays. Each holds `ceil(duration × 50)` values from 0 to 1, starting at song time zero. They describe sustained bass and sudden increases in bass energy. |
 | `visuals` | `accent` is a six-digit hex color. `lift`, `pulse` and optional `bass` are multipliers from 0 to 2. Bass defaults to 1. Add a partial `visuals` object on any beat to override a setting for that beat. Lift blends between adjacent values. |
 
 To add visual reactions, use the surrounding beat records and phase in `moveArena` in [arena.js](arena.js). Bass enlarges the crystals on the pillars and skyline. Strong low notes keep them extended, beats accent their size, and sudden bass hits move the fins and brighten the lights even between beats. This effect leaves the camera, collision geometry and scoring alone.
 
-Older edits to built-in songs automatically use the bundled bass analysis when the sample count matches. Loading JSON without a `bassEnvelope` also keeps the song's existing analysis when the sample count matches. A chart with its own `bassEnvelope` always keeps it.
+[attacks.js](attacks.js) selects a fitting hit after the enemy’s warning period. Bar-based patterns count groups of four from the first chart beat. Imported drum parts are estimates from changes in bass, midrange and treble. Dense mixes can make a synth or guitar sound like percussion. If a part is unavailable, the game uses the closest matching beat features.
 
-Older imports without detailed analysis still use per-beat bass values. For finer timing, export the old chart, reanalyze and save the track, then load the old JSON to preserve beat and cue edits.
+Older built-in edits and JSON charts can reuse the same song’s percussion and bass analysis. Explicitly supplied data takes priority. When you select an older import with no percussion, the game analyzes its saved audio in the background. Your beat times, cues, visuals and offset stay intact. **Edit → Save track** persists the new analysis. Playback can use the existing beat data while analysis runs.
 
 ## Art
 
@@ -151,4 +154,4 @@ blender -b art/night-crew.blend --python-exit-code 1 -P art/export.py
 
 ## Testing and packaging
 
-Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/flight.py` to check the guitar audio and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/flight.py` to check the guitar audio and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/attacks.js` to check enemy cues against the drum scores and variable-tempo charts. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

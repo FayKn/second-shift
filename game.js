@@ -124,11 +124,7 @@ function mode(s) {
   }
 }
 function clearActors() {
-  for (const n of actors) {
-    n.path?.dispose()
-    n.obj.removeFromParent()
-  }
-  actors.length = 0
+  while (actors.length) remove(actors.at(-1))
   for (const h of hazards) {
     if (h.wave) h.obj.geometry.dispose()
     h.obj.removeFromParent()
@@ -233,6 +229,7 @@ function shatter(n, now) {
 }
 function remove(n) {
   n.path?.dispose()
+  n.swipe?.geometry.dispose()
   n.obj.removeFromParent()
   actors.splice(actors.indexOf(n), 1)
 }

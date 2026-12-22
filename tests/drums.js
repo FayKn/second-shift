@@ -393,7 +393,23 @@ const SONGS = [
 ]
 
 for (const spec of SONGS) {
-  evaluateTrack(spec, analyzeSong(synthesizeSong(spec), SAMPLE_RATE))
+  const chart = analyzeSong(synthesizeSong(spec), SAMPLE_RATE)
+  evaluateTrack(spec, chart)
+  // The first three bars have alternating kick/snare and an offbeat hat.
+  // These are independent attack targets even in the dense 16th-note mix.
+  for (let i = 0; i < 12; i++) {
+    const at = (beat) => spec.offset + (beat * 60) / spec.bpm
+    const main = i % 2 === 0 ? 'kick' : 'snare'
+    for (const [part, time] of [
+      [main, at(i)],
+      ['hat', at(i + 0.5)],
+    ]) {
+      assert.ok(
+        chart.percussion[part].some(([t, weight]) => Math.abs(t - time) <= 0.03 && weight >= 0.4),
+        spec.name + ' missing ' + part + ' at ' + time,
+      )
+    }
+  }
 }
 
 // A loud passage of syncopated guitar and bass should not displace

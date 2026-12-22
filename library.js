@@ -90,6 +90,7 @@ async function select(i) {
       if (token !== sourceToken) return
       currentUrl = URL.createObjectURL(blob)
       music.src = currentUrl
+      if (!song.chart.percussion) enrichImport(song, blob, token)
     }
     $('#listen').disabled = false
     $('#play').disabled = !$('#list .selected')
@@ -145,10 +146,39 @@ document.addEventListener('click', () => {
 })
 // Older edits can reuse the analysis of the same audio. An authored
 // envelope always takes precedence, even if its samples are all zero.
-function restoreBass(chart, source) {
+function restoreAnalysis(chart, source) {
   const envelope = source.bassEnvelope
   if (chart.bassEnvelope === undefined && envelope?.level.length === Math.ceil(chart.duration * 50))
     chart.bassEnvelope = envelope
+  if (
+    chart.percussion === undefined &&
+    source.percussion &&
+    Math.abs(chart.duration - source.duration) < 0.02
+  ) {
+    chart.percussion = Object.fromEntries(
+      ['kick', 'snare', 'hat'].map((key) => [
+        key,
+        source.percussion[key].filter(([t]) => t <= chart.duration),
+      ]),
+    )
+  }
+}
+// Add missing drum accents to older imports on first use. Never regenerate
+// their authored pulse or spawns, block playback, or write over a saved edit.
+async function enrichImport(song, blob, token) {
+  try {
+    const decoder = new OfflineAudioContext(1, 1, 22050)
+    const buffer = await decoder.decodeAudioData(await blob.arrayBuffer())
+    if (token !== sourceToken) return
+    const result = await generateChart(
+      buffer,
+      0,
+      song.chart.beats.map((b) => b.time),
+    )
+    if (tracks.includes(song)) restoreAnalysis(song.chart, result)
+  } catch {
+    // The existing grid and band data still work if decoding is unavailable.
+  }
 }
 function loadLibrary() {
   select(0)
@@ -175,7 +205,7 @@ function loadLibrary() {
           )
             continue
           validateChart(chart, builtin ? tracks[slot].chart.duration : duration)
-          if (builtin) restoreBass(chart, tracks[slot].chart)
+          if (builtin) restoreAnalysis(chart, tracks[slot].chart)
           const item = {
             id,
             added,
@@ -230,7 +260,7 @@ editor.onclose = () => {
 $('#cancel').onclick = () => editor.close()
 $('#edit').onclick = () => editSong(tracks[index])
 $('#import').onclick = () => $('#audioFile').click()
-async function generateChart(buffer, hint = 0) {
+async function generateChart(buffer, hint = 0, knownTimes) {
   // Decoding may preserve the original channel count even in a mono context.
   const samples = new Float32Array(buffer.length)
   for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -242,7 +272,7 @@ async function generateChart(buffer, hint = 0) {
     analyzeSong.toString() +
     `
 onmessage=({data})=>{
- try{postMessage({chart:analyzeSong(data.samples,data.rate,undefined,data.hint)})}
+ try{postMessage({chart:analyzeSong(data.samples,data.rate,data.knownTimes,data.hint)})}
  catch(error){postMessage({error:error.message})}
  }`
   const url = URL.createObjectURL(new Blob([program], { type: 'text/javascript' }))
@@ -251,13 +281,13 @@ onmessage=({data})=>{
     try {
       worker = new Worker(url)
     } catch {
-      return analyzeSong(samples, buffer.sampleRate, undefined, hint)
+      return analyzeSong(samples, buffer.sampleRate, knownTimes, hint)
     }
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) =>
         data.error ? reject(new Error(data.error)) : resolve(data.chart)
       worker.onerror = () => reject(new Error('Audio analysis failed.'))
-      worker.postMessage({ samples, rate: buffer.sampleRate, hint }, [samples.buffer])
+      worker.postMessage({ samples, rate: buffer.sampleRate, hint, knownTimes }, [samples.buffer])
     })
   } finally {
     worker?.terminate()
@@ -362,7 +392,7 @@ $('#chartFile').onchange = async (e) => {
     const c = JSON.parse(await file.text())
     if (!editor.open || draft !== session) return
     validateChart(c, draft.duration)
-    restoreBass(c, editing.chart)
+    restoreAnalysis(c, draft.chart)
     draft.chart = c
     $('#phase').value = Math.round((c.offset ?? 0) * 1000)
     displayChart()
