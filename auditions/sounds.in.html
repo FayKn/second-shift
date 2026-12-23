@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Second Shift • Sound check</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Second Shift • Beat mix replay</title>
   <style>
     * {
       box-sizing: border-box;
@@ -10,408 +11,477 @@
       max-width: 900px;
       margin: 0 auto;
       color: var(--foreground, #162033);
-      font: 14px var(--font-sans, system-ui);
+      font: 14px/1.35 var(--font-sans, system-ui, -apple-system, sans-serif);
     }
     button,
-    select {
-      cursor: pointer;
-      background: transparent;
-      color: inherit;
+    select,
+    input {
       font: inherit;
+      color: inherit;
+    }
+    button,
+    select,
+    label.toggle {
+      cursor: pointer;
+    }
+    button {
+      background: transparent;
       border: 0;
       padding: 0;
     }
-    header,
-    footer,
-    .row {
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--ring, #50e7ee);
+      outline-offset: 2px;
+    }
+    .deck {
+      display: grid;
+      gap: 10px;
+    }
+    header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+    .brand b {
+      font-size: 15px;
+      letter-spacing: -0.35px;
+    }
+    .brand small {
+      font-size: 12px;
+      color: var(--muted-foreground, #647082);
+    }
+    .transport {
+      display: flex;
+      align-items: center;
       gap: 7px;
+      flex: 1 1 260px;
+      justify-content: flex-end;
+      min-width: 0;
     }
-    header {
-      margin-bottom: 12px;
-    }
-    header b {
-      font-size: 16px;
-      letter-spacing: -0.4px;
-    }
-    .row button,
-    select {
-      padding: 7px 10px;
-      border: 1px solid var(--border, #bec5d0);
+    #track {
+      flex: 1 1 170px;
+      min-width: 0;
+      max-width: 340px;
+      padding: 6px 10px;
+      border: 1px solid var(--border, #c4cdd9);
       border-radius: 8px;
+      background: transparent;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+    }
+    #track option {
+      background: var(--background, #ffffff);
+      color: var(--foreground, #162033);
+    }
+    #play {
+      min-width: 78px;
+      padding: 6px 14px;
+      border: 1px solid var(--foreground, #162033);
+      border-radius: 8px;
+      background: var(--foreground, #162033);
+      color: var(--background, #ffffff);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.1px;
+      text-align: center;
+      transition: opacity 100ms ease, transform 80ms ease;
+    }
+    #play:hover {
+      opacity: 0.9;
+    }
+    #play:active {
+      transform: translateY(1px);
+    }
+    #play[aria-pressed='true'] {
+      background: transparent;
+      color: var(--foreground, #162033);
+    }
+    .stage {
+      border-radius: var(--radius, 11px);
+      background: #0d1526;
+      color: #e6eef9;
+      border: 1px solid rgba(130, 155, 195, 0.22);
+      overflow: hidden;
+    }
+    #lane {
+      display: block;
+      width: 100%;
+      height: clamp(92px, 16vw, 134px);
+      background: linear-gradient(180deg, #101b30 0%, #09101e 100%);
+    }
+    .scrub {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 12px 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(7, 12, 23, 0.72);
+    }
+    .scrub input[type='range'] {
+      flex: 1 1 auto;
+      min-width: 80px;
+    }
+    .readout {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+      font: 600 11.5px/1 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    #time {
+      color: #d7e3f4;
+    }
+    #tempo {
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(80, 231, 238, 0.12);
+      border: 1px solid rgba(80, 231, 238, 0.28);
+      color: #82f0f5;
+      font-size: 11px;
+    }
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.32);
+      accent-color: #50e7ee;
+      cursor: pointer;
+    }
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #50e7ee;
+      border: 2px solid #0d1526;
+      box-shadow: 0 0 0 1px rgba(80, 231, 238, 0.4);
+    }
+    input[type='range']::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #50e7ee;
+      border: 2px solid #0d1526;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      padding: 7px 11px;
+      border: 1px solid var(--border, #d0d8e4);
+      border-radius: calc(var(--radius, 11px) - 2px);
+    }
+    .mix-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 210px;
+      min-width: 0;
+    }
+    .mix-wrap label {
       font-size: 12px;
       font-weight: 600;
+      color: var(--muted-foreground, #647082);
+      white-space: nowrap;
     }
-    option {
-      background: var(--background, white);
+    #mix {
+      flex: 1 1 110px;
+      max-width: 190px;
+      accent-color: var(--foreground, #162033);
     }
-    .row button[aria-pressed='true'] {
-      color: var(--background, white);
+    #mix::-webkit-slider-thumb {
       background: var(--foreground, #162033);
+      border-color: var(--background, #ffffff);
+      box-shadow: none;
     }
-    h3 {
-      margin: 0 0 7px;
-      font-size: 14px;
-      letter-spacing: -0.28px;
+    #mix::-moz-range-thumb {
+      background: var(--foreground, #162033);
+      border-color: var(--background, #ffffff);
     }
-    small {
+    #amount {
+      min-width: 34px;
+      text-align: right;
+      font: 700 12px/1 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      font-variant-numeric: tabular-nums;
+    }
+    .toggles {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border: 1px solid var(--border, #c8d1de);
+      border-radius: 7px;
       font-size: 12px;
-      font-weight: 400;
-      color: var(--muted-foreground, #6b7382);
-      letter-spacing: 0;
+      font-weight: 600;
+      user-select: none;
+      transition: border-color 100ms ease, background-color 100ms ease;
     }
-    section {
-      margin-bottom: 14px;
+    .toggle input {
+      margin: 0;
+      width: 13px;
+      height: 13px;
+      accent-color: var(--foreground, #162033);
     }
-    .bank {
+    .toggle:has(:checked) {
+      border-color: var(--foreground, #162033);
+    }
+    .pads {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 9px;
     }
-    .tile {
+    .pad {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      width: 100%;
+      padding: 12px 13px 13px;
       border-radius: var(--radius, 11px);
       background: #121c30;
-      position: relative;
-      color: white;
-      overflow: hidden;
-    }
-    .pick {
-      margin: 0 10px 9px;
-      padding: 5px;
-      width: calc(100% - 20px);
-      border-radius: 6px;
-      color: var(--a);
-      font-weight: 600;
-      font-size: 12px;
-      background: #ffffff0f;
-    }
-    .pick:hover {
-      background: #ffffff24;
-    }
-    .pick[aria-pressed='true'] {
-      background: var(--a);
-      color: #121c30;
-    }
-    .tile.chosen {
-      box-shadow: inset 0 0 0 2px var(--a);
-    }
-    .tile .play {
-      padding: 11px 12px 4px;
-      display: block;
-      width: 100%;
+      color: #f4f8ff;
+      border: 1.5px solid rgba(255, 255, 255, 0.1);
       text-align: left;
-      color: white;
-      border-radius: inherit;
+      overflow: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition:
+        transform 65ms ease-out,
+        border-color 95ms ease-out,
+        background-color 95ms ease-out,
+        box-shadow 110ms ease-out;
     }
-    .tile button:focus-visible {
-      outline: 2px solid white;
-      outline-offset: -3px;
+    .pad::after {
+      content: '';
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 3px;
+      background: var(--a);
+      opacity: 0.72;
+      transition: opacity 90ms ease-out, height 90ms ease-out;
     }
-    .tile .play:hover {
-      background: #ffffff0b;
+    .pad:hover {
+      background: #17243d;
+      border-color: color-mix(in srgb, var(--a) 55%, transparent);
     }
-    .tile b {
+    .pad:active,
+    .pad.hit {
+      transform: translateY(1px) scale(0.984);
+      border-color: var(--a);
+      background: #1e2e4d;
+      background: color-mix(in srgb, var(--a) 22%, #121c30);
+      box-shadow:
+        inset 0 0 0 1px var(--a),
+        0 0 18px -4px var(--a);
+    }
+    .pad:active::after,
+    .pad.hit::after {
+      opacity: 1;
+      height: 4px;
+    }
+    .pad-top {
       display: flex;
       align-items: center;
-      gap: 7px;
-      font-size: 13px;
-      font-weight: 600;
-    }
-    .tile em {
-      font: 800 12px var(--font-mono, monospace);
-      color: var(--a);
-    }
-    .tile span {
-      margin-left: auto;
-      background: var(--a);
-      color: #071528;
-      width: 24px;
-      line-height: 24px;
-      text-align: center;
-      border-radius: 50%;
-      font-size: 11px;
-      padding-left: 1px;
-    }
-    svg {
-      display: block;
+      justify-content: space-between;
       width: 100%;
-      height: 34px;
-      margin: 4px 0;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+    .pad kbd {
+      display: inline-grid;
+      place-items: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 6px;
+      border: 1px solid color-mix(in srgb, var(--a) 55%, transparent);
+      background: rgba(255, 255, 255, 0.06);
       color: var(--a);
+      font: 800 11.5px/1 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      transition: background-color 80ms ease-out, color 80ms ease-out, border-color 80ms ease-out;
     }
-    .links {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      padding: 0 12px 10px;
-      font: 10px var(--font-mono, monospace);
-      color: #ccd7e4;
+    .pad:active kbd,
+    .pad.hit kbd {
+      background: var(--a);
+      border-color: var(--a);
+      color: #071528;
     }
-    .links a {
-      color: inherit;
-      text-underline-offset: 2px;
+    .pad .action {
+      font: 700 10.5px/1 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--a);
+      opacity: 0.9;
     }
-    .length {
-      margin-right: auto;
+    .pad strong {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.25px;
+      line-height: 1.15;
+    }
+    .pad .role {
+      font-size: 11.5px;
+      color: #aebcd1;
+      line-height: 1.2;
     }
     footer {
-      padding-top: 10px;
-      border-top: 1px solid var(--border, #d2dbe5);
-    }
-    output {
-      font: bold 14px var(--font-mono, monospace);
-    }
-    #message {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 2px;
       font-size: 12px;
+      color: var(--muted-foreground, #647082);
     }
-    @media (max-width: 525px) {
-      .tile .play {
-        padding: 8px 7px 4px;
+    #status {
+      font-size: 12px;
+      color: var(--muted-foreground, #647082);
+      min-height: 1.35em;
+    }
+    .keys-hint {
+      white-space: nowrap;
+      font-size: 11px;
+      opacity: 0.85;
+    }
+    .keys-hint kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      border: 1px solid var(--border, #c8d1de);
+      border-radius: 4px;
+      font: 700 10.5px/1.2 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    }
+    @media (max-width: 560px) {
+      .transport {
+        flex-basis: 100%;
+        justify-content: space-between;
       }
-      .tile b {
-        white-space: nowrap;
-        font-size: clamp(9px, 3vw, 11px);
-        gap: 3px;
-        letter-spacing: -0.3px;
+      #track {
+        max-width: none;
       }
-      .tile span {
-        width: 17px;
-        line-height: 17px;
-        font-size: 9px;
-        position: absolute;
-        top: 31px;
-        left: 8px;
+      .scrub {
+        padding: 6px 9px 7px;
+        gap: 7px;
       }
-      .tile em {
-        font-size: 11px;
-      }
-      .bank {
+      .readout {
+        font-size: 10.5px;
         gap: 5px;
       }
-      .links {
-        padding: 0 7px 9px;
-        font-size: 9px;
-        gap: 4px;
+      .controls {
+        padding: 6px 9px;
+        gap: 7px 10px;
       }
-      svg {
-        margin: 6px 0;
-        height: 24px;
-        width: calc(100% - 23px);
-        margin-left: 23px;
+      .pads {
+        gap: 6px;
       }
-      .row button,
-      select {
-        padding: 5px 7px;
+      .pad {
+        padding: 9px 9px 10px;
+      }
+      .pad strong {
+        font-size: clamp(12px, 3.6vw, 14px);
+      }
+      .pad .role {
+        font-size: 10.5px;
+      }
+      .pad kbd {
+        min-width: 19px;
+        height: 19px;
+        font-size: 10.5px;
+      }
+      .keys-hint {
+        display: none;
       }
     }
   </style>
-  <header>
-    <b>Weapon sound check</b>
-    <div class="row">
-      <button id="solo" aria-pressed="true">One hit</button
-      ><button id="repeat" aria-pressed="false">4 beats</button
-      ><select disabled id="bpm" aria-label="Repeat tempo">
-        <option>88 BPM</option>
-        <option selected>120 BPM</option>
-        <option>128 BPM</option>
-        <option>180 BPM</option>
-        <option>200 BPM</option>
-        <option>230 BPM</option>
-        <option>270 BPM</option></select
-      ><button id="stop">Stop</button>
-    </div>
-  </header>
-  <main></main>
-  <footer>
-    <div class="row">
-      <span>Your mix　<output id="mix">–　–　–</output></span
-      ><button id="clear">Clear</button>
-    </div>
-    <small id="message" aria-live="polite">Play to listen. Pick to save a choice.</small>
-  </footer>
+  <main class="deck">
+    <header>
+      <div class="brand">
+        <b>Second Shift</b>
+        <small>Beat mix replay</small>
+      </div>
+      <div class="transport">
+        <select id="track" aria-label="Track"></select>
+        <button id="play" type="button">Play</button>
+      </div>
+    </header>
+
+    <section class="stage" aria-label="Beat timeline and playback">
+      <canvas id="lane" width="840" height="136" aria-label="Beat timeline"></canvas>
+      <div class="scrub">
+        <input id="seek" type="range" min="0" max="100" value="0" step="0.01" aria-label="Seek" />
+        <div class="readout">
+          <span id="time">0:00 / 0:00</span>
+          <span id="tempo">-- BPM</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls" aria-label="Mix controls">
+      <div class="mix-wrap">
+        <label for="mix">Attack mix</label>
+        <input id="mix" type="range" min="0" max="35" step="1" value="16" />
+        <output id="amount" for="mix">16%</output>
+      </div>
+      <div class="toggles">
+        <label class="toggle">
+          <input id="auto" type="checkbox" checked />
+          <span>Demo attacks</span>
+        </label>
+        <label class="toggle">
+          <input id="dry" type="checkbox" />
+          <span>Music only A/B</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="pads" aria-label="Weapon audition pads">
+      <button class="pad" type="button" data-weapon="0" style="--a: #50e7ee">
+        <span class="pad-top"><kbd>1</kbd><span class="action">Tap</span></span>
+        <strong>Echo</strong>
+        <span class="role">Desk phone pistol</span>
+      </button>
+      <button class="pad" type="button" data-weapon="1" style="--a: #ffbf53">
+        <span class="pad-top"><kbd>2</kbd><span class="action">Slash</span></span>
+        <strong>Overdrive</strong>
+        <span class="role">Keyboard guitar</span>
+      </button>
+      <button class="pad" type="button" data-weapon="2" style="--a: #ff677e">
+        <span class="pad-top"><kbd>3</kbd><span class="action">Blast</span></span>
+        <strong>Sub Bass</strong>
+        <span class="role">Printer cannon</span>
+      </button>
+    </section>
+
+    <footer>
+      <small id="status" aria-live="polite">Press Play or hit 1, 2, 3 to audition attacks.</small>
+      <span class="keys-hint">Keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span>
+    </footer>
+  </main>
   <script>
-    const bank = EMBEDDED_MEDIA
-    const labels = [
-      'Dial tone',
-      'Laser pop',
-      'Air punch',
-      'Pick scrape',
-      'Glass edge',
-      'Power chord',
-      'Kick drum',
-      'Plasma',
-      'Overload',
-    ]
-    const ids = 'ABCDEFGHI'
-    const $ = (s) => document.querySelector(s)
-    let ac,
-      channel,
-      run = 0,
-      multi = false,
-      playing = null
-    const choices = ['–', '–', '–']
-    const samples = new Map()
-    const sources = new Set()
-    const fallback = new Audio()
-    function stop() {
-      run++
-      if (channel) {
-        const end = ac.currentTime + 0.012
-        channel.gain.setValueAtTime(channel.gain.value, ac.currentTime)
-        channel.gain.linearRampToValueAtTime(0, end)
-        for (const source of sources) source.stop(end)
-        sources.clear()
-        channel = null
-      }
-      fallback.pause()
-      if (playing) {
-        playing.setAttribute('aria-pressed', false)
-        playing.querySelector('span').textContent = '▶'
-        playing = null
-      }
-      $('#message').textContent = 'Play to listen. Pick to save a choice.'
-    }
-    function mode(repeat) {
-      stop()
-      multi = repeat
-      $('#bpm').disabled = !repeat
-      $('#solo').setAttribute('aria-pressed', !repeat)
-      $('#repeat').setAttribute('aria-pressed', repeat)
-    }
-    $('#stop').onclick = stop
-    $('#solo').onclick = () => mode(false)
-    $('#repeat').onclick = () => mode(true)
-    $('#bpm').onchange = () => {
-      if (playing) play(Number(playing.dataset.index), playing)
-    }
-    function drawChoices() {
-      $('#mix').textContent = choices.join('　')
-      document.querySelectorAll('.pick').forEach((btn, i) => {
-        const picked = choices[Math.floor(i / 3)] === ids[i]
-        btn.closest('.tile').classList.toggle('chosen', picked)
-        btn.setAttribute('aria-pressed', picked)
-        btn.textContent = (picked ? '✓ Picked ' : 'Pick ') + ids[i]
-      })
-    }
-    $('#clear').onclick = () => {
-      choices.fill('–')
-      drawChoices()
-    }
-    async function play(i, btn) {
-      stop()
-      const id = run
-      playing = btn
-      btn.setAttribute('aria-pressed', true)
-      btn.querySelector('span').textContent = '■'
-      try {
-        ac ??= new AudioContext()
-        await ac.resume()
-        if (!samples.has(i)) {
-          const bytes = Uint8Array.from(atob(bank[i].wav.split(',')[1]), (ch) => ch.charCodeAt(0))
-          samples.set(
-            i,
-            ac.decodeAudioData(bytes.buffer).catch((error) => {
-              samples.delete(i)
-              throw error
-            }),
-          )
-        }
-        const buffer = await samples.get(i)
-        if (run !== id) return
-        channel = ac.createGain()
-        channel.gain.value = 0.65
-        channel.connect(ac.destination)
-        const gap = 60 / parseInt($('#bpm').value)
-        const count = multi ? 4 : 1
-        const t0 = ac.currentTime + 0.01
-        $('#message').textContent = labels[i] + (multi ? ' × 4 at ' + $('#bpm').value : '')
-        for (let n = 0; n < count; n++) {
-          const source = ac.createBufferSource()
-          source.buffer = buffer
-          sources.add(source)
-          source.connect(channel)
-          if (n === count - 1)
-            source.onended = () => {
-              if (id === run) stop()
-            }
-          source.start(t0 + n * gap)
-        }
-      } catch (e) {
-        if (id !== run) return
-        fallback.src = bank[i].mp3
-        fallback.onended = () => {
-          if (id === run) stop()
-        }
-        $('#message').textContent = 'MP3 fallback · one hit'
-        try {
-          await fallback.play()
-        } catch {
-          if (id !== run) return
-          stop()
-          $('#message').textContent = 'Playback unavailable. Download the WAV or MP3.'
-        }
-      }
-    }
-    ;[
-      ['Echo', 'Desk phone pistol', '#50e7ee'],
-      ['Overdrive', 'Keyboard guitar', '#ffbf53'],
-      ['Sub Bass', 'Printer cannon', '#ff677e'],
-    ].forEach(([name, type, tint], j) => {
-      const section = document.createElement('section')
-      section.innerHTML =
-        '<h3>' + name + '　<small>' + type + '</small></h3><div class="bank"></div>'
-      section.style.setProperty('--a', tint)
-      $('main').append(section)
-      for (let i = 3 * j; i < 3 * j + 3; i++) {
-        const tile = document.createElement('article')
-        tile.className = 'tile'
-        const f = bank[i],
-          peak = Math.max(1, ...f.peaks)
-        const wave = f.peaks
-          .map((v, k) => {
-            const y = 1 + 15 * Math.sqrt(v / peak)
-            return 'M' + (2 + k * 4) + ' ' + (17 - y) + 'v' + 2 * y
-          })
-          .join('')
-        tile.innerHTML =
-          '<button class="play" aria-pressed="false" aria-label="Play ' +
-          ids[i] +
-          ' ' +
-          labels[i] +
-          '"><b><em>' +
-          ids[i] +
-          '</em>' +
-          labels[i] +
-          '<span>▶</span></b><svg viewBox="0 0 176 34" preserveAspectRatio="none"><path fill="none" stroke="currentColor" stroke-width="2.5" d="' +
-          wave +
-          '"/></svg></button><div class="links"><div class="length">' +
-          f.ms +
-          ' ms</div></div>'
-        for (const ext of ['wav', 'mp3']) {
-          const a = document.createElement('a')
-          a.href = f[ext]
-          a.textContent = ext.toUpperCase()
-          a.download = name + '-' + ids[i] + '.' + ext
-          tile.lastElementChild.append(a)
-        }
-        const pick = document.createElement('button')
-        pick.className = 'pick'
-        pick.onclick = () => {
-          choices[j] = choices[j] === ids[i] ? '–' : ids[i]
-          drawChoices()
-        }
-        tile.append(pick)
-        tile.firstElementChild.dataset.index = i
-        tile.firstElementChild.onclick = (e) => {
-          if (playing === e.currentTarget) stop()
-          else play(i, e.currentTarget)
-        }
-        section.lastElementChild.append(tile)
-      }
-    })
-    drawChoices()
+    const songs = EMBEDDED_MEDIA
+    /*REPLAY_ENGINE*/
   </script>
 </html>

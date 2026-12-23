@@ -1,12 +1,13 @@
 # Second Shift auditions
 
-Open [players.html](players.html) or [sounds.html](sounds.html) directly in a browser. Both files work offline. The game archive excludes this directory.
+Open [players.html](players.html) or [sounds.html](sounds.html) directly in a browser. Both work offline. The game archive excludes this directory.
 
-- Select a portrait, then use **Shortlist** to keep its number. The check marks start on Miku and Teto. **Turn** switches between two Blender renders. The title mockup composites them over the game menu to check the silhouette and placement.
-- Tap a waveform to hear it. Use **Pick** to select its letter or deselect it. **4 beats** repeats the sample at the chosen tempo, even if the weapon would still be recovering in game. Use **WAV** or **MP3** under the waveform to download the hit.
-- The selections only last while the page is open. Send the shortlist numbers and the three mix letters in chat.
+- Select a portrait and use **Shortlist** to keep its number. The check marks start on Miku and Teto. **Turn** switches between two Blender renders. **Studio** isolates the pose and **Detail** zooms in. The title mockup composites the renders over the game menu to check the silhouette and placement.
+- Press **Play** to hear 64 beats from a built-in track, including its break. **Demo attacks** plays a repeating Echo, Echo, Overdrive, Sub Bass sequence every other beat. Switch to **Music only A/B** while listening to mute the attacks without interrupting the song. The slider starts at 16% replay gain relative to the music.
+- Turn off **Demo attacks** to play manually. The pads and keys **1**, **2** and **3** replay the nearest charted beat from the same recording with 68, 119 or 177 ms envelopes. Off-beat taps play more quietly. Each attack uses the whole mix, so you may hear a little melody along with the drums.
+- Selections only last while the page is open.
 
-The ten models are separate collections in [players.blend](players.blend). The first two adapt the supplied Miku and Teto references. The other eight use the office portrait as a starting point. The nine effect options are trimmed and level-matched Sound recordings. A layers a keypad tone over a shot, E and F mix in a pick attack, and I adds a slowed scrape to the low hit.
+The ten models are separate collections in [players.blend](players.blend). The first two adapt the supplied Miku and Teto references. The other eight use the office portrait as a starting point. The floral pattern for Fay is packed into the Blender file.
 
 ## Rebuilding
 
@@ -19,4 +20,4 @@ python3 auditions/build.py
 python3 tests/auditions.py
 ```
 
-Edit the two `.in.html` templates for layout changes. The bundler embeds the pictures, mono 32 kHz PCM16 WAVs and MP3s into the standalone pages. The test uses Playwright and Chromium.
+Edit the two .in.html templates for layout changes and [replay.js](replay.js) for the audio preview. Run `python3 auditions/build.py --clips` with FFmpeg on the path to refresh the song excerpts when the bundled audio or charts change. The test uses Playwright and Chromium.

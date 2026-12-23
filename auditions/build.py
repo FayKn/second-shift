@@ -2,8 +2,9 @@
 
 import base64
 import json
-import struct
-import wave
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 base = Path(__file__).resolve().parent
@@ -13,29 +14,57 @@ def uri(path):
     f = base / path
     kind = {
         ".mp3": "audio/mpeg",
-        ".wav": "audio/wav",
         ".webp": "image/webp",
         ".jpg": "image/jpeg",
     }[f.suffix]
     return f"data:{kind};base64," + base64.b64encode(f.read_bytes()).decode()
 
 
-def waveform(path):
-    with wave.open(str(base / path)) as f:
-        assert f.getsampwidth() == 2 and f.getnchannels() == 1
-        n = f.getnframes()
-        samples = struct.unpack(f"<{n}h", f.readframes(n))
-        return {
-            "ms": round(1000 * n / f.getframerate()),
-            "peaks": [
-                max(map(abs, samples[n * i // 44 : n * (i + 1) // 44]), default=0)
-                for i in range(44)
+def excerpt(i):
+    # Include the transition from a drop through the break to the next build.
+    track = base.parent / "assets" / str(i)
+    text = track.with_suffix(".js").read_text()
+    song = json.loads(text[text.index("{") : text.rindex("}") + 1])
+    beats = song["chart"]["beats"]
+    start, end = beats[80]["time"], beats[144]["time"]
+    clip = base / "loops" / f"{i}.mp3"
+    if "--clips" in sys.argv:
+        clip.parent.mkdir(exist_ok=True)
+        subprocess.run(
+            [
+                os.environ.get("FFMPEG", "ffmpeg"),
+                "-v",
+                "error",
+                "-y",
+                "-ss",
+                str(start),
+                "-i",
+                track.with_suffix(".mp3"),
+                "-t",
+                str(end - start),
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "128k",
+                clip,
             ],
-        }
+            check=True,
+        )
+    return {
+        "name": song["name"],
+        "bpm": song["bpm"],
+        "duration": end - start,
+        "beats": [round(b["time"] - start, 5) for b in beats[80:144]],
+        "energy": [b["energy"] for b in beats[80:144]],
+        "audio": uri(clip),
+    }
 
 
 def page(name, data):
     text = (base / (name + ".in.html")).read_text()
+    if name == "sounds":
+        assert text.count("/*REPLAY_ENGINE*/") == 1
+        text = text.replace("/*REPLAY_ENGINE*/", (base / "replay.js").read_text())
     if text.count("EMBEDDED_MEDIA") != 1:
         raise ValueError(f"{name} requires exactly one media placeholder")
     (base / (name + ".html")).write_text(
@@ -52,14 +81,4 @@ page(
         ],
     },
 )
-page(
-    "sounds",
-    [
-        {
-            "wav": uri(f"sounds/{c}.wav"),
-            "mp3": uri(f"sounds/{c}.mp3"),
-            **waveform(f"sounds/{c}.wav"),
-        }
-        for c in "ABCDEFGHI"
-    ],
-)
+page("sounds", [excerpt(i) for i in range(3)])

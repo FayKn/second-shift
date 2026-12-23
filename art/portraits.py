@@ -12,14 +12,14 @@ folder = Path(__file__).resolve().parent
 sc = bpy.context.scene
 names = runpy.run_path(str(folder / "players.py"))["names"]
 sc.render.engine = "CYCLES"
-sc.cycles.samples = 4
+sc.cycles.samples = 6
 sc.cycles.max_bounces = 2
 sc.cycles.use_denoising = True
 sc.view_settings.view_transform = "Standard"
 sc.render.film_transparent = True
 sc.render.resolution_percentage = 100
-sc.render.resolution_x = 504
-sc.render.resolution_y = 630
+sc.render.resolution_x = 672
+sc.render.resolution_y = 840
 sc.render.image_settings.file_format = "WEBP"
 sc.render.image_settings.quality = 89
 sc.world = bpy.data.worlds.new("Studio fill")
@@ -40,14 +40,14 @@ def light(name, position, color, power, size):
     data.size = size
 
 
-light("Key", (-3, -4, 5), (1, 0.87, 0.8), 250, 3.4)
-light("Bounce", (1, -3, 1.35), (1, 0.94, 0.91), 112, 3.8)
-light("Rim", (1.6, 2.4, 3.8), (0.65, 0.88, 1), 480, 2.3)
+light("Key", (-3, -4, 5), (1, 0.87, 0.8), 195, 3.4)
+light("Bounce", (1, -3, 1.35), (1, 0.94, 0.91), 83, 3.8)
+light("Rim", (1.6, 2.4, 3.8), (0.65, 0.88, 1), 320, 2.3)
 cam = bpy.data.objects.new("Portrait", bpy.data.cameras.new("Portrait"))
 sc.collection.objects.link(cam)
 sc.camera = cam
 cam.data.type = "ORTHO"
-cam.data.ortho_scale = 2.30
+cam.data.ortho_scale = 2.22
 models = {o["player"]: o for o in sc.objects if "player" in o}
 for obj in models.values():
     obj.location = (0, 0, 0)
@@ -57,7 +57,7 @@ out.mkdir(exist_ok=True)
 for j, angle in enumerate([-0.16, 0.69]):
     cam.location = (math.sin(angle) * 6, -math.cos(angle) * 6, 1.58)
     cam.rotation_euler = (
-        (Vector((0, 0, 1.035)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        (Vector((0, 0, 1.043)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     )
     for i, name in enumerate(names):
         if "--" in sys.argv and name not in sys.argv[sys.argv.index("--") + 1 :]:

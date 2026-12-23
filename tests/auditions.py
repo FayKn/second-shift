@@ -1,6 +1,5 @@
 """Verify the standalone cast and sound auditions in an offline browser."""
 
-from itertools import pairwise
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -23,7 +22,9 @@ with sync_playwright() as pw:
         for view in range(2):
             page.click("#angle")
             page.evaluate("document.getElementById('doll').decode()")
-            assert page.evaluate("document.getElementById('doll').naturalHeight") == 630
+            assert page.evaluate("document.getElementById('doll').naturalHeight") == 840
+        page.click("#detail")
+        assert page.locator("#stage.detail").count() == 1
         page.click("#mode")
         if i >= 2:
             page.click("#pick")
@@ -31,47 +32,81 @@ with sync_playwright() as pw:
     page.click("#reset")
     assert page.inner_text("#list") == "01 02"
     page.goto((base / "auditions/sounds.html").as_uri())
+    assert page.locator(".hit").count() == 0
+    assert page.locator(".pad").count() == 3
     page.evaluate("""() => {
       const start = AudioBufferSourceNode.prototype.start
       window.starts = []
-      AudioBufferSourceNode.prototype.start = function (t) {
-        starts.push(t)
-        return start.call(this,t)
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        starts.push({args,buffer:this.buffer})
+        return start.apply(this,args)
       }
     }""")
-    assert page.locator(".tile").count() == 9
-    for i, button in enumerate(page.locator(".tile .play").all()):
-        button.click()
-        page.wait_for_function("starts.length === " + str(i + 1))
-        assert page.evaluate("ac.state==='running'")
-        page.click("#stop")
-    assert page.inner_text("#mix").split() == ["–", "–", "–"]
-    for i in (0, 2, 5, 8):
-        page.locator(".pick").nth(i).click()
-    assert page.inner_text("#mix").split() == ["C", "F", "I"]
-    page.click("#repeat")
-    assert page.locator("a[download]").count() == 18
-    page.select_option("#bpm", label="230 BPM")
-    page.locator(".tile .play").nth(3).click()
-    page.wait_for_function("starts.length === 13")
-    starts = page.evaluate("starts.slice(-4)")
-    assert all(abs(b - a - 60 / 230) < 1e-6 for a, b in pairwise(starts))
-    page.wait_for_function("!playing && !channel")
-    assert page.inner_text("#mix").split() == ["C", "F", "I"]
-    page.click("#clear")
-    assert page.inner_text("#mix").split() == ["–", "–", "–"]
-    page.click("#solo")
+    for n in range(3):
+        page.select_option("#track", str(n))
+        page.evaluate("starts.length=0")
+        page.click("#play")
+        page.wait_for_function("session && starts.length === 33")
+        assert page.evaluate("""() => {
+          const [music,...taps]=starts
+          return Math.abs(music.buffer.duration-song.duration)<.05 &&
+            taps.every(({args:[t,offset,duration],buffer},i)=>
+              buffer===music.buffer && offset===song.beats[i*2] &&
+              Math.abs(t-music.args[0]-offset)<.00001 &&
+              duration===[.068,.068,.119,.177][i%4])
+        }""")
+        page.click("#dry")
+        page.wait_for_function("session.effects.gain.value < .001")
+        page.click("#dry")
+        page.wait_for_function("session.effects.gain.value > .15")
+        page.click("#play")
+        assert page.locator(".hit").count() == 0
+    page.click("#auto")
+    page.evaluate("starts.length=0")
+    page.keyboard.press("1")
+    page.wait_for_function("session && lastHit >= 0")
+    for key in ["2", "3"]:
+        page.wait_for_function("ac.currentTime-lastHit>.1")
+        page.keyboard.press(key)
+    assert page.evaluate("""starts.slice(-3).every(({args:[t,beat,duration],buffer},i)=>
+        buffer===session.buffer && song.beats.includes(beat) &&
+        duration===[.068,.119,.177][i])""")
+    page.select_option("#track", "0")
+    page.wait_for_function("session && session.buffer === songs[0].buffer")
     page.evaluate("""()=>{
-        samples.delete(0)
-        ac.decodeAudioData=()=>{delete ac.decodeAudioData;return Promise.reject(Error("transient"))}
+        const seek=document.querySelector('#seek')
+        seek.value=55
+        seek.dispatchEvent(new Event('input'))
+        seek.dispatchEvent(new Event('change'))
     }""")
-    page.locator(".play").first.click()
-    page.wait_for_function(
-        "!samples.has(0) && fallback.src.startsWith('data:audio/mpeg')"
-    )
-    page.click("#stop")
-    page.locator(".play").first.click()
-    page.wait_for_function("starts.length === 14")
+    page.wait_for_function("session && current()>=song.duration*.55")
+    page.click("#play")
+    # Render identical music with and without scheduled hits. Check for quiet,
+    # phase-aligned accents, unchanged gaps and enough peak headroom.
+    for n in range(3):
+        assert page.evaluate(
+            """async n=>{
+          const song=songs[n]
+          async function render(mix){
+            const ctx=new OfflineAudioContext(1,96000,24000)
+            const b=await decode(ctx,song)
+            startMix(ctx,song,b,0,0,mix,true)
+            return (await ctx.startRendering()).getChannelData(0)
+          }
+          const a=await render(0),b=await render(.16)
+          let dry=0,wet=0,peak=0,gap=0
+          for(let j=0;j<a.length;j++){
+            const t=j/24000
+            dry+=a[j]**2
+            wet+=(b[j]-a[j])**2
+            peak=Math.max(peak,Math.abs(b[j]))
+            if(!song.beats.some((s,i)=>i%2===0&&t>=s-.001&&t<s+.18))
+              gap=Math.max(gap,Math.abs(a[j]-b[j]))
+          }
+          return peak<.85 && wet/dry>.0001 && wet/dry<.01 && gap<.0001
+        }""",
+            n,
+        ), n
     for file in ("players", "sounds"):
         page.set_viewport_size({"width": 350, "height": 790})
         page.goto((base / f"auditions/{file}.html").as_uri())
@@ -82,5 +117,5 @@ if (base / "second-shift.zip").exists():
     with ZipFile(base / "second-shift.zip") as archive:
         assert not any(n.startswith("auditions/") for n in archive.namelist())
 print(
-    "Ten players, both angles, picks, nine sounds, beat spacing and offline playback passed."
+    "Ten players, both angles, picks, three song mixes, beat alignment and offline playback passed."
 )

@@ -108,6 +108,15 @@
       left: 39%;
       width: 22%;
     }
+    #stage.detail #doll {
+      height: 179%;
+      bottom: auto;
+      top: -3%;
+    }
+    #stage.detail:before,
+    #stage.detail #plate {
+      display: none;
+    }
     #plate {
       display: none;
       position: absolute;
@@ -236,7 +245,7 @@
     <strong>Player tryouts</strong>
     <div class="options">
       <button id="mode" aria-pressed="true">Title mockup</button><button id="studio">Studio</button
-      ><button id="angle">Turn ↻</button>
+      ><button id="detail">Detail</button><button id="angle">Turn ↻</button>
     </div>
   </header>
   <div id="stage">
@@ -259,7 +268,7 @@
     const people = [
       ['Miku', 'Vocal synth · twin tails and a headset', 'bef4f3'],
       ['Teto', 'Vocal synth · spiral drills and a red tie', 'ffd5df'],
-      ['Fay', 'Developer · curls, floral shirt and laptop', 'f9e4bf'],
+      ['Fay', 'Developer · teal daisy blouse and dark denim', 'f9e4bf'],
       ['Patch', 'Field support · repair cap and headset', 'ffd3ad'],
       ['Pager', 'On-call engineer · side braid and coffee', 'ddd6ff'],
       ['Kernel', 'Hardware tech · beanie and screwdriver', 'dceac3'],
@@ -272,7 +281,8 @@
     const num = (i) => String(i + 1).padStart(2, '0')
     let current = 0,
       angle = 0,
-      studio = false
+      studio = false,
+      detail = false
     const picks = new Set([0, 1])
     $('menu').src = assets.menu
     const cards = people.map(([name, role, tint], i) => {
@@ -291,6 +301,7 @@
     function draw() {
       const [name, role] = people[current]
       $('stage').classList.toggle('studio', studio)
+      $('stage').classList.toggle('detail', detail)
       $('plate').innerHTML = 'Nº ' + num(current) + '<b>' + name + '</b>'
       $('doll').src = assets.portraits[current][angle]
       $('doll').alt = name + (angle ? ' at an angle' : ' front view')
@@ -304,7 +315,8 @@
       $('pick').textContent = picks.has(current) ? '✓ Shortlisted' : '+ Shortlist'
       for (const [id, value] of [
         ['mode', !studio],
-        ['studio', studio],
+        ['studio', studio && !detail],
+        ['detail', detail],
         ['angle', !!angle],
         ['pick', picks.has(current)],
       ])
@@ -316,10 +328,17 @@
     }
     $('mode').onclick = () => {
       studio = false
+      detail = false
       draw()
     }
     $('studio').onclick = () => {
       studio = true
+      detail = false
+      draw()
+    }
+    $('detail').onclick = () => {
+      studio = true
+      detail = true
       draw()
     }
     $('angle').onclick = () => {
