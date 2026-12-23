@@ -235,6 +235,13 @@ function restoreAnalysis(chart, source) {
       ]),
     )
   }
+  if (
+    chart.skips === undefined &&
+    Array.isArray(source.skips) &&
+    Math.abs(chart.duration - source.duration) < 0.02
+  ) {
+    chart.skips = source.skips
+  }
 }
 // Add missing drum accents to older imports on first use. Never regenerate
 // their authored pulse or spawns, block playback, or write over a saved edit.

@@ -133,6 +133,21 @@ function validateChart(chart, duration) {
         throw Error('Check bass envelope samples.')
     }
   }
+  if (chart.skips !== undefined) {
+    if (!Array.isArray(chart.skips)) throw Error('Check skip windows.')
+    let prev = -1
+    for (const span of chart.skips) {
+      if (
+        !Array.isArray(span) ||
+        span.length !== 2 ||
+        !within(span[0], 0, chart.duration) ||
+        !within(span[1], span[0], chart.duration) ||
+        span[0] < prev
+      )
+        throw Error('Check skip windows.')
+      prev = span[1]
+    }
+  }
   if (!Array.isArray(beats) || beats.length < 2 || !Array.isArray(cues) || !cues.length)
     throw Error('Missing beats or cues.')
   let previous = -1
@@ -170,4 +185,33 @@ function validateChart(chart, duration) {
   }
   validateVisuals(visuals)
   for (const beat of beats) if (beat.visuals) validateVisuals({ ...visuals, ...beat.visuals })
+}
+
+// Find an active silent/unmapped window at `time` (chart seconds) and return the
+// jump target 1 second before audio/mapping resumes, or null if nothing should skip.
+function skipWindowAt(chart, time) {
+  const leadIn = 1
+  const minRemaining = 0.45
+  let spans = chart.skips
+  if (!Array.isArray(spans)) {
+    // Fallback for older saved charts without precomputed spectral silence spans.
+    spans = []
+    if (chart.cues.length && chart.cues[0].time >= 4.5) spans.push([0, chart.cues[0].time])
+  }
+  for (const [start, end] of spans) {
+    if (end - start < 2.5) continue
+    if (time < start - 0.05 || time >= end - leadIn - minRemaining) continue
+    let resume = end
+    // Never skip past an upcoming mapped cue.
+    for (const cue of chart.cues) {
+      if (cue.time > time + 0.05 && cue.time < resume) {
+        resume = cue.time
+        break
+      }
+    }
+    const target = Math.max(0, resume - leadIn)
+    if (target - time < minRemaining) continue
+    return { start, end: resume, target, outro: end >= chart.duration - 0.25 }
+  }
+  return null
 }

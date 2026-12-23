@@ -462,6 +462,49 @@
       #mode:empty {
         display: none;
       }
+      #skipPrompt {
+        position: absolute;
+        left: 50%;
+        bottom: 13vh;
+        transform: translateX(-50%) skewX(-8deg);
+        display: flex;
+        align-items: center;
+        gap: 1vh;
+        padding: 1.05vh 2vh 1.05vh 1.65vh;
+        background: #101827eb;
+        color: #fff;
+        border-left: 0.55vh solid #14ebdd;
+        box-shadow: 0 8px 24px #060b1688;
+        font: 2.5vh / 1 fast;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        z-index: 3;
+        animation: skipPulse 1.3s ease-in-out infinite;
+      }
+      #skipPrompt kbd {
+        display: inline-grid;
+        place-items: center;
+        min-width: 3.1vh;
+        padding: 0.3vh 0.85vh;
+        background: var(--red);
+        color: #fff;
+        font: 2.45vh / 1 fast;
+        box-shadow: 0 2px 0 #8a091f;
+      }
+      @keyframes skipPulse {
+        0%,
+        100% {
+          box-shadow:
+            0 8px 24px #060b1688,
+            0 0 0 1px #14ebdd44;
+        }
+        50% {
+          box-shadow:
+            0 8px 24px #060b1688,
+            0 0 16px #14ebdd88;
+        }
+      }
       #settings {
         display: flex;
         align-items: center;
@@ -739,6 +782,7 @@
       </div>
       <div id="loadoutHud" aria-label="Weapon slots" role="group"></div>
       <div id="health"></div>
+      <div id="skipPrompt" hidden aria-live="polite">PRESS <kbd>Z</kbd> TO SKIP</div>
       <div id="mode"></div>
       <div id="hud">
         <span id="score"></span>

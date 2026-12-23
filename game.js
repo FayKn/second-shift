@@ -129,6 +129,7 @@ function mode(s) {
   weapon.visible = !menu
   debris.forEach((o) => (o.visible = menu))
   $('#game').hidden = s !== 'play'
+  if (s !== 'play') $('#skipPrompt').hidden = true
   $('#overlay').hidden = menu || s === 'play'
   document.body.className = s === 'play' ? 'active' : ''
   if (s === 'play') {
@@ -236,6 +237,36 @@ music.onended = () => (state === 'play' ? stop('SHIFT COMPLETE') : startPreview(
 function feedback(msg, duration = 0.51) {
   $('#feedback').textContent = msg
   feedbackUntil = songTime() + duration
+}
+function activeSkip(now) {
+  if (state !== 'play') return null
+  const chart = tracks[index]?.chart
+  if (!chart) return null
+  const offset = timingOffset()
+  const win = skipWindowAt(chart, now - offset)
+  if (!win) return null
+  // Never interrupt active combat during mid-song or outro silence.
+  if ((win.start > 0.5 || win.outro) && (actors.length || hazards.length)) return null
+  const target = Math.min(chart.duration - 0.05, Math.max(0, win.target + offset))
+  if (target <= now + 0.4) return null
+  return { ...win, target }
+}
+function skipSilence() {
+  const now = songTime()
+  const skip = activeSkip(now)
+  if (!skip) return false
+  const delta = skip.target - now
+  if (comboPoints > 0) comboUntil += delta
+  previous = skip.target
+  music.currentTime = skip.target
+  const chartTime = skip.target - timingOffset()
+  const cues = tracks[index].chart.cues
+  while (nextSpawn < cues.length && cues[nextSpawn].time < chartTime) nextSpawn++
+  nextCue = Math.min(nextCue, chartTime)
+  $('#skipPrompt').hidden = true
+  $('#feedback').textContent = 'SKIPPED'
+  feedbackUntil = skip.target + 0.55
+  return true
 }
 function gradeWindows(interval) {
   return timingWindows(interval, level.window)
@@ -587,6 +618,7 @@ function update(now) {
     10 + Math.min(0.5, Math.abs(timing.delta / timing.interval)) * 36 + 'px',
   )
   $('#speed').textContent = Math.round(velocity.length()) + ' M/S' + motionLabel(now)
+  $('#skipPrompt').hidden = !activeSkip(now)
   $('#mode').textContent = locked ? '' : 'CLICK OR PRESS L TO CAPTURE MOUSE'
   $('#cross').style.transform = 'translate(-50%,-50%) scale(' + (1 + 0.34 * kick) + ')'
   drawBeats(beatDisplay, tracks[index].chart, now - timingOffset(), tier, timing)

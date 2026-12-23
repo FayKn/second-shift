@@ -11,7 +11,7 @@ for (const file of ['analysis.js', 'timeline.js']) {
   vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file })
 }
 
-const { ANALYZERS, analyzeSong, validateChart } = sandbox
+const { ANALYZERS, analyzeSong, validateChart, skipWindowAt } = sandbox
 assert.ok(Array.isArray(ANALYZERS) && ANALYZERS.length >= 2, 'ANALYZERS registry missing')
 assert.deepEqual(
   Array.from(ANALYZERS, (a) => a.id),
@@ -166,6 +166,46 @@ function median(values) {
   )
   validateChart(workerSandbox.result, 10)
   assert.equal(workerSandbox.result.analyzer, 'v2')
+}
+
+// 4. Spectral silence detection & skip windows (intro silence, mid-song silence, outro silence).
+{
+  const duration = 30
+  const pcm = new Float32Array(SAMPLE_RATE * duration)
+  const addBeats = (from, to) => {
+    for (let t = from; t < to; t += 0.5) {
+      const st = Math.round(t * SAMPLE_RATE)
+      for (let j = 0; j < 2600 && st + j < pcm.length; j++) {
+        const x = j / SAMPLE_RATE
+        pcm[st + j] +=
+          0.78 * Math.sin(TAU * (58 * x + 2.5 * (1 - Math.exp(-35 * x)))) * Math.exp(-15 * x)
+      }
+    }
+  }
+  // 0..6s: silence | 6..14s: active | 14..20s: silence | 20..25s: active | 25..30s: silence
+  addBeats(6.0, 13.8)
+  addBeats(20.0, 24.8)
+
+  const chart = analyzeSong(pcm, SAMPLE_RATE, undefined, 0, 'v2')
+  validateChart(chart, duration)
+  assert.ok(Array.isArray(chart.skips) && chart.skips.length === 3, `expected 3 skip windows, got ${JSON.stringify(chart.skips)}`)
+
+  // Intro skip: skips to ~5.0s (1s before song starts at 6.0s).
+  const intro = skipWindowAt(chart, 0.5)
+  assert.ok(intro && Math.abs(intro.target - 5.0) < 0.2, `unexpected intro skip target: ${JSON.stringify(intro)}`)
+  assert.equal(skipWindowAt(chart, 4.9), null, 'intro prompt should hide once inside 1s lead-in')
+
+  // Mid-song silent break: skips to ~19.0s (1s before music resumes at 20.0s).
+  const mid = skipWindowAt(chart, 15.0)
+  assert.ok(mid && Math.abs(mid.target - 19.0) < 0.25, `unexpected mid skip target: ${JSON.stringify(mid)}`)
+
+  // Outro silence: flagged as outro, skips to ~29.0s.
+  const outro = skipWindowAt(chart, 26.0)
+  assert.ok(outro && outro.outro && Math.abs(outro.target - 29.0) < 0.2, `unexpected outro skip: ${JSON.stringify(outro)}`)
+
+  // Validate skip schema rejects bad spans.
+  assert.throws(() => validateChart({ ...chart, skips: [[10, 5]] }, duration), /skip windows/)
+  assert.throws(() => validateChart({ ...chart, skips: [[0, 6], [4, 9]] }, duration), /skip windows/)
 }
 
 console.log('v2 spectral analyzer tests passed')

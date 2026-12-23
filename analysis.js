@@ -534,6 +534,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
   }
   if (!cues.length) throw new Error('No playable section found in this song.')
   const brightness = beats.reduce((sum, b) => sum + b.treble, 0) / beats.length
+  const skips = detectSkips(count, fps, duration, energy, energyRef, cues)
   return {
     version: 1,
     analyzer: 'v1',
@@ -542,7 +543,73 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     bassEnvelope,
     beats,
     cues,
+    skips,
     visuals: { accent: brightness > 0.46 ? '#ff3460' : '#00cede', lift: 1, pulse: 1 },
+  }
+
+  function detectSkips(count, fps, duration, energy, energyRef, cues, specEnergy, specRef) {
+    if (!count || !cues.length) return []
+    const silent = new Uint8Array(count)
+    const eFloor = Math.max(0.004, 0.045 * energyRef)
+    const sFloor = specEnergy ? Math.max(0.02, 0.14 * specRef) : Infinity
+    for (let i = 0; i < count; i++) {
+      if (energy[i] < eFloor && (!specEnergy || specEnergy[i] < sFloor)) silent[i] = 1
+    }
+    // Bridge brief micro-glitches (< 0.12 s) surrounded on both sides by >= 0.5 s of silence.
+    const maxBlip = Math.round(0.12 * fps),
+      pad = Math.round(0.5 * fps)
+    for (let i = 0; i < count; ) {
+      if (silent[i]) {
+        i++
+        continue
+      }
+      let j = i
+      while (j < count && !silent[j]) j++
+      if (j - i <= maxBlip && i >= pad && j + pad <= count) {
+        let ok = true
+        for (let k = i - pad; k < i && ok; k++) if (!silent[k]) ok = false
+        for (let k = j; k < j + pad && ok; k++) if (!silent[k]) ok = false
+        if (ok) silent.fill(1, i, j)
+      }
+      i = j
+    }
+    const raw = []
+    for (let i = 0; i < count; ) {
+      if (!silent[i]) {
+        i++
+        continue
+      }
+      let j = i
+      while (j < count && silent[j]) j++
+      const start = i / fps,
+        end = j >= count - 2 ? duration : j / fps
+      if (end - start >= 2.5) raw.push([start, end])
+      i = j
+    }
+    // Carve out any cues so a skip window never crosses a mapped spawn.
+    const margin = 0.25
+    const spans = []
+    for (const [start, end] of raw) {
+      let cur = start
+      for (const cue of cues) {
+        if (cue.time <= cur) continue
+        if (cue.time >= end) break
+        const cutEnd = cue.time - margin
+        if (cutEnd - cur >= 2.5) spans.push([Number(cur.toFixed(3)), Number(cutEnd.toFixed(3))])
+        cur = cue.time + margin
+      }
+      if (end - cur >= 2.5) spans.push([Number(cur.toFixed(3)), Number(end.toFixed(3))])
+    }
+    // Also allow skipping a long quiet unmapped intro before the first cue.
+    const firstCue = cues[0].time
+    if (firstCue >= 4.5 && (!spans.length || spans[0][0] > 0.5)) {
+      const endFrame = Math.min(count, Math.round(Math.max(0, firstCue - 0.5) * fps))
+      let eSum = 0
+      for (let i = 0; i < endFrame; i++) eSum += energy[i]
+      if (endFrame > 0 && eSum / endFrame < 0.16 * energyRef)
+        spans.unshift([0, Number(firstCue.toFixed(3))])
+    }
+    return spans
   }
 
   // V2: STFT log-mel spectrogram + median-filter HPSS + vocal/riff-aware SuperFlux.
@@ -882,7 +949,10 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     const vocFlux = upsample(vocFlux100)
     const chordFlux = upsample(chordFlux100)
     const vocPres = upsample(vocPres100)
+    const harmE = upsample(harmE100)
     const percE = upsample(percE100)
+    const specE = series()
+    for (let i = 0; i < count; i++) specE[i] = harmE[i] + percE[i]
 
     const energyRef = percentile(energy, 0.91),
       bassRef = percentile(bass, 0.92),
@@ -896,6 +966,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
       chordFluxRef = percentile(chordFlux, 0.95),
       vocPresRef = percentile(vocPres, 0.92),
       percERef = percentile(percE, 0.92),
+      specERef = percentile(specE, 0.91),
       tdFluxRef = percentile(tdFlux, 0.95)
 
     // Local 2-second percussive vs harmonic activity for adaptive vocal/rock blending.
@@ -1484,6 +1555,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     }
     if (!cues.length) throw new Error('No playable section found in this song.')
     const brightness = beats.reduce((sum, b) => sum + b.treble, 0) / beats.length
+    const skips = detectSkips(count, fps, duration, energy, energyRef, cues, specE, specERef)
     return {
       version: 1,
       analyzer: 'v2',
@@ -1492,6 +1564,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
       bassEnvelope,
       beats,
       cues,
+      skips,
       visuals: { accent: brightness > 0.46 ? '#ff3460' : '#00cede', lift: 1, pulse: 1 },
     }
   }
