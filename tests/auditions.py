@@ -42,6 +42,27 @@ with sync_playwright() as pw:
         return start.apply(this,args)
       }
     }""")
+    # Read the actual lane pixels just outside the white strike line.
+    assert page.evaluate("""() => {
+      const observed = [0,2,4,6].map(i=>{
+        offset=song.beats[i]
+        draw()
+        return Array.from(pen.getImageData(227,68,1,1).data).slice(0,3)
+      })
+      offset=0
+      draw()
+      return observed
+    }""") == [[80, 231, 238], [80, 231, 238], [255, 191, 83], [255, 103, 126]]
+    # A pad opening the transport replaces the first demo hit, including Echo.
+    for i, duration in enumerate([0.068, 0.119, 0.177]):
+        page.evaluate("starts.length=0")
+        page.locator(".pad").nth(i).click()
+        page.wait_for_function("session && lastHit >= 0")
+        assert page.evaluate("""() => starts.slice(1)
+          .filter(({args})=>args[1]===0)
+          .map(({args})=>[args[0]-starts[0].args[0],args[2]])""") == [[0, duration]]
+        page.click("#play")
+        page.evaluate("offset=0")
     for n in range(3):
         page.select_option("#track", str(n))
         page.evaluate("starts.length=0")
@@ -68,6 +89,7 @@ with sync_playwright() as pw:
     for key in ["2", "3"]:
         page.wait_for_function("ac.currentTime-lastHit>.1")
         page.keyboard.press(key)
+        assert page.evaluate("starts.at(-1).args[0] - lastHit >= .00599")
     assert page.evaluate("""starts.slice(-3).every(({args:[t,beat,duration],buffer},i)=>
         buffer===session.buffer && song.beats.includes(beat) &&
         duration===[.068,.119,.177][i])""")
