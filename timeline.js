@@ -86,6 +86,17 @@ function localBpm(beats, phase) {
   const nearby = intervals.filter((d) => Math.abs(d - median) <= median * 0.12)
   return Math.round((60 * nearby.length) / nearby.reduce((sum, d) => sum + d, 0))
 }
+// Convert a local beat interval (seconds) into a clamped BPM and smooth pace multiplier.
+// Centered at 180 BPM (1.0x): slower tracks breathe (~0.85x at 120 BPM) while
+// high-BPM tracks ramp up decisively (~1.25x at 280 BPM).
+function tempoBpm(interval) {
+  if (!Number.isFinite(interval) || interval <= 0) return 180
+  return Math.max(60, Math.min(320, 60 / interval))
+}
+function tempoPace(interval) {
+  const bpm = tempoBpm(interval)
+  return Math.max(0.72, Math.min(1.38, 0.55 + (bpm / 180) * 0.45))
+}
 function describeChart(chart) {
   const tempos = chart.beats
     .slice(1)

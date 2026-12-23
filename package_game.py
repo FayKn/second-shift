@@ -35,6 +35,7 @@ files = [
     'assets/staff-models.js',
     'staff.js',
     'crew-board.js',
+    'modifiers.js',
     'roster.js',
     'crew.css',
     'night-crew.html',

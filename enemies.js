@@ -46,7 +46,54 @@ const spawnProfile = {
   Drone: { dist: 0.64, max: 1.25, highGround: 0.5 },
 }
 let nextCue = 0,
-  waveIndex = 0
+  waveIndex = 0,
+  spawnCredit = 0
+function enemyCap(timing) {
+  const bpm = timing && typeof tempoBpm === 'function' ? tempoBpm(timing.interval) : 180
+  // Keep exact level.cap at <= 205 BPM; open extra arena capacity for high-BPM surges.
+  const tempoExtra = bpm > 205 ? Math.round(((bpm - 205) / 75) * (level.cap * 0.35)) : 0
+  const swarmMult = typeof modActive === 'function' && modActive('swarmMode') ? 1.6 : 1
+  return Math.max(level.cap, Math.round((level.cap + tempoExtra) * swarmMult))
+}
+function spawnSpacing(tInfo) {
+  const info = tInfo.current
+  const beatSec = clamp(tInfo.interval || 0.33, 0.16, 1.2)
+  const energyFactor = 1.45 - 0.68 * info.energy - 0.17 * info.density
+  const sectionFactor =
+    info.section === 'drop'
+      ? 0.86
+      : info.section === 'build'
+        ? 0.94
+        : info.section === 'break'
+          ? 1.22
+          : 1
+  const beats = (level.spawnBeats ?? 3.2) * energyFactor * sectionFactor
+  const swarmFactor = typeof modActive === 'function' && modActive('swarmMode') ? 0.55 : 1
+  return Math.max(beatSec * 0.85, beatSec * beats * swarmFactor)
+}
+function ensureSpawnSlot(now, cap) {
+  if (actors.length < cap) return true
+  // A fast lap can leave older waves on the far side of the arena.
+  // Recycle a distant, idle, off-screen enemy only after it has had time in play.
+  let distant,
+    far = Math.max(32, radius * 0.95)
+  for (const n of actors) {
+    const to = n.obj.position.clone().sub(player)
+    if (
+      n.fire === null &&
+      now >= n.rush &&
+      now - n.born >= 4 &&
+      to.dot(forward) < 0 &&
+      to.length() > far
+    ) {
+      far = to.length()
+      distant = n
+    }
+  }
+  if (!distant) return false
+  remove(distant)
+  return true
+}
 function schedule(now) {
   const song = tracks[index]
   const chart = song.chart
@@ -54,32 +101,35 @@ function schedule(now) {
   while (nextSpawn < chart.cues.length && chart.cues[nextSpawn].time <= time) {
     const cue = chart.cues[nextSpawn++]
     if (!cue.force && cue.time < nextCue) continue
-    // A fast lap can leave older waves on the far side of the arena.
-    // Recycle a distant, idle, off-screen enemy only after it has had time in play.
-    if (actors.length >= level.cap) {
-      let distant,
-        far = Math.max(32, radius * 0.95)
-      for (const n of actors) {
-        const to = n.obj.position.clone().sub(player)
-        if (
-          n.fire === null &&
-          now >= n.rush &&
-          now - n.born >= 4 &&
-          to.dot(forward) < 0 &&
-          to.length() > far
-        ) {
-          far = to.length()
-          distant = n
-        }
+    const tInfo = timelineAt(chart, cue.time)
+    const cap = enemyCap(tInfo)
+    if (!ensureSpawnSlot(now, cap)) continue
+    const info = tInfo.current
+    const interval = spawnSpacing(tInfo)
+    // Allow slight beat-grid jitter so a 2-beat target catches the 2-beat cue cleanly.
+    nextCue = cue.time + Math.max(0.05, interval - 0.025)
+    // Scale pack density with BPM, song energy, and difficulty after the opening waves.
+    let count = 1
+    if (!cue.force && waveIndex >= 3) {
+      const bpm = typeof tempoBpm === 'function' ? tempoBpm(tInfo.interval) : 180
+      const bpmBoost = clamp((bpm - 150) / 130, 0, 1.35)
+      const dropBoost = info.section === 'drop' ? 0.35 : info.section === 'build' ? 0.12 : 0
+      const baseRate = (level.packChance ?? 0) * (0.42 * info.energy + 0.78 * bpmBoost + dropBoost)
+      const swarm = typeof modActive === 'function' && modActive('swarmMode')
+      spawnCredit += baseRate + (swarm ? 0.85 : 0)
+      const extras = Math.min(swarm ? 3 : 2, Math.floor(spawnCredit))
+      if (extras > 0) {
+        spawnCredit -= extras
+        count += extras
       }
-      if (!distant) continue
-      remove(distant)
     }
-    const info = timelineAt(chart, cue.time).current
-    const interval = level.interval * (1.55 - 0.76 * info.energy - 0.17 * info.density)
-    nextCue = cue.time + interval
-    const member = castCue(cue)
-    spawn([cue.time, cue.bearing, cue.depth], now, waveIndex++, member.role, member.id)
+    for (let k = 0; k < count; k++) {
+      if (k > 0 && !ensureSpawnSlot(now, cap)) break
+      const member = k === 0 ? castCue(cue) : castCue({ ...cue, force: false })
+      const bearing = k === 0 ? cue.bearing : clamp(cue.bearing + (k % 2 ? 1.2 : -1.2), -2, 2)
+      const depth = k === 0 ? cue.depth : clamp(cue.depth + (k % 2 ? 0.45 : -0.35), 0, 2)
+      spawn([cue.time, bearing, depth], now, waveIndex++, member.role, member.id)
+    }
   }
 }
 function findSpawn(bearing, depth, serial, name) {
@@ -223,6 +273,11 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
     path.instanceMatrix.setUsage(T.DynamicDrawUsage)
     rig.add(path)
   }
+  const pace =
+    typeof tempoPace === 'function' && typeof playhead === 'function'
+      ? tempoPace(playhead(now).interval)
+      : 1
+  const readyScale = (level.attackPace ?? level.speed) * pace
   const n = {
     obj,
     rig,
@@ -242,7 +297,7 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
     hitAt: -1,
     released: -1,
     turn: serial % 2 ? 1 : -1,
-    ready: now + (name === 'Runner' ? 0.42 : name === 'Charger' ? 0.72 : 1.15),
+    ready: now + (name === 'Runner' ? 0.42 : name === 'Charger' ? 0.72 : 1.15) / readyScale,
     followUp: false,
     altitude: 3.12,
     fire: null,
@@ -256,13 +311,17 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
 function hurt(n, now, text) {
   if (now < invulnerable) return
   invulnerable = now + 0.72
-  health--
   hurtUntil = now + 0.32
+  velocity.addScaledVector(player.clone().sub(n).setY(0).normalize(), 6)
+  sound(85)
+  if (typeof modActive === 'function' && modActive('infiniteHealth')) {
+    feedback(text + '   /   ∞ HP')
+    return
+  }
+  health--
   const lostCombo = typeof comboPoints === 'number' && comboPoints >= 300
   if (typeof dropCombo === 'function') dropCombo()
-  velocity.addScaledVector(player.clone().sub(n).setY(0).normalize(), 6)
   feedback(text + '   −1 HP' + (lostCombo ? '   /   COMBO LOST' : ''))
-  sound(85)
 }
 function launch(n, now) {
   const pos = n.obj.position
@@ -300,6 +359,11 @@ function launch(n, now) {
   aim.y = Math.max(ground(player), height) + (drone ? 1 : 1.43)
   if (drone) aim.addScaledVector(velocity.clone().setY(0).clampLength(0, 14), 0.12)
   const speed = n.id === 'pointer' ? 18 : n.id === 'printer' ? 8 : drone ? 12 : 10
+  const bpm =
+    typeof tempoBpm === 'function' && typeof playhead === 'function'
+      ? tempoBpm(playhead(now).interval)
+      : 180
+  const boltPace = clamp(0.75 + (bpm / 180) * 0.25, 0.88, 1.24)
   const forward = aim.clone().sub(origin).normalize()
   const lateral = new V(forward.z, 0, -forward.x).normalize()
   function bolt(start, dir) {
@@ -307,7 +371,7 @@ function launch(n, now) {
     gem(obj, n.id ? n.type.signal : drone ? plasma : glow, 0, 0, 0, 0.184, 0.184, 0.42)
     gem(obj, light, 0, 0, 0.24, 0.11, 0.11, 0.21)
     obj.lookAt(start.clone().add(dir))
-    hazards.push({ obj, start: now, dir: dir.multiplyScalar(speed * level.speed) })
+    hazards.push({ obj, start: now, dir: dir.multiplyScalar(speed * level.speed * boltPace) })
   }
   if (n.id === 'mail') {
     for (const s of [-1, 1]) {
@@ -477,6 +541,8 @@ function advance(n, dt, now, timing = playhead(now)) {
 
     n.marker.position.y = body.position.y + type.h / 2 + 0.19
   }
+  const pace = typeof tempoPace === 'function' ? tempoPace(timing.interval) : 1
+  const attackRate = (level.attackPace ?? level.speed) * pace
   const warning =
     charger || runner ? Math.max(1, level.warning - (n.followUp ? 2 : 1)) : level.warning
   let reach = heavy ? 6 : charger ? lungeDistance - 1 : 21
@@ -485,7 +551,7 @@ function advance(n, dt, now, timing = playhead(now)) {
     // for Scope's weave and the faster final step of Coffee's pounce.
     const lead = warning * timing.interval
     const pounce = id === 'coffee' ? Math.min(lead, swipeLock) : 0
-    const approach = type.speed * level.speed * (id === 'scope' ? 0.65 : 0.8)
+    const approach = type.speed * level.speed * pace * (id === 'scope' ? 0.65 : 0.8)
     reach = Math.min(7, swipeRange + approach * (lead - pounce) + pounceSpeed * pounce)
   }
   if (dist < reach && now >= n.ready && n.fire === null && now >= n.stunned && now >= n.rush) {
@@ -519,8 +585,8 @@ function advance(n, dt, now, timing = playhead(now)) {
     let echo = null
     if (runner) {
       swipe(n, now, dir, dist)
-      n.stunned = now + 0.24
-      n.ready = now + 0.57 / level.speed
+      n.stunned = now + 0.24 / pace
+      n.ready = now + 0.57 / attackRate
     } else if (charger) {
       // One beat on fast tracks and a half beat on slower ones. Dash in
       // pairs (triples for Hotfix) with a quick re-lock between launches.
@@ -528,7 +594,7 @@ function advance(n, dt, now, timing = playhead(now)) {
       n.rush = now + n.rushSpan
       n.series = (n.series + 1) % (id === 'hotfix' ? 3 : 2)
       n.followUp = n.series !== 0
-      n.ready = n.rush + (n.followUp ? 0.18 : 0.88) / level.speed
+      n.ready = n.rush + (n.followUp ? 0.18 : 0.88) / attackRate
     } else {
       launch(n, now)
       if (id === 'stack' && !n.echo) {
@@ -538,7 +604,7 @@ function advance(n, dt, now, timing = playhead(now)) {
           (first && first.time - chartTime >= 0.19 ? first : beats[Math.floor(phase) + 2])?.time ??
           null
       }
-      n.ready = now + (heavy ? 3.5 : drone ? 2.1 : 2.2) / level.speed
+      n.ready = now + (heavy ? 3.5 : drone ? 2.1 : 2.2) / attackRate
     }
     n.echo = echo !== null
     n.fire = echo
@@ -559,7 +625,7 @@ function advance(n, dt, now, timing = playhead(now)) {
     n.charge.children[1].position.x = gap
   }
   const rushing = now < n.rush
-  let speed = type.speed * level.speed
+  let speed = type.speed * level.speed * pace
   if (rushing) {
     dir.copy(n.locked)
     speed = lungeDistance / n.rushSpan

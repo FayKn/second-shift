@@ -377,6 +377,32 @@
         letter-spacing: 0.02em;
         text-shadow: 0 1px 2px white;
       }
+      #health.infinite {
+        color: #009fb8;
+        font: 3.4vh fast;
+        letter-spacing: 0.06em;
+      }
+      #modHud {
+        position: absolute;
+        top: calc(4% + 5.2vh);
+        right: 5%;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.55vh;
+        pointer-events: none;
+        z-index: 2;
+      }
+      #modHud span {
+        background: #101827e6;
+        color: #89eff4;
+        padding: 0.35vh 0.95vh;
+        font: 1.75vh/1 fast;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        transform: skewX(-8deg);
+        border-left: 0.32vh solid var(--red);
+      }
       #cross {
         top: 50%;
         left: 50%;
@@ -656,7 +682,7 @@
         height: 4.7vh;
       }
     </style>
-    <link rel="stylesheet" href="menu.css?v=20261223d" />
+    <link rel="stylesheet" href="menu.css?v=20261223e" />
     <link rel="stylesheet" href="crew.css" />
   </head>
   <body>
@@ -686,8 +712,8 @@
           <img alt="" id="coursePhoto" />
           <span class="label" id="courseNumber"></span><b id="courseName"></b>
         </button>
-        <button id="chooseCrew" class="option" aria-haspopup="dialog">
-          <span class="label">Enemy lineup</span><b id="crewName"></b>
+        <button id="chooseModifiers" class="option" aria-haspopup="dialog">
+          <span class="label">Modifiers</span><b id="modifiersSummary">Standard</b>
         </button>
         <div id="challenge">
           <div class="label">Difficulty</div>
@@ -699,6 +725,34 @@
     <div id="tools">
       <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
     </div>
+    <dialog id="modifiersPicker" class="picker" aria-labelledby="modifiersHeading">
+      <div class="heading">
+        <div>
+          <h2 id="modifiersHeading">Run <em>modifiers</em></h2>
+          <p>Customize the enemy lineup or toggle optional gameplay mutators for fun and practice.</p>
+        </div>
+        <button type="button" class="close" id="closeModifiers">BACK ×</button>
+      </div>
+      <div class="modifiers-section">
+        <div class="label">Roster</div>
+        <button type="button" id="chooseCrew" class="option modifiers-crew-btn" aria-haspopup="dialog">
+          <span class="label">Enemy lineup</span>
+          <b id="crewName"></b>
+          <small class="modifiers-crew-sub">Audition Night Crew recruits or switch back to the Classic five</small>
+        </button>
+      </div>
+      <div class="modifiers-section">
+        <div class="label">Custom modifiers</div>
+        <div id="modifiersGrid" class="modifiers-grid"></div>
+      </div>
+      <div id="modifiersActions">
+        <span id="modifiersStatus">No custom modifiers active — base game rules</span>
+        <div class="modifiers-action-btns">
+          <button type="button" id="resetModifiers" disabled>Reset modifiers</button>
+          <button type="button" id="modifiersDone">Done →</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="crewPicker" class="picker" aria-labelledby="crewHeading">
       <div class="heading">
         <div>
@@ -940,6 +994,7 @@
       </div>
       <div id="loadoutHud" aria-label="Weapon slots" role="group"></div>
       <div id="health"></div>
+      <div id="modHud" hidden aria-label="Active modifiers"></div>
       <div id="skipPrompt" hidden aria-live="polite">PRESS <kbd>Z</kbd> TO SKIP</div>
       <div id="mode"></div>
       <div id="hud">
@@ -993,6 +1048,7 @@
     <script src="assets/staff-models.js"></script>
     <script src="staff.js"></script>
     <script src="crew-board.js"></script>
+    <script src="modifiers.js"></script>
     <script src="roster.js"></script>
     <script src="controls.js"></script>
     <script src="enemies.js"></script>

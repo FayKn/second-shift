@@ -416,10 +416,30 @@ function animateWaves(now) {
     ring.material.opacity = 1 - fraction
   }
 }
-function shoot() {
+function weaponCadence(gun, id, now) {
+  const instant = typeof hasModifier === 'function' && hasModifier('instantReload')
+  if (instant) {
+    return { baseDelay: 0.045, minGap: 0.045, instant: true }
+  }
+  if (typeof playhead !== 'function') {
+    return { baseDelay: gun.delay, minGap: 0.118, instant: false }
+  }
+  const { interval } = playhead(now)
+  const beat = clamp(interval || 0.33, 0.16, 1.2)
+  const minGap = clamp(beat * 0.36, 0.065, 0.118)
+  let baseDelay = gun.delay
+  if (id === 0) baseDelay = clamp(beat * 0.38, 0.068, 0.135)
+  else if (id === 1) baseDelay = clamp(beat * 1.05, 0.19, 0.38)
+  else if (id === 2) baseDelay = clamp(beat * 2.15, 0.36, 0.88)
+  return { baseDelay, minGap, instant: false, beat }
+}
+function shoot(auto = false) {
   const now = songTime(),
     gun = arsenal[selected]
-  if (now - lastShot < 0.118 || now - gun.fired < (gun.recovery ?? gun.delay)) return
+  const cadence = weaponCadence(gun, selected, now)
+  const minGap = cadence.instant ? (auto ? 0.062 : 0.03) : cadence.minGap
+  const reqRecovery = cadence.instant ? minGap : (gun.recovery ?? cadence.baseDelay)
+  if (now - lastShot < minGap || now - gun.fired < reqRecovery) return
   lastShot = gun.fired = now
   kick = 1
   const ray = camera.getWorldDirection(new V()),
@@ -434,9 +454,14 @@ function shoot() {
     const axes = slashAxes(aimQuat)
     for (const n of actors) if (inSlash(n, origin, aimQuat, SLASH_RANGE, axes)) hits.push([n, 2])
     // A clean hit on the beat leaves enough time to strike the next one.
-    gun.recovery = tier
-      ? Math.min(gun.delay, Math.max(0.15, beatReady(now, tier, true) - now))
-      : gun.delay
+    if (cadence.instant) {
+      gun.recovery = minGap
+    } else {
+      const minBeatGap = typeof playhead === 'function' ? 0.105 : 0.15
+      gun.recovery = tier
+        ? Math.min(cadence.baseDelay, Math.max(minBeatGap, beatReady(now, tier, true) - now))
+        : cadence.baseDelay
+    }
     emitSlash(origin, aimQuat, gun.color, SLASH_RANGE, now, activeSlashDir, tier)
   } else {
     let range = obstruction(origin, ray, radius * 2)
@@ -451,6 +476,7 @@ function shoot() {
     const point = origin.clone().addScaledVector(ray, Math.max(0, range - 0.04))
     if (selected === 0) {
       if (target) hits.push([target, 1])
+      gun.recovery = cadence.instant ? minGap : cadence.baseDelay
       const muzzle = weapon.localToWorld(new V(0, 0, -0.25))
       emitWave(muzzle, camera.quaternion, gun.color, 0.215, now, 0.12)
     } else {
@@ -459,6 +485,11 @@ function shoot() {
         if (n === target) hits.push([n, 2])
         else if (inReach(n, point, 5)) hits.push([n, 1])
       }
+      gun.recovery = cadence.instant
+        ? minGap
+        : tier
+          ? cadence.baseDelay * (tier === 2 ? 0.86 : 0.93)
+          : cadence.baseDelay
       for (const angle of [0, Math.PI / 3, -Math.PI / 3]) {
         const rotation = camera.quaternion
           .clone()
@@ -597,21 +628,22 @@ function poseWeapon(t, menu) {
     sub = selected === 2
   // Spring-loaded handset, split key presses and the printer feed are cosmetic.
   const elapsed = t - gun.fired
+  const recSpan = Math.max(0.03, gun.recovery ?? gun.delay)
+  const instant = typeof hasModifier === 'function' && hasModifier('instantReload')
   if (guitar) {
-    const press = Math.sin(Math.PI * clamp(elapsed / 0.24, 0, 1))
+    const press = Math.sin(Math.PI * clamp(elapsed / Math.min(0.24, recSpan), 0, 1))
     keysLeft.position.z = 0.049 - (activeSlashDir > 0 ? 0.012 : 0.003) * press
     keysRight.position.z = 0.049 - (activeSlashDir < 0 ? 0.012 : 0.003) * press
   } else if (sub) {
-    const progress = clamp(elapsed / gun.delay, 0, 1)
+    const progress = instant ? 1 : clamp(elapsed / recSpan, 0, 1)
     paper.scale.y = 0.18 + 0.82 * smoothStep(progress)
     paper.rotation.x = -0.3 + 0.24 * Math.sin(progress * Math.PI * 4) * (1 - progress)
   } else {
-    const lift = Math.sin(Math.PI * clamp(elapsed / 0.15, 0, 1))
+    const lift = Math.sin(Math.PI * clamp(elapsed / Math.min(0.15, recSpan), 0, 1))
     receiver.position.y = 0.024 + 0.016 * lift
     receiver.rotation.x = -0.13 * lift
   }
-  recovery.style.transform =
-    'scaleX(' + clamp(elapsed / (gun.recovery ?? gun.delay), 0, 1) + ')'
+  recovery.style.transform = 'scaleX(' + (instant ? 1 : clamp(elapsed / recSpan, 0, 1)) + ')'
   const roll = state === 'play' && t < slideUntil ? 0.42 : 0
   if (guitar) {
     const duration = Math.min(SLASH_SWING_DURATION, (gun.recovery ?? gun.delay) + 0.04)

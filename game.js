@@ -123,6 +123,7 @@ function mode(s) {
   state = s
   resize()
   keys.clear()
+  mouseFiring = false
   const menu = s === 'menu'
   $('#menu').hidden = $('#tools').hidden = !menu
   hero.visible = menu
@@ -180,11 +181,26 @@ function start() {
     airKillUntil =
       -1
   displayComboFill = 0
-  for (const gun of arsenal) gun.fired = -10
+  for (const gun of arsenal) {
+    gun.fired = -10
+    gun.recovery = undefined
+  }
   resetMotion()
-  nextCue = waveIndex = 0
+  nextCue = waveIndex = spawnCredit = 0
   castDeck = []
   health = level.hp
+  const modHudEl = $('#modHud')
+  if (modHudEl) {
+    const active = typeof activeModifiers === 'function' ? activeModifiers() : []
+    modHudEl.replaceChildren(
+      ...active.map((m) => {
+        const tag = document.createElement('span')
+        tag.textContent = m.badge
+        return tag
+      }),
+    )
+    modHudEl.hidden = active.length === 0
+  }
   player.set(0, 0, 3)
   music.currentTime = 0
   mode('play')
@@ -208,6 +224,7 @@ function stop(title, pause = false) {
     ' PTS　 /　 ' +
     kills +
     ' KILLS'
+  const activeMods = typeof activeModifiers === 'function' ? activeModifiers() : []
   $('#breakdown').textContent =
     beatHits +
     ' ON BEAT　 +' +
@@ -216,7 +233,8 @@ function stop(title, pause = false) {
     airScore +
     ' AIR　 MAX ' +
     maxComboMult +
-    '× COMBO'
+    '× COMBO' +
+    (activeMods.length ? '　 /　 MODS: ' + activeMods.map((m) => m.badge).join(' · ') : '')
   $('#again').textContent = pause ? 'RESUME' : 'RETRY'
 }
 function resume() {
@@ -272,6 +290,7 @@ function gradeWindows(interval) {
   return timingWindows(interval, level.window)
 }
 function grade(t) {
+  if (typeof hasModifier === 'function' && hasModifier('alwaysPerfect')) return 2
   const { delta, interval } = playhead(t)
   return timingTier(delta, interval, level.window)
 }
@@ -552,9 +571,12 @@ function update(now) {
     updateHazards(step, clock)
     left -= step
   } while (left > 1e-8 && health > 0)
-  if (health <= 0) {
+  if (health <= 0 && !(typeof hasModifier === 'function' && hasModifier('infiniteHealth'))) {
     stop('SHIFT FAILED')
     return
+  }
+  if (mouseFiring && locked && typeof hasModifier === 'function' && hasModifier('fullAuto')) {
+    shoot(true)
   }
   updateCombo(now)
   if (displayScore < points) {
@@ -564,7 +586,10 @@ function update(now) {
     displayScore = points
   }
   if (now > feedbackUntil) $('#feedback').textContent = ''
-  $('#health').textContent = '▰'.repeat(health) + '▱'.repeat(level.hp - health)
+  const infHp = typeof hasModifier === 'function' && hasModifier('infiniteHealth')
+  const healthEl = $('#health')
+  healthEl.textContent = infHp ? '∞ HP' : '▰'.repeat(health) + '▱'.repeat(level.hp - health)
+  healthEl.classList.toggle('infinite', infHp)
   $('#time').textContent = Math.max(0, Math.ceil(tracks[index].chart.duration - now)) + 's'
   const scoreEl = $('#score')
   scoreEl.textContent = String(Math.round(displayScore)).padStart(6, '0')

@@ -16,6 +16,7 @@ function crewLabel() {
   $('#crewName').textContent = hires.length
     ? hires.length + (hires.length === 1 ? ' recruit' : ' recruits') + (keepPair ? ' + 2' : '')
     : 'Classic crew'
+  if (typeof updateModifiersUI === 'function') updateModifiersUI()
 }
 crewLabel()
 

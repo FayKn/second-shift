@@ -1,8 +1,44 @@
 const levels = [
-  { name: 'Easy', hp: 8, cap: 7, window: 1.15, speed: 0.82, warning: 4, interval: 1.6 },
-  { name: 'Normal', hp: 6, cap: 11, window: 1, speed: 1, warning: 3, interval: 1.03 },
-  { name: 'Hard', hp: 4, cap: 15, window: 0.82, speed: 1.24, warning: 2, interval: 0.72 },
+  {
+    name: 'Easy',
+    hp: 8,
+    cap: 7,
+    window: 1.15,
+    speed: 0.82,
+    warning: 4,
+    interval: 1.6,
+    spawnBeats: 4.6,
+    packChance: 0,
+    attackPace: 0.82,
+  },
+  {
+    name: 'Normal',
+    hp: 6,
+    cap: 11,
+    window: 1,
+    speed: 1,
+    warning: 3,
+    interval: 1.03,
+    spawnBeats: 2.55,
+    packChance: 0.35,
+    attackPace: 1,
+  },
+  {
+    name: 'Hard',
+    hp: 4,
+    cap: 15,
+    window: 0.82,
+    speed: 1.24,
+    warning: 2,
+    interval: 0.72,
+    spawnBeats: 1.85,
+    packChance: 0.72,
+    attackPace: 1.24,
+  },
 ]
+function modActive(id) {
+  return typeof hasModifier === 'function' && hasModifier(id)
+}
 let level = levels[1]
 for (const opt of levels) {
   const button = document.createElement('button')
@@ -22,6 +58,7 @@ const maxSpeed = 48,
   airSoftCeiling = 4.5,
   airHardCeiling = 7.5
 let locked = false,
+  mouseFiring = false,
   height = 0,
   vertical = 0,
   dashUntil = 0,
@@ -38,6 +75,7 @@ let lastLanding = -1,
   cameraRoll = 0
 function resetMotion() {
   grounded = true
+  mouseFiring = false
   airDash = airSlideSpent = false
   jumpQueued = slideStarted = lastLanding = -1
   lastGround = airChain = 0
@@ -91,8 +129,14 @@ onmousedown = (e) => {
     capture()
     return
   }
-  if (e.button === 0) shoot()
+  if (e.button === 0) {
+    mouseFiring = true
+    shoot()
+  }
   if (e.button === 2) dash()
+}
+onmouseup = (e) => {
+  if (e.button === 0) mouseFiring = false
 }
 function cycleWeapon(step) {
   equip((selected + step + arsenal.length) % arsenal.length)
@@ -150,7 +194,10 @@ onkeydown = (e) => {
   }
 }
 onkeyup = (e) => keys.delete(e.code)
-onblur = () => pause()
+onblur = () => {
+  mouseFiring = false
+  pause()
+}
 document.onvisibilitychange = () => {
   if (document.hidden) pause()
 }
@@ -209,18 +256,19 @@ function landingSoon() {
   return false
 }
 function canAirSlide(now = songTime()) {
+  const infAir = modActive('infiniteAir')
   return (
     !grounded &&
     now >= slideUntil &&
-    now >= airSlideReady &&
-    !airSlideSpent &&
-    velocity.length() >= airSlideStart
+    (infAir || (now >= airSlideReady && !airSlideSpent)) &&
+    velocity.length() >= (infAir ? 6 : airSlideStart)
   )
 }
 function motionLabel(now = songTime()) {
   if (grounded) return now < slideUntil ? '  /  SLIDE' : ''
+  const infAir = modActive('infiniteAir')
   if (now < slideUntil) {
-    if (airChain >= maxAirChain) return '  /  AIR SLIDE MAX'
+    if (!infAir && airChain >= maxAirChain) return '  /  AIR SLIDE MAX'
     return airChain ? '  /  AIR SLIDE ×' + airChain : '  /  AIR SLIDE'
   }
   if (canAirSlide(now)) {
@@ -230,25 +278,28 @@ function motionLabel(now = songTime()) {
 }
 function dash() {
   const now = songTime()
-  if (now < dashReady || (!grounded && airDash)) return
+  const infAir = modActive('infiniteAir')
+  if (now < dashReady || (!grounded && airDash && !infAir)) return
   if (!grounded) lastGround = -1
   const tier = grade(now)
   const sync = tier > 0
   const link = grounded && now < slideUntil && now - slideStarted <= 0.2
   const airSlide = !grounded && now < slideUntil
   const speed = velocity.length()
+  const beatInterval = playhead(now).interval
+  const syncDashCd = clamp(beatInterval * 2, 0.32, 0.67)
   if (airSlide) {
     // On-beat dashes during an air slide renew airtime and speed up to the chain cap.
     const quickLink = now - slideStarted <= 0.22
-    const canChain = sync && airChain < maxAirChain
+    const canChain = infAir || (sync && airChain < maxAirChain)
     if (canChain) airChain++
-    const maxed = airChain >= maxAirChain
-    airDash = !canChain || maxed
+    const maxed = !infAir && airChain >= maxAirChain
+    airDash = !infAir && (!canChain || maxed)
     dashUntil = now + (sync ? 0.2 : 0.17)
     invulnerable = Math.max(invulnerable, now + 0.19)
-    dashReady = sync ? beatReady(now, tier) : now + 1.22
+    dashReady = infAir ? now + 0.16 : sync ? beatReady(now, tier) : now + 1.22
     if (canChain) {
-      const span = clamp(playhead(now).interval * 2.15, tier === 2 ? 0.96 : 0.86, 1.15)
+      const span = clamp(beatInterval * 2.15, tier === 2 ? 0.96 : 0.86, 1.15)
       slideUntil = now + span
     } else {
       slideUntil = Math.max(slideUntil, now + 0.42)
@@ -257,7 +308,10 @@ function dash() {
     boost(Math.min(maxSpeed, Math.max(sync ? 33 : 29, speed + bonus)))
     const clearance = height - supportHeight(player.x, player.z, height)
     if (canChain) {
-      vertical = Math.max(vertical, clearance < airSoftCeiling ? (tier === 2 ? 2.4 : 1.6) : -0.8)
+      vertical = Math.max(
+        vertical,
+        infAir || clearance < airSoftCeiling ? (tier === 2 ? 2.4 : 1.6) : -0.8,
+      )
     } else {
       vertical = Math.max(vertical, -2.4)
     }
@@ -273,10 +327,10 @@ function dash() {
     sound(sync ? (tier === 2 ? 780 : 660) : 225)
     return
   }
-  if (!grounded) airDash = true
+  if (!grounded) airDash = !infAir
   dashUntil = now + (link ? 0.225 : 0.17)
   invulnerable = Math.max(invulnerable, now + 0.17)
-  dashReady = now + (sync ? 0.67 : 1.22)
+  dashReady = infAir ? now + 0.18 : now + (sync ? syncDashCd : 1.22)
   if (link) {
     // A dash during the first fifth of a second of a slide can be jump-cancelled.
     slideUntil = now + 0.44
@@ -291,6 +345,7 @@ function dash() {
 }
 function slide() {
   const now = songTime()
+  const infAir = modActive('infiniteAir')
   if (grounded) {
     if (now < slideReady || now < dashUntil) return
     slideStarted = now
@@ -304,16 +359,16 @@ function slide() {
   const speed = velocity.length()
   const tier = grade(now)
   const sync = tier > 0
-  const canRenew = sync && airChain < maxAirChain
+  const canRenew = infAir || (sync && airChain < maxAirChain)
   if (airDash && canRenew) {
     // Catching an ordinary air dash on beat transitions into the air chain.
     airChain++
-    airDash = airChain >= maxAirChain
-    dashReady = Math.min(dashReady, beatReady(now, tier))
+    airDash = !infAir && airChain >= maxAirChain
+    dashReady = infAir ? now + 0.16 : Math.min(dashReady, beatReady(now, tier))
   }
   slideStarted = now
-  airSlideSpent = true
-  airSlideReady = now + 0.25
+  airSlideSpent = !infAir
+  airSlideReady = infAir ? now + 0.1 : now + 0.25
   const span = canRenew
     ? clamp(playhead(now).interval * 2.1, tier === 2 ? 0.92 : 0.82, 1.1)
     : clamp(playhead(now).interval * 1.15, 0.7, 1.15)
@@ -325,9 +380,9 @@ function slide() {
     canRenew
       ? (tier === 2 ? 'PERFECT AIR SLIDE' : 'BEAT AIR SLIDE') +
           (airChain
-            ? ' ×' + airChain + (airChain >= maxAirChain ? '  /  TOUCH DOWN' : '')
+            ? ' ×' + airChain + (!infAir && airChain >= maxAirChain ? '  /  TOUCH DOWN' : '')
             : '   /   BEAT DASH OR JUMP')
-      : airChain >= maxAirChain
+      : !infAir && airChain >= maxAirChain
         ? 'AIR SLIDE MAX'
         : 'AIR SLIDE   /   BEAT DASH OR JUMP',
     0.38,
@@ -335,6 +390,7 @@ function slide() {
   sound(canRenew ? (tier === 2 ? 620 : 520) : 310)
 }
 function jump(now) {
+  const infAir = modActive('infiniteAir')
   if (grounded || now - lastGround <= 0.09) {
     grounded = false
     jumpQueued = lastGround = -1
@@ -359,12 +415,13 @@ function jump(now) {
   }
   // An on-beat jump renews the next air slide and dash.
   const floor = supportHeight(player.x, player.z, height)
-  if (now >= slideUntil || airChain >= maxAirChain || now < airJumpReady) return false
   if (landingSoon()) return false
+  if (!infAir && (now >= slideUntil || airChain >= maxAirChain || now < airJumpReady)) return false
+  if (infAir && now < airJumpReady) return false
   const tier = grade(now)
-  if (!tier) return false
+  if (!tier && !infAir) return false
   airChain++
-  const maxed = airChain >= maxAirChain
+  const maxed = !infAir && airChain >= maxAirChain
   jumpQueued = lastGround = -1
   const speed = velocity.length()
   const mult = tier === 2 ? 1.075 : 1.045
@@ -376,22 +433,23 @@ function jump(now) {
     velocity.setLength(targetSpeed)
   }
   const clearance = Math.max(0, height - floor)
-  const ceilingFactor = clamp(
-    (airHardCeiling - clearance) / (airHardCeiling - airSoftCeiling),
-    0,
-    1,
-  )
-  const fatigue = Math.max(0.45, 1 - (airChain - 1) * 0.09)
+  const ceilingFactor = infAir
+    ? 1
+    : clamp((airHardCeiling - clearance) / (airHardCeiling - airSoftCeiling), 0, 1)
+  const fatigue = infAir ? 1 : Math.max(0.45, 1 - (airChain - 1) * 0.09)
   const lift = (tier === 2 ? 7.2 : 6.2) * fatigue * ceilingFactor
   vertical = lift > 0 ? Math.max(vertical, lift) : Math.max(vertical, -1)
   slideUntil = dashUntil = 0
   airSlideSpent = false
-  airSlideReady = now + 0.14
-  airJumpReady = beatReady(now, tier, true)
-  if (airDash) dashReady = Math.min(dashReady, beatReady(now, tier))
+  airSlideReady = infAir ? now + 0.08 : now + 0.14
+  airJumpReady = infAir ? now + 0.15 : beatReady(now, tier, true)
+  if (airDash) dashReady = infAir ? now + 0.12 : Math.min(dashReady, beatReady(now, tier))
   airDash = maxed
   feedback(
-    (tier === 2 ? 'PERFECT' : 'BEAT') + ' AIR JUMP ×' + airChain + (maxed ? '  /  TOUCH DOWN' : ''),
+    (tier === 2 ? 'PERFECT' : tier === 1 ? 'BEAT' : 'AIR') +
+      ' AIR JUMP ×' +
+      airChain +
+      (maxed ? '  /  TOUCH DOWN' : ''),
     0.4,
   )
   sound(tier === 2 ? 840 : 700)

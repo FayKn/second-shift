@@ -513,7 +513,9 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
         continue
     }
     const weight = 0.43 * energy + 0.26 * onset + 0.16 * density + 0.15 * bass
-    if (time - last < 1.34 - Math.min(0.94, weight * 1.4)) continue
+    const beatDur = i + 1 < beats.length ? beats[i + 1].time - time : i > 0 ? time - beats[i - 1].time : 0.3
+    const fastScale = Math.max(0.55, Math.min(1, beatDur / 0.3))
+    if (time - last < (1.34 - Math.min(0.94, weight * 1.4)) * fastScale) continue
     const roles = {
       Runner: 0.45 * energy + 0.38 * density,
       Charger: 0.6 * onset + 0.25 * energy,
@@ -1538,7 +1540,10 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
         0.14 * Math.max(bass, kickLevel[i]) +
         0.12 * vocalScore[i] +
         sectionBoost
-      const minGap = Math.max(0.36, 1.32 - Math.min(0.96, Math.max(0, weight) * 1.38))
+      const beatDur =
+        i + 1 < beats.length ? beats[i + 1].time - time : i > 0 ? time - beats[i - 1].time : 0.3
+      const fastScale = Math.max(0.55, Math.min(1, beatDur / 0.3))
+      const minGap = Math.max(0.36, 1.32 - Math.min(0.96, Math.max(0, weight) * 1.38)) * fastScale
       if (time - last < minGap) continue
       const roles = {
         Runner: 0.4 * energy + 0.34 * density + 0.22 * drive[i],
