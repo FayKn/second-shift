@@ -191,7 +191,7 @@ function makeHarness() {
 
   vm.runInNewContext(
     fs.readFileSync(path.join(root, 'weapons.js'), 'utf8') +
-      '\n;globalThis.__api = { arsenal, weapon, equip, obstruction, inReach, inSlash, soundWaves, emitWave, emitSlash, animateWaves, shoot, poseWeapon, getSelected: () => selected, SLASH_RANGE, SLASH_ROLL, SLASH_SWING_DURATION, popups, resetCombo, dropCombo, updateCombo, comboMultiplier, comboRank, getCombo: () => ({ combo, maxCombo, comboUntil, comboWindow, comboScore, weaponStreak, weaponStale, lastHitWasSwitch, lastHitWeapon }) };',
+      '\n;globalThis.__api = { arsenal, weapon, equip, obstruction, inReach, inSlash, soundWaves, emitWave, emitSlash, animateWaves, shoot, poseWeapon, getSelected: () => selected, SLASH_RANGE, SLASH_ROLL, SLASH_SWING_DURATION, popups, resetCombo, dropCombo, updateCombo, comboTier, comboMultiplier, comboProgress, COMBO_THRESHOLDS, COMBO_MULTS, getCombo: () => ({ combo, maxCombo, comboPoints, maxComboMult, comboUntil, comboWindow, comboScore, weaponStreak, weaponStale, lastHitWasSwitch, lastHitWeapon }) };',
     sandbox,
     { filename: 'weapons.js' },
   )
@@ -925,7 +925,7 @@ for (let id = 0; id < 3; id++) {
   }
 }
 
-// 10. Big world-space combat popups above enemy heads (damage, kills, multi-target, cleanup)
+// 10. 3D world-space combat popups: damage ticks on hit, per-enemy score above head on kill
 {
   h.resetState()
   api.equip(0)
@@ -933,29 +933,35 @@ for (let id = 0; id < 3; id++) {
   const heavy = h.addEnemy('Heavy', 0, -2)
   h.setTier(0) // 1 damage (non-lethal on 6 HP Heavy)
   api.shoot()
-  assert.equal(api.popups.length, 1, 'non-lethal hit spawns a floating popup')
+  assert.equal(api.popups.length, 1, 'non-lethal hit spawns a 3D damage popup')
   const dmgPop = api.popups[0]
   assert.equal(dmgPop.killed, false)
   assert.equal(dmgPop.dmg, 1)
-  assert.equal(dmgPop.points, 100)
+  assert.equal(dmgPop.score, 0, 'non-lethal hit does not show enemy score until kill')
   assert.ok(dmgPop.pos.y > heavy.bottom + heavy.type.h, 'popup floats above enemy head')
 
-  // Airborne lethal kill spawns bigger kill popup with AIR x3 metadata
+  // Airborne lethal kill spawns big 3D kill score popup showing full per-enemy score
   h.setNow(10.5)
   api.equip(1)
   h.setTier(2) // 6 damage kills Heavy (5 HP remaining)
   h.sandbox.grounded = false
   api.shoot()
-  assert.equal(api.popups.length, 2, 'kill adds a second popup')
+  assert.equal(api.popups.length, 2, 'kill adds a 3D kill score popup')
   const killPop = api.popups[1]
   assert.equal(killPop.killed, true)
   assert.equal(killPop.airborne, true)
   assert.equal(killPop.airMult, 3)
   assert.equal(killPop.switched, true)
-  assert.ok(killPop.duration > dmgPop.duration, 'kill popup lingers longer than normal damage popup')
-  assert.ok(killPop.points > dmgPop.points * 10, 'airborne switch kill popup shows huge score')
+  assert.equal(
+    killPop.score,
+    dmgPop.points + killPop.points,
+    'kill popup shows total per-enemy score earned across hits + kill',
+  )
+  assert.ok(killPop.duration > dmgPop.duration, 'kill popup lingers longer than damage tick')
+  assert.ok(killPop.score > 2000, 'airborne switch kill popup shows huge score')
+  assert.ok(!feedbacks[1].includes('+' + killPop.points), '2D feedback does not duplicate per-enemy score')
 
-  // Multi-target slash spawns an individual popup above each hit enemy
+  // Multi-target slash spawns an individual kill score popup above each killed enemy
   h.resetState()
   api.equip(1)
   h.setCamera(0, 1.6, 3)
@@ -963,14 +969,30 @@ for (let id = 0; id < 3; id++) {
   h.addEnemy('Runner', 0.8, 0)
   h.setTier(2)
   api.shoot()
-  assert.equal(api.popups.length, 2, 'multi-target attack spawns one popup per hit enemy')
+  assert.equal(api.popups.length, 2, 'multi-target kill spawns one 3D score popup per enemy')
+  assert.ok(api.popups.every((p) => p.killed && p.score > 0))
   api.animateWaves(Infinity)
   assert.equal(api.popups.length, 0, 'animateWaves(Infinity) clears popups cleanly')
 }
 
-// 11. Combo system: gradual damage & weapon switching vs clumping & single-weapon spam
+// 11. Combo wheel thresholds (300 / 800 / 1500 up to 3x max), anti-clump, staleness & switching
 {
-  // Anti-clump: hitting 3 bunched enemies in 1 shot only advances combo by +1
+  assert.deepEqual([...api.COMBO_THRESHOLDS], [300, 800, 1500])
+  assert.deepEqual([...api.COMBO_MULTS], [1, 1.5, 2, 3])
+  assert.equal(api.comboMultiplier(0), 1)
+  assert.equal(api.comboMultiplier(299), 1)
+  assert.equal(api.comboMultiplier(300), 1.5)
+  assert.equal(api.comboMultiplier(799), 1.5)
+  assert.equal(api.comboMultiplier(800), 2)
+  assert.equal(api.comboMultiplier(1499), 2)
+  assert.equal(api.comboMultiplier(1500), 3)
+  assert.equal(api.comboMultiplier(99999), 3, 'combo multiplier caps at 3x max')
+  assert.equal(api.comboProgress(150), 0.5)
+  assert.equal(api.comboProgress(550), 0.5)
+  assert.equal(api.comboProgress(1150), 0.5)
+  assert.equal(api.comboProgress(1500), 1)
+
+  // Anti-clump: blasting 3 bunched Runners in 1 shot only feeds 1 enemy's raw credit to the combo wheel
   h.resetState()
   api.equip(2)
   h.setCamera(0, 1.6, 3)
@@ -980,54 +1002,73 @@ for (let id = 0; id < 3; id++) {
   h.setTier(2)
   api.shoot()
   assert.equal(h.sandbox.kills, 3)
-  assert.equal(api.getCombo().combo, 1, 'clumping 3 enemies into 1 shot only gives +1 combo')
+  assert.ok(
+    api.getCombo().comboPoints < 800,
+    `clumping 3 enemies in 1 shot feeds 1 enemy credit (<800, got ${api.getCombo().comboPoints})`,
+  )
+  assert.equal(api.comboMultiplier(), 1.5, 'single clump blast reaches 1.5x, not instant 3x')
 
-  // Gradual hits with same gun build combo up to streak 3, then hit staleness on 4th consecutive shot
+  // Gradual hits climb wheel through 300 -> 800 -> 1500; 4th consecutive same-gun hit goes stale
   h.resetState()
   api.equip(0)
   h.setCamera(0, 1.6, 3)
   const tank = h.addEnemy('Heavy', 0, -2)
-  tank.hp = 20
-  h.setTier(0) // 1 dmg, 100 base pts
-  const shotPts = []
+  tank.hp = 40
+  h.setTier(0) // 100 raw per hit
   for (let i = 0; i < 4; i++) {
     h.setNow(10 + i * 0.4)
-    const before = h.sandbox.points
     api.shoot()
-    shotPts.push(h.sandbox.points - before)
   }
-  assert.deepEqual(
-    shotPts,
-    [100, 120, 140, 120],
-    'combo climbs 1.0x -> 1.2x -> 1.4x, then 4th same-gun shot goes stale (halved combo bonus)',
-  )
-  assert.equal(api.getCombo().combo, 3, '4th consecutive same-gun hit freezes combo climb')
+  // 3 normal hits (300 pts) + 1 stale hit (+50 pts) = 350 comboPoints (crossed 300 => 1.5x)
+  assert.equal(api.getCombo().comboPoints, 350, '4th consecutive same-gun hit halves wheel fill')
   assert.equal(api.getCombo().weaponStale, true, '4th consecutive same-gun hit marks weapon stale')
+  assert.equal(api.comboMultiplier(), 1.5)
 
-  // Switching to Overdrive clears staleness, jumps combo +2, and awards x1.25 SWITCH bonus!
+  // Weapon switch clears staleness and boosts both score and wheel fill by 1.25x
   h.setNow(11.6)
   api.equip(1)
+  h.setTier(2) // 350 raw -> x1.5 combo * x1.25 switch = 656 score; wheel += round(350*1.25) = 438 => 788
   const beforeSwitch = h.sandbox.points
   api.shoot()
-  const switchGain = h.sandbox.points - beforeSwitch
-  const cAfterSwitch = api.getCombo()
-  assert.equal(cAfterSwitch.combo, 5, 'weapon switch adds +2 combo (3 -> 5)')
-  assert.equal(cAfterSwitch.weaponStale, false, 'weapon switch clears staleness')
-  assert.equal(cAfterSwitch.lastHitWasSwitch, true, 'weapon switch sets switch flag')
-  // Combo 5 => 1.8x * 1.25 switch = 2.25x on 100 base = 225 pts
-  assert.equal(switchGain, 225, 'weapon switch applies full combo multiplier + 1.25x switch boost')
+  assert.equal(h.sandbox.points - beforeSwitch, Math.round(350 * 1.5 * 1.25))
+  assert.equal(api.getCombo().weaponStale, false)
+  assert.equal(api.getCombo().comboPoints, 350 + Math.round(350 * 1.25))
 
-  // Timer expiry drops active combo but preserves maxCombo
-  api.updateCombo(cAfterSwitch.comboUntil + 0.05)
-  assert.equal(api.getCombo().combo, 0, 'combo expires after combo window elapses')
-  assert.equal(api.getCombo().maxCombo, 5, 'maxCombo persists after combo decay')
-
-  // Taking damage (dropCombo) resets active combo immediately
-  h.setNow(20)
+  // Switch again across 800 -> 2x, then across 1500 -> 3x max!
+  h.setNow(12.2)
+  api.equip(0)
+  h.setTier(2) // wheel += 438 => 1226 (>= 800 => 2x)
   api.shoot()
-  assert.equal(api.getCombo().combo, 1)
+  assert.equal(api.comboMultiplier(), 2, 'crossing 800 pts upgrades wheel to 2x')
+
+  h.setNow(12.8)
+  api.equip(1)
+  h.setTier(2) // wheel += 438 => 1664 (>= 1500 => 3x max)
+  api.shoot()
+  assert.equal(api.comboMultiplier(), 3, 'crossing 1500 pts upgrades wheel to 3x max')
+  assert.equal(api.getCombo().maxComboMult, 3)
+
+  // Next hit at 3x max receives exact 3x combo multiplier!
+  h.setNow(13.4)
+  h.setTier(0) // 100 raw * 3x combo (same gun, streak 2) = 300 pts
+  const beforeMax = h.sandbox.points
+  api.shoot()
+  assert.equal(h.sandbox.points - beforeMax, 300, 'max 3x combo wheel triples hit score')
+
+  // Timer expiry drops combo wheel back to 1x while preserving maxComboMult
+  api.updateCombo(api.getCombo().comboUntil + 0.05)
+  assert.equal(api.getCombo().comboPoints, 0, 'combo wheel resets after decay timer')
+  assert.equal(api.comboMultiplier(), 1)
+  assert.equal(api.getCombo().maxComboMult, 3, 'maxComboMult persists after decay')
+
+  // Taking damage (dropCombo) resets combo wheel back to 1x
+  h.setNow(20)
+  h.setTier(2)
+  api.shoot()
+  assert.ok(api.getCombo().comboPoints >= 300)
   api.dropCombo()
-  assert.equal(api.getCombo().combo, 0, 'dropCombo resets active combo on damage')
+  assert.equal(api.getCombo().comboPoints, 0)
+  assert.equal(api.comboMultiplier(), 1)
 }
 
-console.log('Slash, air 3x boost, combo, and popup regression tests passed')
+console.log('Slash, air 3x boost, combo wheel, and 3D popup regression tests passed')

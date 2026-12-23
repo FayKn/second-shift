@@ -17,9 +17,9 @@ let yaw = 0,
   hurtUntil,
   scoreBumpUntil = -1,
   scoreBumpAir = false,
-  scorePopUntil = -1,
-  scorePopText = '',
   comboBumpUntil = -1,
+  comboLevelUntil = -1,
+  displayComboFill = 0,
   hitmarkUntil = -1,
   hitmarkKill = false,
   hitmarkAir = false,
@@ -33,9 +33,7 @@ const keys = new Set(),
   side = new V()
 const music = new Audio(),
   canvas = renderer.domElement,
-  beatDisplay = $('#beats').getContext('2d'),
-  popupCanvas = $('#popups'),
-  popupCtx = popupCanvas?.getContext('2d')
+  beatDisplay = $('#beats').getContext('2d')
 const songTime = mediaClock(music)
 let playbackRequest = 0
 function pauseMusic() {
@@ -58,14 +56,9 @@ $('#volume').oninput = (e) => (music.volume = e.target.value / 100)
 camera.rotation.order = 'YXZ'
 function resize() {
   const w = innerWidth,
-    h = innerHeight,
-    dpr = Math.min(devicePixelRatio, 1.75)
-  renderer.setPixelRatio(dpr)
+    h = innerHeight
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
   renderer.setSize(w, h)
-  if (popupCanvas) {
-    popupCanvas.width = Math.max(1, Math.round(w * dpr))
-    popupCanvas.height = Math.max(1, Math.round(h * dpr))
-  }
   camera.fov = state == 'menu' ? 60 : 73
   camera.setViewOffset(w, h, state == 'menu' ? -0.18 * w : 0, 0, w, h)
 }
@@ -140,12 +133,8 @@ function playTone(type, startFreq, endFreq, duration, peakGain, delay = 0) {
 function onCombatHit(info) {
   scoreBumpUntil = info.now + (info.kills || info.airborne ? 0.2 : 0.12)
   scoreBumpAir = info.airborne
-  scorePopUntil = info.now + 0.85
-  scorePopText =
-    '+' +
-    info.points +
-    (info.airborne ? '  AIR ×3' : info.switched ? '  SWITCH' : info.kills ? '  KILL' : '')
   comboBumpUntil = info.now + 0.17
+  if (info.tieredUp) comboLevelUntil = info.now + 0.3
   hitmarkUntil = info.now + (info.kills ? 0.22 : 0.13)
   hitmarkKill = info.kills > 0
   hitmarkAir = info.airborne
@@ -155,6 +144,11 @@ function onCombatHit(info) {
   const semi = Math.pow(2, Math.min(14, Math.max(0, info.combo - 1)) / 12)
   if (info.combo >= 2) {
     playTone('triangle', 440 * semi, 440 * semi * 1.03, 0.09, 0.1, 0)
+  }
+  if (info.tieredUp) {
+    const base = [440, 523.25, 659.25, 783.99][info.comboTier] || 659.25
+    playTone('triangle', base, base * 1.25, 0.16, 0.14, 0.01)
+    playTone('sine', base * 1.5, base * 2, 0.22, 0.12, 0.05)
   }
   if (info.switched) {
     playTone('sine', 660 * Math.min(1.5, semi), 990 * Math.min(1.5, semi), 0.085, 0.09, 0.012)
@@ -225,13 +219,13 @@ function start() {
   hurtUntil =
     lastShot =
     scoreBumpUntil =
-    scorePopUntil =
     comboBumpUntil =
+    comboLevelUntil =
     hitmarkUntil =
     airKillUntil =
     airBadgePopUntil =
       -1
-  scorePopText = ''
+  displayComboFill = 0
   for (const gun of arsenal) gun.fired = -10
   resetMotion()
   nextCue = waveIndex = 0
@@ -266,9 +260,9 @@ function stop(title, pause = false) {
     speedScore +
     ' SPEED　 +' +
     airScore +
-    ' AIR　 ' +
-    maxCombo +
-    ' MAX COMBO'
+    ' AIR　 MAX ' +
+    maxComboMult +
+    '× COMBO'
   $('#again').textContent = pause ? 'RESUME' : 'RETRY'
 }
 function resume() {
@@ -354,213 +348,207 @@ function shatter(n, now, airborne = false) {
   ring.born = now
   ring.maxScale = airborne ? 2.8 : 2.0
 }
-const popupView = new V(),
-  popupWorld = new V(),
-  popupRight = new V()
-function drawPopupBadge(ctx, cx, cy, r, p) {
+const popupRight = new V()
+function drawBadgeOnCanvas(ctx, cx, cy, r, p) {
   ctx.save()
   ctx.translate(cx, cy)
-  // Dark outer rim + soft drop shadow
   ctx.beginPath()
-  ctx.arc(2.5, 3, r + 2.5, 0, tau)
-  ctx.fillStyle = '#090e1acc'
+  ctx.arc(3, 4, r + 3, 0, tau)
+  ctx.fillStyle = '#090e1ad8'
   ctx.fill()
 
   ctx.beginPath()
   ctx.arc(0, 0, r, 0, tau)
-  ctx.fillStyle = p.killed
-    ? p.airborne
-      ? '#00d9f5'
-      : '#ff1b3d'
-    : p.airborne
-      ? '#00d9f5'
-      : p.tier === 2
-        ? '#ff2248'
-        : '#ffbc2b'
+  ctx.fillStyle = p.airborne ? '#00d9f5' : '#ff1b3d'
   ctx.fill()
-  ctx.lineWidth = Math.max(2.5, r * 0.22)
+  ctx.lineWidth = Math.max(4, r * 0.2)
   ctx.strokeStyle = '#0c1220'
   ctx.stroke()
 
-  ctx.strokeStyle = p.killed && p.airborne ? '#0c1220' : '#0c1220'
-  ctx.lineWidth = Math.max(2.2, r * 0.2)
+  ctx.strokeStyle = '#0c1220'
+  ctx.lineWidth = Math.max(3.5, r * 0.19)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.beginPath()
-  if (p.airborne && !p.killed) {
-    // Crisp upward double chevron for AIR x3
-    ctx.moveTo(-r * 0.42, r * 0.16)
-    ctx.lineTo(0, -r * 0.34)
-    ctx.lineTo(r * 0.42, r * 0.16)
-    ctx.moveTo(-r * 0.26, r * 0.44)
-    ctx.lineTo(0, r * 0.14)
-    ctx.lineTo(r * 0.26, r * 0.44)
-  } else {
-    // Sharp pulse/heartbeat wave inside the badge (matching the iconic rhythm pulse emblem)
-    ctx.moveTo(-r * 0.62, r * 0.06)
-    ctx.lineTo(-r * 0.24, -r * 0.36)
-    ctx.lineTo(r * 0.04, r * 0.34)
-    ctx.lineTo(r * 0.3, -r * 0.28)
-    ctx.lineTo(r * 0.62, r * 0.06)
-  }
+  ctx.moveTo(-r * 0.6, r * 0.06)
+  ctx.lineTo(-r * 0.23, -r * 0.35)
+  ctx.lineTo(r * 0.04, r * 0.33)
+  ctx.lineTo(r * 0.3, -r * 0.28)
+  ctx.lineTo(r * 0.6, r * 0.06)
   ctx.stroke()
   ctx.restore()
 }
-function drawPopups(now) {
-  if (!popupCtx || !popupCanvas) return
-  const dpr = popupCanvas.width / Math.max(1, innerWidth)
-  const w = innerWidth,
-    h = innerHeight
-  popupCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  popupCtx.clearRect(0, 0, w, h)
-  if (state !== 'play' || !popups.length) return
-  camera.updateMatrixWorld()
+function createPopupSprite(p) {
+  const cvs = document.createElement('canvas')
+  const ctx = cvs.getContext?.('2d')
+  if (!ctx) return null
+  const w = p.killed ? 512 : 256
+  const h = p.killed ? 256 : 128
+  cvs.width = w
+  cvs.height = h
+  ctx.clearRect(0, 0, w, h)
+  ctx.save()
+  ctx.translate(w * 0.5, h * 0.46)
+
+  if (p.killed) {
+    const numText = String(p.score)
+    let fontSize = numText.length >= 5 ? 116 : numText.length === 4 ? 132 : 148
+    ctx.font = `900 italic ${fontSize}px fast, Arial, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const numW = ctx.measureText(numText).width
+    const badgeR = fontSize * 0.27
+    const textShift = -badgeR * 0.72
+
+    // Crisp starburst accents behind kill score
+    const rays = p.airborne ? 8 : 6
+    ctx.save()
+    ctx.strokeStyle = p.airborne ? '#19f9ffaa' : '#ffd23faa'
+    ctx.lineWidth = 6
+    ctx.lineCap = 'round'
+    for (let r = 0; r < rays; r++) {
+      const a = (r * tau) / rays + p.tilt
+      ctx.beginPath()
+      ctx.moveTo(Math.cos(a) * 95, Math.sin(a) * 58)
+      ctx.lineTo(Math.cos(a) * 145, Math.sin(a) * 86)
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    ctx.save()
+    ctx.translate(textShift, 0)
+    ctx.transform(1, p.tilt * 0.25, -0.22, 1, 0, 0)
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = Math.max(12, fontSize * 0.145)
+    ctx.strokeStyle = '#090e1ae6'
+    ctx.strokeText(numText, 7, 8)
+    ctx.strokeStyle = '#0c1220'
+    ctx.strokeText(numText, 0, 0)
+    const grad = ctx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5)
+    if (p.airborne) {
+      grad.addColorStop(0, '#fff7ad')
+      grad.addColorStop(0.55, '#19f9ff')
+      grad.addColorStop(1, '#00b8e6')
+    } else {
+      grad.addColorStop(0, '#ffe66d')
+      grad.addColorStop(0.5, '#ff3556')
+      grad.addColorStop(1, '#d90429')
+    }
+    ctx.fillStyle = grad
+    ctx.fillText(numText, 0, 0)
+    ctx.restore()
+
+    drawBadgeOnCanvas(ctx, textShift + numW * 0.5 + badgeR + 18, -4, badgeR, p)
+
+    const tags = []
+    if (p.airborne) tags.push('AIR ×' + p.airMult)
+    if (p.switched) tags.push('SWITCH')
+    if (tags.length) {
+      const tagStr = tags.join('  •  ')
+      ctx.save()
+      ctx.translate(0, fontSize * 0.52)
+      ctx.transform(1, 0, -0.18, 1, 0, 0)
+      ctx.font = '900 34px fast, Arial, sans-serif'
+      const tw = ctx.measureText(tagStr).width + 34
+      const th = 42
+      ctx.fillStyle = p.airborne ? '#082032ee' : '#180c14ee'
+      ctx.fillRect(-tw / 2, -th / 2, tw, th)
+      ctx.strokeStyle = p.airborne ? '#19f9ff' : '#ff2248'
+      ctx.lineWidth = 3
+      ctx.strokeRect(-tw / 2, -th / 2, tw, th)
+      ctx.fillStyle = p.airborne ? '#7dfcff' : '#ffd23f'
+      ctx.fillText(tagStr, 0, 2)
+      ctx.restore()
+    }
+  } else {
+    // Compact crisp 3D damage tick above enemy head on non-lethal hits
+    const dmgText = '−' + p.dmg
+    const fontSize = 72
+    ctx.font = `900 italic ${fontSize}px fast, Arial, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.transform(1, p.tilt * 0.2, -0.2, 1, 0, 0)
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 11
+    ctx.strokeStyle = '#0c1220'
+    ctx.strokeText(dmgText, 0, 0)
+    ctx.fillStyle = p.airborne ? '#4ef3ff' : p.tier === 2 ? '#ff4d6d' : p.tier === 1 ? '#7af8ff' : '#ffffff'
+    ctx.fillText(dmgText, 0, 0)
+  }
+
+  ctx.restore()
+  const tex = new T.CanvasTexture(cvs)
+  tex.minFilter = T.LinearFilter
+  tex.magFilter = T.LinearFilter
+  tex.generateMipmaps = false
+  const mat = new T.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+  })
+  const sprite = new T.Sprite(mat)
+  sprite.position.copy(p.pos)
+  scene.add(sprite)
+  return sprite
+}
+function disposePopupSprite(p) {
+  if (!p?.sprite) return
+  p.sprite.removeFromParent()
+  p.sprite.material.map?.dispose()
+  p.sprite.material.dispose()
+  p.sprite = null
+}
+function onSpawnPopup(p) {
+  p.sprite = createPopupSprite(p)
+  p.baseW = p.killed ? (p.airborne ? 3.2 : 2.65) : 1.15
+  p.baseH = p.baseW * 0.5
+}
+function onRemovePopup(p) {
+  disposePopupSprite(p)
+}
+function onClearPopups() {
+  for (const p of popups) disposePopupSprite(p)
+}
+function animateWorldPopups(now) {
+  if (!popups.length) return
   popupRight.set(1, 0, 0).applyQuaternion(camera.quaternion)
-  const basePx = Math.max(42, h * 0.068)
   for (let i = popups.length - 1; i >= 0; i--) {
     const p = popups[i]
     const age = now - p.born
-    if (age < 0 || age >= p.duration) {
+    if (state !== 'play' || age < 0 || age >= p.duration) {
+      disposePopupSprite(p)
       popups.splice(i, 1)
       continue
     }
+    const sprite = p.sprite
+    if (!sprite) continue
     const frac = age / p.duration
     const easeOut = 1 - (1 - frac) ** 3
-    popupWorld.copy(p.pos)
-    popupWorld.y += p.vy * easeOut
-    popupWorld.addScaledVector(popupRight, p.vx * easeOut * 0.48)
-    popupView.copy(popupWorld).applyMatrix4(camera.matrixWorldInverse)
-    if (popupView.z >= -0.25) continue
-    popupWorld.project(camera)
-    const sx = (popupWorld.x * 0.5 + 0.5) * w
-    let sy = (-popupWorld.y * 0.5 + 0.5) * h
-    if (sx < -160 || sx > w + 160 || sy < -160 || sy > h + 160) continue
-    sy = Math.max(58, Math.min(h - 36, sy))
+    sprite.position.copy(p.pos)
+    sprite.position.y += p.vy * easeOut
+    sprite.position.addScaledVector(popupRight, p.vx * easeOut * 0.45)
 
     let popScale
     if (age < 0.09) {
       const k = age / 0.09
-      popScale = 0.38 + (p.killed ? 1.08 : 0.88) * (1 - (1 - k) ** 2)
+      popScale = 0.3 + (p.killed ? 1.12 : 0.85) * (1 - (1 - k) ** 2)
     } else if (age < 0.21) {
       const k = (age - 0.09) / 0.12
-      const peak = p.killed ? 1.46 : 1.26
+      const peak = p.killed ? 1.42 : 1.15
       popScale = peak + (1 - peak) * k
     } else if (frac > 0.72) {
-      popScale = 1 - 0.14 * ((frac - 0.72) / 0.28)
+      popScale = 1 - 0.16 * ((frac - 0.72) / 0.28)
     } else {
       popScale = 1
     }
-    const alpha = frac > 0.7 ? clamp((1 - frac) / 0.3, 0, 1) : 1
-    const dist = Math.max(2.6, -popupView.z)
-    const distScale = clamp(15 / dist, 0.72, 1.52)
-    const magBoost = p.points >= 2500 ? 1.26 : p.points >= 1000 ? 1.15 : p.points >= 500 ? 1.06 : 1
-    const roleBoost = (p.killed ? 1.32 : 1) * (p.airborne ? 1.14 : 1)
-    const fontSize = Math.round(basePx * distScale * magBoost * roleBoost)
-
-    popupCtx.save()
-    popupCtx.translate(sx, sy)
-    popupCtx.scale(popScale, popScale)
-    popupCtx.globalAlpha = alpha
-
-    // Crisp radial impact speed-lines on kills for instant visual punch.
-    if (p.killed && age < 0.26) {
-      const bf = age / 0.26
-      const rays = p.airborne ? 10 : 7
-      popupCtx.save()
-      popupCtx.globalAlpha = alpha * (1 - bf) * 0.9
-      popupCtx.strokeStyle = p.airborne ? '#19f9ff' : '#ffd23f'
-      popupCtx.lineWidth = Math.max(2.5, fontSize * 0.055)
-      popupCtx.lineCap = 'round'
-      for (let r = 0; r < rays; r++) {
-        const a = (r * tau) / rays + p.tilt * 2
-        const r0 = fontSize * (0.42 + bf * 0.35)
-        const r1 = fontSize * (0.72 + bf * 0.75)
-        popupCtx.beginPath()
-        popupCtx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0 * 0.72)
-        popupCtx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1 * 0.72)
-        popupCtx.stroke()
-      }
-      popupCtx.restore()
-    }
-
-    const numText = String(p.points)
-    popupCtx.font = `900 italic ${fontSize}px fast, Arial, sans-serif`
-    popupCtx.textAlign = 'center'
-    popupCtx.textBaseline = 'middle'
-    const numW = popupCtx.measureText(numText).width
-    const hasBadge = p.killed || p.airborne || p.tier === 2 || p.switched
-    const badgeR = fontSize * 0.27
-    const textShift = hasBadge ? -badgeR * 0.72 : 0
-
-    // Big stylized slanted numeral with heavy outline & hard shadow
-    popupCtx.save()
-    popupCtx.translate(textShift, 0)
-    popupCtx.transform(1, p.tilt * 0.28, -0.22, 1, 0, 0)
-    popupCtx.lineJoin = 'round'
-    popupCtx.lineWidth = Math.max(6, fontSize * 0.145)
-    popupCtx.strokeStyle = '#090e1add'
-    popupCtx.strokeText(numText, 4, 5)
-    popupCtx.strokeStyle = '#0c1220'
-    popupCtx.strokeText(numText, 0, 0)
-    const grad = popupCtx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5)
-    if (p.killed && p.airborne) {
-      grad.addColorStop(0, '#fff7ad')
-      grad.addColorStop(0.55, '#19f9ff')
-      grad.addColorStop(1, '#00b8e6')
-    } else if (p.killed) {
-      grad.addColorStop(0, '#ffe66d')
-      grad.addColorStop(0.5, '#ff3556')
-      grad.addColorStop(1, '#d90429')
-    } else if (p.airborne) {
-      grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(1, '#19f9ff')
-    } else if (p.tier === 2) {
-      grad.addColorStop(0, '#fff2a6')
-      grad.addColorStop(1, '#ff3355')
-    } else if (p.tier === 1) {
-      grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(1, '#2ceeff')
-    } else {
-      grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(1, '#d9eef5')
-    }
-    popupCtx.fillStyle = grad
-    popupCtx.fillText(numText, 0, 0)
-    popupCtx.restore()
-
-    if (hasBadge) {
-      drawPopupBadge(popupCtx, textShift + numW * 0.5 + badgeR + fontSize * 0.14, -fontSize * 0.04, badgeR, p)
-    }
-
-    // Crisp sub-tag pill showing AIR x3 / KILL / -DMG / SWITCH
-    const tags = []
-    if (p.airborne) tags.push('AIR ×' + p.airMult)
-    if (p.killed) tags.push('KILL')
-    else tags.push('−' + p.dmg + ' DMG')
-    if (p.switched) tags.push('SWITCH')
-    else if (p.tier === 2 && !p.airborne && !p.killed) tags.push('PERFECT')
-    if (tags.length) {
-      const tagStr = tags.join('  •  ')
-      const tagPx = Math.max(13, Math.round(fontSize * 0.27))
-      popupCtx.save()
-      popupCtx.translate(0, fontSize * 0.52)
-      popupCtx.transform(1, 0, -0.18, 1, 0, 0)
-      popupCtx.font = `900 ${tagPx}px fast, Arial, sans-serif`
-      const tw = popupCtx.measureText(tagStr).width + tagPx * 0.9
-      const th = tagPx * 1.18
-      popupCtx.fillStyle = p.airborne ? '#082032e6' : p.killed ? '#180c14e6' : '#101827d9'
-      popupCtx.fillRect(-tw / 2, -th / 2, tw, th)
-      if (p.airborne || p.killed) {
-        popupCtx.strokeStyle = p.airborne ? '#19f9ff' : '#ff2248'
-        popupCtx.lineWidth = 1.6
-        popupCtx.strokeRect(-tw / 2, -th / 2, tw, th)
-      }
-      popupCtx.fillStyle = p.airborne ? '#7dfcff' : p.killed ? '#ffd23f' : '#ffffff'
-      popupCtx.fillText(tagStr, 0, 1)
-      popupCtx.restore()
-    }
-
-    popupCtx.restore()
+    const dist = sprite.position.distanceTo(camera.position)
+    const distFactor = clamp(dist / 10, 0.78, 2.35)
+    const magBoost = p.killed ? (p.score >= 2500 ? 1.24 : p.score >= 1000 ? 1.12 : 1) : 1
+    const s = distFactor * magBoost * popScale
+    sprite.scale.set(p.baseW * s, p.baseH * s, 1)
+    sprite.material.opacity = frac > 0.68 ? clamp((1 - frac) / 0.32, 0, 1) : 1
   }
 }
 function remove(n) {
@@ -603,63 +591,33 @@ function update(now) {
   const scoreBumping = now < scoreBumpUntil
   scoreEl.classList.toggle('bump', scoreBumping && !scoreBumpAir)
   scoreEl.classList.toggle('air-bump', scoreBumping && scoreBumpAir)
-  const scorePopEl = $('#scorePop')
-  if (scorePopEl) {
-    const showPop = now < scorePopUntil && !!scorePopText
-    scorePopEl.textContent = showPop ? scorePopText : ''
-    scorePopEl.classList.toggle('show', showPop)
-    scorePopEl.classList.toggle('air', showPop && scoreBumpAir)
+  const cTier = comboTier(comboPoints)
+  const cMult = comboMultiplier(comboPoints)
+  const targetFill = comboProgress(comboPoints)
+  displayComboFill += (targetFill - displayComboFill) * Math.min(1, Math.max(0.2, dt * 16))
+  if (Math.abs(targetFill - displayComboFill) < 0.004) displayComboFill = targetFill
+  const wheelEl = $('#comboWheel')
+  const arcEl = $('#comboArc')
+  const decayEl = $('#comboDecay')
+  $('#combo').textContent = cMult + '×'
+  if (wheelEl) {
+    wheelEl.classList.toggle('tier-1', cTier === 1)
+    wheelEl.classList.toggle('tier-2', cTier === 2)
+    wheelEl.classList.toggle('tier-3', cTier === 3)
+    wheelEl.classList.toggle('stale', weaponStale && comboPoints > 0)
+    wheelEl.classList.toggle('bump', now < comboBumpUntil && now >= comboLevelUntil)
+    wheelEl.classList.toggle('levelup', now < comboLevelUntil)
   }
-  const comboEl = $('#combo')
-  const comboMultEl = $('#comboMult')
-  const comboRowEl = $('#comboRow')
-  const comboMeterEl = $('#comboMeter')
-  const comboFillEl = $('#comboFill')
-  const comboTagEl = $('#comboTag')
+  if (arcEl) {
+    arcEl.style.strokeDashoffset = (301.59 * (1 - displayComboFill)).toFixed(2)
+  }
+  if (decayEl) {
+    const decayFrac =
+      comboPoints > 0 ? clamp((comboUntil - now) / Math.max(0.01, comboWindow), 0, 1) : 0
+    decayEl.style.strokeDashoffset = (245.04 * (1 - decayFrac)).toFixed(2)
+    decayEl.classList.toggle('low', comboPoints > 0 && decayFrac < 0.3)
+  }
   const killsEl = $('#kills')
-  if (combo > 0) {
-    const mult = weaponStale
-      ? Math.round((1 + (comboMultiplier(combo) - 1) * 0.5) * 10) / 10
-      : comboMultiplier(combo)
-    const rank = comboRank(combo)
-    comboEl.textContent = combo + '× COMBO'
-    comboEl.classList.toggle('hot', combo >= 6 && !weaponStale)
-    if (comboMultEl) {
-      comboMultEl.textContent =
-        '×' + mult.toFixed(1) + (rank ? '  ' + rank : '')
-      comboMultEl.classList.toggle('hot', combo >= 6 && !weaponStale)
-      comboMultEl.classList.toggle('stale', weaponStale)
-    }
-    const frac = clamp((comboUntil - now) / Math.max(0.01, comboWindow), 0, 1)
-    if (comboMeterEl) comboMeterEl.classList.add('active')
-    if (comboFillEl) {
-      comboFillEl.style.transform = 'scaleX(' + frac + ')'
-      comboFillEl.classList.toggle('low', frac < 0.3)
-      comboFillEl.classList.toggle('stale', weaponStale)
-    }
-    if (comboTagEl) {
-      comboTagEl.textContent = weaponStale
-        ? 'STALE  •  SWAP WEAPON'
-        : lastHitWasSwitch
-          ? 'SWITCH  +25%'
-          : ''
-      comboTagEl.classList.toggle('switch', lastHitWasSwitch && !weaponStale)
-      comboTagEl.classList.toggle('stale', weaponStale)
-    }
-  } else {
-    comboEl.textContent = ''
-    comboEl.classList.remove('hot')
-    if (comboMultEl) {
-      comboMultEl.textContent = ''
-      comboMultEl.classList.remove('hot', 'stale')
-    }
-    if (comboMeterEl) comboMeterEl.classList.remove('active')
-    if (comboTagEl) {
-      comboTagEl.textContent = ''
-      comboTagEl.classList.remove('switch', 'stale')
-    }
-  }
-  if (comboRowEl) comboRowEl.classList.toggle('bump', now < comboBumpUntil)
   if (killsEl) killsEl.textContent = kills + ' KILLS'
   const airBadgeEl = $('#airBadge')
   if (airBadgeEl) {
@@ -738,6 +696,6 @@ renderer.setAnimationLoop((ms) => {
     ring.scale.set(s, s, 1)
     ring.material.opacity = (1 - frac) ** 1.3
   }
+  animateWorldPopups(t)
   renderer.render(scene, camera)
-  drawPopups(t)
 })

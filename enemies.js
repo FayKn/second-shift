@@ -258,7 +258,7 @@ function hurt(n, now, text) {
   invulnerable = now + 0.72
   health--
   hurtUntil = now + 0.32
-  const lostCombo = typeof combo === 'number' && combo >= 2
+  const lostCombo = typeof comboPoints === 'number' && comboPoints >= 300
   if (typeof dropCombo === 'function') dropCombo()
   velocity.addScaledVector(player.clone().sub(n).setY(0).normalize(), 6)
   feedback(text + '   −1 HP' + (lostCombo ? '   /   COMBO LOST' : ''))

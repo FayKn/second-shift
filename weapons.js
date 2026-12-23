@@ -318,54 +318,70 @@ function emitSlash(origin, orientation, color, range, now, dir, tier) {
 const AIR_SCORE_BOOST = 3
 const SWITCH_BONUS = 1.25
 const STALE_STREAK = 4
+const COMBO_THRESHOLDS = [300, 800, 1500]
+const COMBO_MULTS = [1, 1.5, 2, 3]
 const popups = []
 let combo = 0,
   maxCombo = 0,
+  comboPoints = 0,
+  maxComboMult = 1,
   comboUntil = 0,
-  comboWindow = 3.4,
+  comboWindow = 3.5,
   comboScore = 0,
   lastHitWeapon = -1,
   weaponStreak = 0,
   lastHitWasSwitch = false,
   weaponStale = false
 
-function comboMultiplier(c = combo) {
-  return Math.round((1 + Math.min(3, Math.max(0, c - 1) * 0.2)) * 10) / 10
+function comboTier(pts = comboPoints) {
+  if (pts >= COMBO_THRESHOLDS[2]) return 3
+  if (pts >= COMBO_THRESHOLDS[1]) return 2
+  if (pts >= COMBO_THRESHOLDS[0]) return 1
+  return 0
 }
-function comboRank(c = combo) {
-  if (c >= 20) return 'OVERCLOCK'
-  if (c >= 14) return 'REDLINE'
-  if (c >= 9) return 'GROOVE'
-  if (c >= 5) return 'FLOW'
-  if (c >= 2) return 'CHAIN'
-  return ''
+function comboMultiplier(pts = comboPoints) {
+  return COMBO_MULTS[comboTier(pts)]
+}
+function comboProgress(pts = comboPoints) {
+  const t = comboTier(pts)
+  if (t >= 3) return 1
+  const lo = t === 0 ? 0 : COMBO_THRESHOLDS[t - 1]
+  const hi = COMBO_THRESHOLDS[t]
+  return clamp((pts - lo) / (hi - lo), 0, 1)
 }
 function resetCombo() {
-  combo = maxCombo = comboUntil = comboScore = weaponStreak = 0
+  combo = maxCombo = comboPoints = comboUntil = comboScore = weaponStreak = 0
+  maxComboMult = 1
   lastHitWeapon = -1
   lastHitWasSwitch = weaponStale = false
 }
 function dropCombo() {
-  combo = comboUntil = weaponStreak = 0
+  combo = comboPoints = comboUntil = weaponStreak = 0
   lastHitWeapon = -1
   lastHitWasSwitch = weaponStale = false
 }
 function updateCombo(now) {
-  if (combo > 0 && now > comboUntil) dropCombo()
+  if ((combo > 0 || comboPoints > 0) && now > comboUntil) dropCombo()
 }
 function clearPopups() {
+  if (typeof onClearPopups === 'function') onClearPopups()
   popups.length = 0
 }
 function spawnPopup(entry) {
-  const spread = (Math.random() - 0.5) * 0.85
-  popups.push({
+  const spread = (Math.random() - 0.5) * 0.75
+  const popup = {
     ...entry,
     vx: spread,
-    vy: entry.killed ? 1.85 : 1.35,
+    vy: entry.killed ? 1.75 : 1.05,
     tilt: -0.14 + (Math.random() - 0.5) * 0.08,
-    duration: entry.killed ? (entry.airborne ? 1.18 : 1.05) : 0.78,
-  })
-  if (popups.length > 36) popups.shift()
+    duration: entry.killed ? (entry.airborne ? 1.25 : 1.12) : 0.62,
+  }
+  popups.push(popup)
+  if (typeof onSpawnPopup === 'function') onSpawnPopup(popup)
+  if (popups.length > 36) {
+    const old = popups.shift()
+    if (typeof onRemovePopup === 'function') onRemovePopup(old)
+  }
 }
 
 function animateWaves(now) {
@@ -460,12 +476,13 @@ function shoot() {
   }
   if (!hits.length) return
   updateCombo(now)
+  const prevTier = comboTier(comboPoints)
   const switched = combo > 0 && lastHitWeapon !== -1 && lastHitWeapon !== selected
   if (switched) {
     weaponStreak = 1
     weaponStale = false
     lastHitWasSwitch = true
-    combo += 2
+    combo++
   } else if (combo > 0 && lastHitWeapon === selected) {
     weaponStreak++
     lastHitWasSwitch = false
@@ -483,8 +500,7 @@ function shoot() {
   const airborne = !grounded
   const airSliding = airborne && now < slideUntil
   const airMult = airborne ? AIR_SCORE_BOOST : 1
-  const rawComboMult = comboMultiplier(combo)
-  const activeComboMult = weaponStale ? 1 + (rawComboMult - 1) * 0.5 : rawComboMult
+  const activeComboMult = comboMultiplier(comboPoints)
   const switchMult = lastHitWasSwitch ? SWITCH_BONUS : 1
   const styleMult = activeComboMult * switchMult
   const hitBase = [100, 200, 350][tier]
@@ -493,6 +509,7 @@ function shoot() {
     totalSpeed = 0,
     totalAir = 0,
     totalCombo = 0,
+    bestWheelGain = 0,
     killCount = 0
   for (const [target, power] of hits) {
     const dmg = power * (tier + 1)
@@ -508,14 +525,17 @@ function shoot() {
     const targetAir = targetPoints - styledTarget
     const targetCombo = styledTarget - rawTarget
 
+    target.earned = (target.earned || 0) + targetPoints
     totalPoints += targetPoints
     totalSpeed += speed
     totalAir += targetAir
     totalCombo += targetCombo
+    if (rawTarget > bestWheelGain) bestWheelGain = rawTarget
 
-    const headY = target.bottom + target.type.h + (target.name === 'Drone' ? 0.48 : 0.56)
+    const headY = target.bottom + target.type.h + (target.name === 'Drone' ? 0.62 : 0.72)
     spawnPopup({
       pos: new V(target.obj.position.x, headY, target.obj.position.z),
+      score: killed ? target.earned : 0,
       points: targetPoints,
       dmg,
       killed,
@@ -524,7 +544,7 @@ function shoot() {
       airMult,
       switched: lastHitWasSwitch,
       stale: weaponStale,
-      combo,
+      comboMult: activeComboMult,
       color: target.type.color || '#ff3150',
       born: now,
     })
@@ -536,8 +556,13 @@ function shoot() {
       remove(target)
     }
   }
-  comboWindow =
-    Math.max(2.4, 3.4 - Math.max(0, combo - 8) * 0.06) + (killCount > 0 ? 0.35 : 0)
+  const wheelMult = lastHitWasSwitch ? SWITCH_BONUS : weaponStale ? 0.5 : 1
+  comboPoints += Math.round(bestWheelGain * wheelMult)
+  const nextTier = comboTier(comboPoints)
+  const nextMult = COMBO_MULTS[nextTier]
+  const tieredUp = nextTier > prevTier
+  if (nextMult > maxComboMult) maxComboMult = nextMult
+  comboWindow = Math.max(2.6, 3.6 - nextTier * 0.25) + (killCount > 0 ? 0.35 : 0)
   comboUntil = now + comboWindow
 
   if (tier) beatHits++
@@ -557,15 +582,16 @@ function shoot() {
       switched: lastHitWasSwitch,
       stale: weaponStale,
       combo,
+      comboTier: nextTier,
+      comboMult: nextMult,
+      tieredUp,
       styleMult,
     })
   }
-  let msg = ['HIT', 'CLOSE  ×2 DMG', 'PERFECT  ×3 DMG'][tier] + '  +' + totalPoints
+  let msg = ['HIT', 'CLOSE  ×2 DMG', 'PERFECT  ×3 DMG'][tier]
   if (airborne) msg += '   /   AIR ×3'
   if (lastHitWasSwitch) msg += '   /   SWITCH ×1.25'
-  if (combo >= 2) msg += '   /   ' + combo + ' COMBO'
-  if (hits.length > 1) msg += '   /   ' + hits.length + ' TARGETS'
-  if (totalSpeed) msg += '   /   SPEED +' + totalSpeed
+  if (tieredUp) msg += '   /   COMBO ' + nextMult + '×'
   feedback(msg)
 }
 function smoothStep(x) {

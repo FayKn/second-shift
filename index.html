@@ -242,149 +242,170 @@
       #game.airkill {
         box-shadow: inset 0 0 12vh #00f0ff77;
       }
-      #popups {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        z-index: 0;
-        pointer-events: none;
-      }
       #hud {
-        align-items: flex-start;
+        align-items: center;
         z-index: 2;
-      }
-      #scoreBox {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
       }
       #score {
         display: inline-block;
-        font-size: 5.2vh;
+        font-size: 5vh;
         line-height: 0.95;
         letter-spacing: 0.02em;
         transform-origin: left center;
         transition: transform 0.08s ease-out, color 0.12s ease-out;
       }
       #score.bump {
-        transform: scale(1.16) skewX(-6deg);
+        transform: scale(1.15) skewX(-6deg);
         color: var(--red);
       }
       #score.air-bump {
-        transform: scale(1.24) skewX(-8deg);
+        transform: scale(1.22) skewX(-8deg);
         color: #009fb8;
       }
-      #scorePop {
-        font: 2.5vh fast;
-        color: var(--red);
+      #kills {
+        font-size: 4vh;
         letter-spacing: 0.04em;
-        min-height: 2.8vh;
-        transform: skewX(-9deg);
-        opacity: 0;
-        transition: opacity 0.16s ease-out, transform 0.14s ease-out;
       }
-      #scorePop.show {
-        opacity: 1;
-        transform: skewX(-9deg) translateY(0);
-      }
-      #scorePop.air {
-        color: #008ca3;
-      }
-      #comboBox {
+      #rhythmDock {
+        position: absolute;
+        bottom: 5vh;
+        left: 4vw;
         display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        text-align: right;
-        gap: 0.45vh;
-        min-width: 18vh;
+        align-items: center;
+        gap: 1.15vh;
+        z-index: 2;
       }
-      #comboRow {
-        display: flex;
-        align-items: baseline;
-        gap: 0.9vh;
-        transform-origin: right center;
-        transition: transform 0.09s ease-out;
+      #comboWheel {
+        position: relative;
+        width: min(12.6vh, 12vw);
+        height: min(12.6vh, 12vw);
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 45%, #162238f2 0%, #090e1af7 74%, #060a13fc 100%);
+        box-shadow:
+          0 0 0 2px #14ebdd44,
+          0 8px 24px #060b1699,
+          inset 0 0 18px #000000aa;
+        transition: transform 0.1s ease-out, box-shadow 0.16s ease-out;
       }
-      #comboRow.bump {
-        transform: scale(1.18) skewX(-6deg);
+      #comboWheel.bump {
+        transform: scale(1.1);
+      }
+      #comboWheel.levelup {
+        transform: scale(1.2);
+      }
+      #comboWheel svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      #comboWheel .track {
+        fill: none;
+        stroke: #ffffff1f;
+        stroke-width: 10;
+      }
+      #comboWheel .decay-track {
+        fill: none;
+        stroke: #ffffff10;
+        stroke-width: 3;
+      }
+      #comboArc {
+        fill: none;
+        stroke: #14ebdd;
+        stroke-width: 10.5;
+        stroke-linecap: butt;
+        transform: rotate(-90deg);
+        transform-origin: 60px 60px;
+        filter: drop-shadow(0 0 5px #14ebddcc);
+        transition: stroke 0.16s ease-out;
+      }
+      #comboDecay {
+        fill: none;
+        stroke: #ffffff88;
+        stroke-width: 3;
+        stroke-linecap: round;
+        transform: rotate(-90deg);
+        transform-origin: 60px 60px;
+      }
+      #comboDecay.low {
+        stroke: #ff2248;
+      }
+      #comboWheel .crest {
+        fill: #e6feff;
+        opacity: 0.9;
       }
       #combo {
-        font-size: 4.8vh;
-        line-height: 0.92;
-        color: #101827;
+        position: relative;
+        z-index: 1;
+        font: 900 min(5.5vh, 5.2vw)/0.9 fast, Arial, sans-serif;
+        color: #e9fdff;
+        letter-spacing: -0.02em;
+        transform: skewX(-7deg);
+        text-shadow:
+          0 2px 6px #000000cc,
+          0 0 14px #14ebdd88;
+        transition: color 0.14s ease-out, text-shadow 0.14s ease-out;
       }
-      #combo.hot {
-        color: var(--red);
+      #comboWheel.tier-1 {
+        box-shadow:
+          0 0 0 2px #00f5d4aa,
+          0 0 22px #00f5d466,
+          0 8px 24px #060b1699,
+          inset 0 0 18px #002e38aa;
       }
-      #comboMult {
-        display: inline-block;
-        background: #101827;
-        color: #14ebdd;
-        font: 2.7vh fast;
-        padding: 0.25vh 1.05vh;
-        transform: skewX(-10deg);
-        text-shadow: none;
+      #comboWheel.tier-1 #comboArc {
+        stroke: #00f5d4;
+        filter: drop-shadow(0 0 7px #00f5d4ee);
       }
-      #comboMult.hot {
-        background: var(--red);
-        color: #fff6c2;
+      #comboWheel.tier-1 #combo {
+        color: #a8fff3;
+        text-shadow:
+          0 2px 6px #000000dd,
+          0 0 16px #00f5d4cc;
       }
-      #comboMult.stale {
-        background: #4b5563;
-        color: #ffd08a;
+      #comboWheel.tier-2 {
+        box-shadow:
+          0 0 0 2px #ff9b14cc,
+          0 0 26px #ff7b0088,
+          0 8px 24px #060b1699,
+          inset 0 0 20px #3a1700aa;
       }
-      #comboMult:empty {
-        display: none;
+      #comboWheel.tier-2 #comboArc {
+        stroke: #ff9b14;
+        filter: drop-shadow(0 0 8px #ff8c00ff);
       }
-      #comboMeter {
-        width: 19vh;
-        height: 0.72vh;
-        background: #10182733;
-        transform: skewX(-12deg);
-        overflow: hidden;
-        opacity: 0;
-        transition: opacity 0.15s;
+      #comboWheel.tier-2 #combo {
+        color: #ffd97d;
+        text-shadow:
+          0 2px 6px #000000ee,
+          0 0 18px #ff7b00ee;
       }
-      #comboMeter.active {
-        opacity: 1;
+      #comboWheel.tier-3 {
+        box-shadow:
+          0 0 0 2.5px #ff2a48ee,
+          0 0 32px #ff2248aa,
+          0 0 14px #ff9b1499,
+          0 8px 24px #060b16aa,
+          inset 0 0 22px #4a0612cc;
       }
-      #comboFill {
-        height: 100%;
-        width: 100%;
-        background: linear-gradient(90deg, #14ebdd, var(--red));
-        transform-origin: left center;
+      #comboWheel.tier-3 #comboArc {
+        stroke: #ff2248;
+        filter: drop-shadow(0 0 10px #ff2248ff);
       }
-      #comboFill.low {
-        background: var(--red);
+      #comboWheel.tier-3 #combo {
+        color: #fff0b3;
+        text-shadow:
+          0 2px 6px #000000ff,
+          0 0 14px #ff6a00ff,
+          0 0 24px #ff1e42ff;
       }
-      #comboFill.stale {
-        background: #ff9b14;
-      }
-      #comboTag {
-        font: 2.1vh fast;
-        letter-spacing: 0.06em;
-        padding: 0.2vh 0.9vh;
-        background: #101827;
-        color: #14ebdd;
-        transform: skewX(-10deg);
-        text-shadow: none;
-      }
-      #comboTag.switch {
-        background: #0098ad;
-        color: #ffffff;
-      }
-      #comboTag.stale {
-        background: #ff9b14;
-        color: #101827;
-      }
-      #comboTag:empty {
-        display: none;
-      }
-      #kills {
-        font: 2.55vh fast;
-        color: #101827cc;
-        letter-spacing: 0.06em;
+      #comboWheel.stale #comboArc {
+        stroke: #9ca3af;
+        filter: none;
       }
       #airBadge {
         position: absolute;
@@ -466,14 +487,15 @@
         --hm: #ff9b14;
       }
       #beats {
+        position: static;
+        inset: auto;
         z-index: 0;
-        inset: auto auto 5vh 4vw;
         width: min(39vh, 37vw);
         height: min(9.47vh, 9vw);
       }
       #health {
         position: absolute;
-        bottom: min(15vh, 15vw);
+        bottom: calc(5vh + min(12.6vh, 12vw) + 1.1vh);
         left: 4vw;
         color: var(--red);
         font: 3.1vh Arial;
@@ -919,26 +941,29 @@
       </div>
     </dialog>
     <div id="game" hidden>
-      <canvas id="popups" aria-hidden="true"></canvas>
       <div id="airBadge">▲ AIR ×3 SCORE</div>
       <div id="speed"></div>
-      <canvas id="beats" width="840" height="204" aria-label="Upcoming beats and tempo"></canvas>
+      <div id="rhythmDock">
+        <div id="comboWheel" aria-label="Combo multiplier">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="track" cx="60" cy="60" r="48" />
+            <circle class="decay-track" cx="60" cy="60" r="39" />
+            <circle id="comboDecay" cx="60" cy="60" r="39" stroke-dasharray="245.04" stroke-dashoffset="245.04" />
+            <circle id="comboArc" cx="60" cy="60" r="48" stroke-dasharray="301.59" stroke-dashoffset="301.59" />
+            <polygon class="crest" points="60,2 65,13 55,13" />
+          </svg>
+          <span id="combo">1×</span>
+        </div>
+        <canvas id="beats" width="840" height="204" aria-label="Upcoming beats and tempo"></canvas>
+      </div>
       <div id="loadoutHud"><span id="equipped"></span><i id="recovery"></i></div>
       <div id="health"></div>
       <div id="dash"></div>
       <div id="mode"></div>
       <div id="hud">
-        <div id="scoreBox">
-          <span id="score"></span>
-          <span id="scorePop"></span>
-        </div>
+        <span id="score"></span>
         <span id="time"></span>
-        <div id="comboBox">
-          <div id="comboRow"><span id="combo"></span><span id="comboMult"></span></div>
-          <div id="comboMeter"><div id="comboFill"></div></div>
-          <div id="comboTag"></div>
-          <span id="kills"></span>
-        </div>
+        <span id="kills"></span>
       </div>
       <div id="bar"></div>
       <div id="feedback"></div>
@@ -953,7 +978,7 @@
         WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • 1–3 weapons<br />
         Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
         Airborne hits &amp; kills earn a <strong>3× AIR SCORE BOOSTER</strong>. Chain air slides for extra points.<br />
-        Keep landing steady hits to climb your combo multiplier (up to 4×). Switch weapons for <strong>+25% SWITCH</strong> bonuses &amp; faster combos!
+        Fill the combo wheel up to <strong>3×</strong> with steady hits and weapon switches!
       </div>
       <div id="settings">
         <label>Sensitivity<input id="sens" type="range" min="25" max="220" value="100" /></label>
