@@ -244,6 +244,7 @@ Object.assign(sandbox, {
   beatReady: (now) => now + 0.32,
   state: 'play',
   slideUntil: 0,
+  slideStarted: -1,
   lastShot: -10,
   kick: 0,
   kills: 0,
@@ -285,11 +286,22 @@ assert.equal(visibleHands.length, 1)
 assert.equal(visibleHands[0].name, 'pager_Pistol')
 assert.equal(api.playerLegsGroup.visible, false, 'Legs stay hidden when standing level')
 
-// Sliding reveals first-person legs kicking forward
+// Micro ground slide-jump-dash (<65ms) must NOT flash-pop legs into frame.
+sandbox.slideStarted = 10.02
 sandbox.slideUntil = 12
 api.poseWeapon(10.05, false, { phase: 0.3 })
-assert.equal(api.playerLegsGroup.visible, true, 'Legs appear during slide')
+assert.equal(api.playerLegsGroup.visible, false, 'Micro ground slide-dash-jump should not flash legs')
+
+// Committed slide (>65ms) glides legs smoothly into view, and weapon roll damps smoothly instead of snapping.
+const rollBefore = api.weapon.rotation.z
+api.poseWeapon(10.12, false, { phase: 0.35 })
+assert.equal(api.playerLegsGroup.visible, true, 'Committed slide reveals legs')
+assert.ok(
+  api.weapon.rotation.z < rollBefore - 0.05 && api.weapon.rotation.z > rollBefore - 0.35,
+  'Weapon slide roll should damp smoothly rather than hard-snapping 0.42 rad in one frame',
+)
 sandbox.slideUntil = 0
+sandbox.slideStarted = -1
 sandbox.pitch = -0.7
 api.poseWeapon(10.5, false, { phase: 0.4 })
 assert.equal(api.playerLegsGroup.visible, true, 'Legs appear when looking down')

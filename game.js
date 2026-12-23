@@ -832,6 +832,8 @@ const hudPrev = {
   airkill: null,
   ring: '',
   speed: '',
+  motionTag: '',
+  motionTagUntil: -1,
   skipHidden: null,
   mode: null,
   crossScale: -1,
@@ -864,6 +866,8 @@ function resetHudCache() {
   hudPrev.airkill = null
   hudPrev.ring = ''
   hudPrev.speed = ''
+  hudPrev.motionTag = ''
+  hudPrev.motionTagUntil = -1
   hudPrev.skipHidden = null
   hudPrev.mode = null
   hudPrev.crossScale = -1
@@ -1047,7 +1051,20 @@ function update(now, frameTiming = null) {
     hudPrev.ring = ringVal
     hud.cross.style.setProperty('--ring', ringVal)
   }
-  const speedText = Math.round(velocity.length()) + ' M/S' + motionLabel(now)
+  const rawMotionTag = motionLabel(now)
+  const tagPriority = rawMotionTag.includes('AIR SLIDE') ? 2 : rawMotionTag ? 1 : 0
+  const prevPriority = hudPrev.motionTag.includes('AIR SLIDE') ? 2 : hudPrev.motionTag ? 1 : 0
+  if (
+    rawMotionTag === hudPrev.motionTag ||
+    now >= hudPrev.motionTagUntil ||
+    tagPriority > prevPriority
+  ) {
+    if (rawMotionTag !== hudPrev.motionTag) {
+      hudPrev.motionTag = rawMotionTag
+      hudPrev.motionTagUntil = now + 0.16
+    }
+  }
+  const speedText = Math.round(velocity.length()) + ' M/S' + hudPrev.motionTag
   if (speedText !== hudPrev.speed) {
     hudPrev.speed = speedText
     hud.speed.textContent = speedText

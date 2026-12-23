@@ -48,6 +48,10 @@ let flourishDuration = 1.08
 let _legSlideBlend = 0
 let _legAirBlend = 0
 let _legLastTime = undefined
+let _legPrevSliding = false
+let _legSlideHoldUntil = -10
+let _weaponSlideRoll = 0
+let _weaponLastTime = undefined
 function activeCharacterId() {
   if (typeof casting !== 'undefined' && typeof casting.current === 'function') {
     return casting.current()
@@ -746,18 +750,37 @@ function posePlayerLegs(t, timing = null) {
   if (!legs || typeof player === 'undefined') {
     playerLegsGroup.visible = false
     _legLastTime = undefined
+    _legPrevSliding = false
+    _legSlideHoldUntil = -10
+    _legSlideBlend = 0
     return
   }
   const dt = _legLastTime === undefined ? 0.016 : clamp(t - _legLastTime, 0, 0.08)
   _legLastTime = t
   const sliding = t < slideUntil
   const airNow = typeof grounded !== 'undefined' && !grounded
-  const blendRate = 1 - Math.exp(-dt * 14)
-  _legSlideBlend += ((sliding ? 1 : 0) - _legSlideBlend) * blendRate
-  _legAirBlend += ((airNow ? 1 : 0) - _legAirBlend) * (1 - Math.exp(-dt * 11))
+
+  // If a slide gets jump-cancelled right after starting, only carry a smooth follow-through
+  // when the leg has already entered frame; skip micro-blips (< 65ms ground slide-dash-jumps)
+  // so quick slide-jump-dashes never flash a leg in the corner.
+  if (_legPrevSliding && !sliding && airNow && _legSlideBlend > 0.28) {
+    _legSlideHoldUntil = Math.max(_legSlideHoldUntil, t + 0.16)
+  }
+  _legPrevSliding = sliding
+
+  const slideAge =
+    typeof slideStarted === 'number' && slideStarted >= 0 ? Math.max(0, t - slideStarted) : 1
+  const legWantSlide =
+    (sliding && (airNow || slideAge >= 0.065 || _legSlideBlend > 0.18)) || t < _legSlideHoldUntil
+
+  // Smooth asymmetric damping: crisp rise once committed, silky ease-out so it never snaps.
+  const rate = legWantSlide ? 11.5 : 7.5
+  _legSlideBlend += ((legWantSlide ? 1 : 0) - _legSlideBlend) * (1 - Math.exp(-dt * rate))
+  if (!legWantSlide && _legSlideBlend < 0.004) _legSlideBlend = 0
+  _legAirBlend += ((airNow ? 1 : 0) - _legAirBlend) * (1 - Math.exp(-dt * 10))
 
   const pitchNow = typeof pitch === 'number' ? pitch : 0
-  const showLegs = _legSlideBlend > 0.02 || pitchNow < -0.22
+  const showLegs = _legSlideBlend > 0.005 || pitchNow < -0.22
   playerLegsGroup.visible = showLegs
   if (!showLegs) return
 
@@ -783,7 +806,11 @@ function poseWeapon(t, menu, timing = null) {
   const hidden = menu || state !== 'play'
   weapon.visible = !hidden
   posePlayerLegs(t, timing)
-  if (hidden) return
+  if (hidden) {
+    _weaponLastTime = undefined
+    _weaponSlideRoll = 0
+    return
+  }
   const gun = arsenal[selected],
     guitar = selected === 1,
     sub = selected === 2
@@ -828,7 +855,16 @@ function poseWeapon(t, menu, timing = null) {
     _lastRecoveryScale = recVal
     recovery.style.transform = 'scaleX(' + recVal + ')'
   }
-  const roll = state === 'play' && t < slideUntil ? 0.42 : 0
+  const targetRoll = state === 'play' && t < slideUntil ? 0.42 : 0
+  const wDt = _weaponLastTime === undefined ? 0 : t - _weaponLastTime
+  _weaponLastTime = t
+  if (wDt <= 0 || wDt > 0.25) {
+    _weaponSlideRoll = targetRoll
+  } else {
+    const rollRate = targetRoll > _weaponSlideRoll ? 12 : 8.5
+    _weaponSlideRoll += (targetRoll - _weaponSlideRoll) * (1 - Math.exp(-wDt * rollRate))
+  }
+  const roll = _weaponSlideRoll
   if (guitar) {
     const duration = Math.min(SLASH_SWING_DURATION, (gun.recovery ?? gun.delay) + 0.04)
     const u = elapsed >= 0 && elapsed < duration ? elapsed / duration : 1

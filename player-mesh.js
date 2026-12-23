@@ -387,7 +387,9 @@ function playerLegsMesh(characterId) {
   }
 
   mesh.pose = ({ slide = 0, stride = 0, strideAmp = 0, air = 0, roll = 0, beat = 0 } = {}) => {
-    const s = Math.min(1, Math.max(0, slide))
+    const rawS = Math.min(1, Math.max(0, slide))
+    // Smooth S-curve so the leg glides cleanly up from below the bottom edge and back down.
+    const s = rawS * rawS * (3 - 2 * rawS)
     const a = Math.min(1, Math.max(0, air)) * (1 - s)
     const walkSwing = Math.sin(stride) * strideAmp * (1 - s) * (1 - a * 0.7)
     const liftL = Math.max(0, Math.cos(stride)) * strideAmp * (1 - s) * (1 - a)
@@ -395,8 +397,9 @@ function playerLegsMesh(characterId) {
 
     if (hips) {
       hips.position.copy(hips.userData.restPos)
-      // Keep hips slightly behind camera center when upright, then scoop forward for slide kick.
-      hips.position.y += -0.40 * s + 0.02 * Math.abs(walkSwing)
+      // Tuck smoothly below the viewport edge during entry/exit so the boot never pops in mid-frame.
+      const tuck = Math.sin(Math.PI * rawS) * 0.16
+      hips.position.y += -0.40 * s - tuck + 0.02 * Math.abs(walkSwing)
       hips.position.z += 0.14 * (1 - s) - 0.12 * s
       hips.position.x += -0.04 * s
       applyRot(hips, hipsAx, 0.06 * s, 0.12 * s, roll * 1.4 * s)
