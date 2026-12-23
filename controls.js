@@ -1,5 +1,6 @@
 const levels = [
   {
+    id: 'easy',
     name: 'Easy',
     hp: 8,
     cap: 7,
@@ -12,6 +13,7 @@ const levels = [
     attackPace: 0.82,
   },
   {
+    id: 'normal',
     name: 'Normal',
     hp: 6,
     cap: 11,
@@ -24,6 +26,7 @@ const levels = [
     attackPace: 1,
   },
   {
+    id: 'hard',
     name: 'Hard',
     hp: 4,
     cap: 15,
@@ -43,6 +46,7 @@ let level = levels[1]
 for (const opt of levels) {
   const button = document.createElement('button')
   button.textContent = opt.name
+  button.setAttribute('data-difficulty', opt.id)
   button.setAttribute('aria-pressed', opt === level)
   button.onclick = () => {
     level = opt
@@ -177,6 +181,7 @@ onkeydown = (e) => {
     return
   }
   if (e.code === 'Escape' && !e.repeat) {
+    if (document.querySelector?.('dialog[open]')) return
     if (state === 'play') pause()
     else if (state === 'pause') resume()
   } else if (state === 'play') {

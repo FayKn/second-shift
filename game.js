@@ -50,8 +50,121 @@ async function playMusic() {
     else previewFailed(error)
   }
 }
-music.volume = 0.71
-$('#volume').oninput = (e) => (music.volume = e.target.value / 100)
+const SETTINGS_STORAGE = 'second-shift.settings.v1'
+const DEFAULT_SETTINGS = {
+  volume: 71,
+  sfxVolume: 80,
+  sens: 100,
+  offset: 0,
+  showFps: false,
+}
+let sfxVolume = DEFAULT_SETTINGS.sfxVolume / 100
+let showFps = DEFAULT_SETTINGS.showFps
+let fpsFrames = 0
+let fpsAnchor = 0
+music.volume = DEFAULT_SETTINGS.volume / 100
+
+function readSettingsInputs() {
+  const vol = clamp(Math.round(Number($('#volume').value) || 0), 0, 100)
+  const sfx = clamp(Math.round(Number($('#sfxVolume').value) || 0), 0, 100)
+  const sens = clamp(Math.round(Number($('#sens').value) || DEFAULT_SETTINGS.sens), 25, 220)
+  const rawOffset = Number($('#offset').value)
+  const offset = Number.isFinite(rawOffset) ? clamp(Math.round(rawOffset), -150, 150) : 0
+  const fps = Boolean($('#showFps').checked)
+  return { volume: vol, sfxVolume: sfx, sens, offset, showFps: fps }
+}
+function applySettings({ save = false } = {}) {
+  const cfg = readSettingsInputs()
+  music.volume = cfg.volume / 100
+  if (typeof osuPreview !== 'undefined') osuPreview.volume = music.volume
+  sfxVolume = cfg.sfxVolume / 100
+  showFps = cfg.showFps
+  $('#volumeValue').textContent = cfg.volume + '%'
+  $('#sfxVolumeValue').textContent = cfg.sfxVolume + '%'
+  $('#sensValue').textContent = cfg.sens + '%'
+  $('#offsetRange').value = String(cfg.offset)
+  const fpsEl = $('#fpsCounter')
+  if (fpsEl) {
+    fpsEl.hidden = !showFps
+    if (!showFps) {
+      fpsFrames = 0
+      fpsAnchor = 0
+    }
+  }
+  const togglePill = $('#settingsDialog .toggle-pill')
+  if (togglePill) togglePill.textContent = showFps ? 'ON' : 'OFF'
+  if (save) {
+    try {
+      localStorage.setItem(SETTINGS_STORAGE, JSON.stringify(cfg))
+    } catch {}
+  }
+}
+function loadSettings() {
+  let saved = null
+  try {
+    saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE))
+  } catch {}
+  const cfg = {
+    volume:
+      typeof saved?.volume === 'number' && Number.isFinite(saved.volume)
+        ? clamp(Math.round(saved.volume), 0, 100)
+        : DEFAULT_SETTINGS.volume,
+    sfxVolume:
+      typeof saved?.sfxVolume === 'number' && Number.isFinite(saved.sfxVolume)
+        ? clamp(Math.round(saved.sfxVolume), 0, 100)
+        : DEFAULT_SETTINGS.sfxVolume,
+    sens:
+      typeof saved?.sens === 'number' && Number.isFinite(saved.sens)
+        ? clamp(Math.round(saved.sens), 25, 220)
+        : DEFAULT_SETTINGS.sens,
+    offset:
+      typeof saved?.offset === 'number' && Number.isFinite(saved.offset)
+        ? clamp(Math.round(saved.offset), -150, 150)
+        : DEFAULT_SETTINGS.offset,
+    showFps: typeof saved?.showFps === 'boolean' ? saved.showFps : DEFAULT_SETTINGS.showFps,
+  }
+  $('#volume').value = String(cfg.volume)
+  $('#sfxVolume').value = String(cfg.sfxVolume)
+  $('#sens').value = String(cfg.sens)
+  $('#offset').value = String(cfg.offset)
+  $('#offsetRange').value = String(cfg.offset)
+  $('#showFps').checked = cfg.showFps
+  applySettings()
+}
+function openSettingsModal() {
+  applySettings()
+  const dialog = $('#settingsDialog')
+  if (!dialog.open) dialog.showModal()
+  $('#closeSettings')?.focus()
+}
+$('#volume').oninput = () => applySettings({ save: true })
+$('#sfxVolume').oninput = () => applySettings({ save: true })
+$('#sens').oninput = () => applySettings({ save: true })
+$('#offset').oninput = () => applySettings({ save: true })
+$('#offset').onchange = () => {
+  const raw = Number($('#offset').value)
+  $('#offset').value = String(Number.isFinite(raw) ? clamp(Math.round(raw), -150, 150) : 0)
+  applySettings({ save: true })
+}
+$('#offsetRange').oninput = (e) => {
+  $('#offset').value = e.target.value
+  applySettings({ save: true })
+}
+$('#showFps').onchange = () => applySettings({ save: true })
+$('#openSettings').onclick = openSettingsModal
+$('#pauseSettings').onclick = openSettingsModal
+$('#closeSettings').onclick = () => $('#settingsDialog').close()
+$('#settingsDone').onclick = () => $('#settingsDialog').close()
+$('#resetSettings').onclick = () => {
+  $('#volume').value = String(DEFAULT_SETTINGS.volume)
+  $('#sfxVolume').value = String(DEFAULT_SETTINGS.sfxVolume)
+  $('#sens').value = String(DEFAULT_SETTINGS.sens)
+  $('#offset').value = String(DEFAULT_SETTINGS.offset)
+  $('#offsetRange').value = String(DEFAULT_SETTINGS.offset)
+  $('#showFps').checked = DEFAULT_SETTINGS.showFps
+  applySettings({ save: true })
+}
+loadSettings()
 camera.rotation.order = 'YXZ'
 function resize() {
   const w = innerWidth,
@@ -80,7 +193,7 @@ document.onfullscreenchange = () =>
   ($('#full').textContent = document.fullscreenElement ? 'Exit fullscreen' : '⛶ Fullscreen')
 let ac
 function replayAttack(now, weaponIndex) {
-  if (!beatBuffer || !ac || music.volume === 0 || music.muted) return
+  if (!beatBuffer || !ac || sfxVolume === 0 || music.muted) return
   const { delta } = playhead(now)
   // The song offset moves the grid within the recording. Device latency
   // changes input grading only and must never move the sampled transient.
@@ -93,16 +206,17 @@ function replayAttack(now, weaponIndex) {
     weaponIndex,
     ac.currentTime,
     delta,
-    music.volume,
+    sfxVolume,
   )
 }
 function sound(freq) {
+  if (!ac || sfxVolume === 0 || music.muted) return
   const o = ac.createOscillator(),
     v = ac.createGain()
   o.type = 'triangle'
   o.frequency.value = freq
   o.frequency.exponentialRampToValueAtTime(45, ac.currentTime + 0.11)
-  v.gain.value = 0.32
+  v.gain.value = 0.32 * sfxVolume
   v.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.15)
   o.connect(v).connect(ac.destination)
   o.start()
@@ -117,7 +231,7 @@ function onCombatHit(info) {
   hitmarkKill = info.kills > 0
   hitmarkAir = info.airborne
   if (info.kills && info.airborne) airKillUntil = info.now + 0.22
-  if (ac && !music.muted) combatAudio(ac, ac.destination, ac.currentTime, music.volume, info)
+  if (ac && sfxVolume > 0 && !music.muted) combatAudio(ac, ac.destination, ac.currentTime, sfxVolume, info)
 }
 function mode(s) {
   state = s
@@ -125,11 +239,13 @@ function mode(s) {
   keys.clear()
   mouseFiring = false
   const menu = s === 'menu'
+  const keepHud = s === 'pause' || s === 'end'
   $('#menu').hidden = $('#tools').hidden = !menu
   hero.visible = menu
   weapon.visible = !menu
   debris.forEach((o) => (o.visible = menu))
-  $('#game').hidden = s !== 'play'
+  $('#game').hidden = !keepHud && s !== 'play'
+  $('#game').classList.toggle('overlay-hud', keepHud)
   if (s !== 'play') $('#skipPrompt').hidden = true
   $('#overlay').hidden = menu || s === 'play'
   document.body.className = s === 'play' ? 'active' : ''
@@ -212,18 +328,20 @@ $('#play').onclick = start
 function stop(title, pause = false) {
   pauseMusic()
   mode(pause ? 'pause' : 'end')
+  displayScore = points || 0
+  const scoreEl = $('#score')
+  if (scoreEl) {
+    scoreEl.textContent = String(Math.round(displayScore)).padStart(6, '0')
+    scoreEl.classList.remove('bump', 'air-bump')
+  }
+  const killsEl = $('#kills')
+  if (killsEl) killsEl.textContent = (kills || 0) + ' KILLS'
   $('#overlay h2').textContent = title
-  $('#overlay p').textContent =
-    arena.spec.name +
-    '　 /　 ' +
-    level.name +
-    '　 /　 ' +
-    tracks[index].name +
-    '　 /　 ' +
-    points +
-    ' PTS　 /　 ' +
-    kills +
-    ' KILLS'
+  $('#overlayArena').textContent = arena.spec.name
+  $('#overlayTrack').textContent = tracks[index].name
+  const diffEl = $('#overlayDiff')
+  diffEl.textContent = level.name
+  diffEl.setAttribute('data-difficulty', level.id)
   const activeMods = typeof activeModifiers === 'function' ? activeModifiers() : []
   $('#breakdown').textContent =
     beatHits +
@@ -651,6 +769,16 @@ function update(now) {
 const showTempo = phoneDisplay(arsenal[0].mesh)
 mode('menu')
 renderer.setAnimationLoop((ms) => {
+  if (showFps) {
+    if (!fpsAnchor) fpsAnchor = ms
+    fpsFrames++
+    const span = ms - fpsAnchor
+    if (span >= 350) {
+      $('#fpsCounter').textContent = Math.round((fpsFrames * 1000) / span) + ' FPS'
+      fpsFrames = 0
+      fpsAnchor = ms
+    }
+  }
   if (previewCrew(ms)) return
   const menu = state === 'menu',
     now = songTime(),

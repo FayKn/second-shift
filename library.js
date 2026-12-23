@@ -782,7 +782,8 @@ function toggleOsuPreview(item, btn, row) {
   row.classList.add('playing')
   btn.setAttribute('aria-pressed', 'true')
   btn.innerHTML = stopIconSvg
-  osuPreview.volume = (Number($('#volume').value) || 71) / 100
+  const previewVol = Number($('#volume').value)
+  osuPreview.volume = (Number.isFinite(previewVol) ? previewVol : 71) / 100
   osuPreview.src = item.preview
   osuPreview.play().catch(() => {
     if (osuPreviewId === item.id) stopOsuPreview()
