@@ -594,7 +594,7 @@
         align-items: center;
       }
       #editor #save,
-      #libraryBar #import {
+      #libraryBar #manage {
         background: var(--red);
       }
       #editor #save {
@@ -666,7 +666,7 @@
         <div class="label" id="trackHeading">Track library <span id="trackCount"></span></div>
         <div id="libraryBar">
           <input type="search" id="search" placeholder="Search title or BPM" aria-label="Search tracks" />
-          <button id="edit" hidden>Edit</button><button id="import">+ Import</button>
+          <button id="manage" aria-haspopup="dialog">Manage</button>
           <input hidden type="file" id="audioFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" />
         </div>
         <div role="status" id="libraryStatus"></div>
@@ -719,6 +719,46 @@
         <button class="close" id="closeMaps">BACK ×</button>
       </div>
       <div id="courses"></div>
+    </dialog>
+    <dialog id="manager" class="picker" aria-labelledby="manageHeading">
+      <div class="heading">
+        <div>
+          <h2 id="manageHeading">Manage <em>tracks</em></h2>
+          <p>Import new audio files or select imported tracks to delete them together.</p>
+        </div>
+        <button type="button" class="close" id="closeManager">BACK ×</button>
+      </div>
+      <section id="manageImport" aria-label="Import tracks">
+        <div class="manage-section-head">
+          <span class="label">Import</span>
+        </div>
+        <div class="manage-import-actions">
+          <button type="button" id="import">+ Import audio file</button>
+          <span class="manage-hint">MP3, WAV, OGG, M4A, or FLAC (at least 8 seconds)</span>
+        </div>
+      </section>
+      <section id="manageLibrary" aria-label="Imported tracks">
+        <div class="manage-toolbar">
+          <label class="manage-check-all">
+            <input type="checkbox" id="selectAllTracks" />
+            <span>Select all</span>
+          </label>
+          <input
+            type="search"
+            id="manageSearch"
+            placeholder="Filter imported tracks"
+            aria-label="Filter imported tracks"
+          />
+          <span id="manageCount" class="manage-count"></span>
+        </div>
+        <div id="manageList" role="list"></div>
+        <div id="manageEmpty" hidden></div>
+      </section>
+      <p id="manageStatus" role="status"></p>
+      <div id="manageActions">
+        <span id="manageSummary"></span>
+        <button type="button" id="deleteSelected" disabled>Delete selected</button>
+      </div>
     </dialog>
     <dialog id="editor" aria-labelledby="editorTitle">
       <form id="songForm">

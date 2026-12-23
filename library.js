@@ -42,6 +42,25 @@ function saveSong(id, metadata, file) {
     }
   })
 }
+function deleteSongs(ids) {
+  if (!ids.length) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['songs', 'audio'], 'readwrite')
+    tx.oncomplete = resolve
+    tx.onabort = () => reject(tx.error)
+    const songs = tx.objectStore('songs')
+    const audio = tx.objectStore('audio')
+    for (const id of ids) {
+      songs.delete(id)
+      audio.delete(id)
+    }
+  })
+}
+function formatDuration(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
+}
+const wrenchSvg =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>'
 let previewWave
 function trackWave(chart) {
   const bars = document.createElement('i')
@@ -66,38 +85,49 @@ function renderList() {
   const list = $('#list'),
     q = $('#search').value.toLowerCase().trim()
   list.replaceChildren()
-  tracks.forEach(({ name, bpm, chart }, i) => {
+  tracks.forEach((track, i) => {
+    const { name, bpm, chart } = track
     if (!name.toLowerCase().includes(q) && !String(bpm).includes(q)) return
+    const selected = i === index
+    const row = document.createElement('div')
+    row.className = 'row' + (selected ? ' selected' : '')
     const btn = document.createElement('button')
-    btn.className = 'row' + (i === index ? ' selected' : '')
+    btn.type = 'button'
+    btn.className = 'row-main'
     btn.title = name
-    btn.setAttribute('aria-pressed', i === index)
+    btn.setAttribute('aria-pressed', selected)
     for (const [tag, text] of [
       ['span', String(i + 1).padStart(2, '0')],
       ['b', name],
       ['small', bpm + ' BPM'],
-      [
-        'time',
-        Math.floor(chart.duration / 60) +
-          ':' +
-          String(Math.floor(chart.duration % 60)).padStart(2, '0'),
-      ],
+      ['time', formatDuration(chart.duration)],
     ]) {
       const label = document.createElement(tag)
       label.textContent = text
       btn.append(label)
       if (tag === 'b') {
         const wave = trackWave(chart)
-        if (i === index) previewWave = wave
+        if (selected) previewWave = wave
         btn.append(wave)
       }
     }
     btn.onclick = () => select(i)
-    list.append(btn)
+    row.append(btn)
+    if (selected) {
+      const editBtn = document.createElement('button')
+      editBtn.type = 'button'
+      editBtn.id = 'edit'
+      editBtn.className = 'row-edit'
+      editBtn.title = 'Edit track'
+      editBtn.setAttribute('aria-label', 'Edit ' + name)
+      editBtn.innerHTML = wrenchSvg
+      editBtn.onclick = () => editSong(tracks[i])
+      row.append(editBtn)
+    }
+    list.append(row)
   })
   $('#trackCount').textContent = String(list.children.length).padStart(2, '0')
   if (!list.children.length) list.textContent = 'No matching tracks'
-  $('#edit').hidden = !list.querySelector('.selected')
   $('#play').title = tracks[index].name
   $('#play').disabled = !list.querySelector('.selected') || !music.getAttribute('src')
 }
@@ -305,6 +335,7 @@ function loadLibrary() {
         }
       }
       renderList()
+      if (manager.open) renderManager()
     })
     .catch(() => {
       db = null
@@ -398,7 +429,200 @@ editor.onclose = () => {
   startPreview()
 }
 $('#cancel').onclick = () => editor.close()
-$('#edit').onclick = () => editSong(tracks[index])
+const manager = $('#manager')
+const manageSelection = new Set()
+let confirmMassDelete = false,
+  managing = false
+function removableTracks() {
+  return tracks
+    .map((track, i) => ({ track, index: i }))
+    .filter(({ track }) => !track.url)
+}
+function filteredRemovableTracks() {
+  const q = $('#manageSearch').value.toLowerCase().trim()
+  return removableTracks().filter(
+    ({ track }) => !q || track.name.toLowerCase().includes(q) || String(track.bpm).includes(q),
+  )
+}
+function updateManageControls() {
+  const all = removableTracks()
+  const visible = filteredRemovableTracks()
+  const valid = new Set(all.map(({ track }) => track))
+  for (const t of [...manageSelection]) {
+    if (!valid.has(t)) manageSelection.delete(t)
+  }
+  const visibleSelected = visible.filter(({ track }) => manageSelection.has(track)).length
+  const totalSelected = manageSelection.size
+  if (!totalSelected) confirmMassDelete = false
+
+  const checkAll = $('#selectAllTracks')
+  checkAll.disabled = !visible.length || managing
+  checkAll.checked = visible.length > 0 && visibleSelected === visible.length
+  checkAll.indeterminate = visibleSelected > 0 && visibleSelected < visible.length
+
+  $('#manageCount').textContent =
+    all.length === visible.length
+      ? all.length + ' imported'
+      : visible.length + ' / ' + all.length + ' imported'
+
+  const del = $('#deleteSelected')
+  del.disabled = !totalSelected || managing
+  del.classList.toggle('confirming', confirmMassDelete && totalSelected > 0)
+  if (!totalSelected) {
+    del.textContent = 'Delete selected'
+  } else if (confirmMassDelete) {
+    del.textContent = 'Confirm delete (' + totalSelected + ')'
+  } else {
+    del.textContent = 'Delete ' + totalSelected + (totalSelected === 1 ? ' track' : ' tracks')
+  }
+
+  const summary = $('#manageSummary')
+  if (confirmMassDelete && totalSelected) {
+    summary.textContent =
+      'Click again to permanently remove ' +
+      totalSelected +
+      (totalSelected === 1 ? ' track.' : ' tracks.')
+  } else if (totalSelected) {
+    summary.textContent = totalSelected + ' of ' + all.length + ' imported tracks selected'
+  } else {
+    summary.textContent =
+      all.length +
+      (all.length === 1 ? ' imported track' : ' imported tracks') +
+      ' · ' +
+      builtinCount +
+      ' built-in kept'
+  }
+}
+function renderManager() {
+  const all = removableTracks()
+  const visible = filteredRemovableTracks()
+  const list = $('#manageList')
+  const empty = $('#manageEmpty')
+  list.replaceChildren()
+  $('#manageSearch').disabled = !all.length
+  if (!all.length) {
+    list.hidden = true
+    empty.hidden = false
+    empty.textContent =
+      'No imported tracks yet. Built-in tracks (' + builtinCount + ') stay in the library.'
+  } else if (!visible.length) {
+    list.hidden = true
+    empty.hidden = false
+    empty.textContent = 'No imported tracks match your filter.'
+  } else {
+    list.hidden = false
+    empty.hidden = true
+    for (const { track, index: i } of visible) {
+      const checked = manageSelection.has(track)
+      const row = document.createElement('label')
+      row.className = 'manage-row' + (checked ? ' checked' : '')
+      row.setAttribute('role', 'listitem')
+      const box = document.createElement('input')
+      box.type = 'checkbox'
+      box.className = 'manage-check'
+      box.checked = checked
+      box.onchange = () => {
+        if (box.checked) manageSelection.add(track)
+        else manageSelection.delete(track)
+        row.classList.toggle('checked', box.checked)
+        confirmMassDelete = false
+        $('#manageStatus').textContent = ''
+        updateManageControls()
+      }
+      const num = document.createElement('span')
+      num.className = 'manage-num'
+      num.textContent = String(i + 1).padStart(2, '0')
+      const title = document.createElement('b')
+      title.textContent = track.name
+      title.title = track.name
+      const bpm = document.createElement('small')
+      bpm.textContent = track.bpm + ' BPM'
+      const time = document.createElement('time')
+      time.textContent = formatDuration(track.chart.duration)
+      row.append(box, num, title, bpm, time)
+      list.append(row)
+    }
+  }
+  updateManageControls()
+}
+function openManager() {
+  manageSelection.clear()
+  confirmMassDelete = false
+  $('#manageSearch').value = ''
+  $('#manageStatus').textContent = ''
+  renderManager()
+  manager.showModal()
+  $('#closeManager').focus()
+}
+manager.oncancel = (e) => {
+  if (managing) e.preventDefault()
+}
+manager.onclose = () => {
+  manageSelection.clear()
+  confirmMassDelete = false
+}
+$('#manage').onclick = openManager
+$('#closeManager').onclick = () => {
+  if (!managing) manager.close()
+}
+$('#manageSearch').oninput = () => {
+  confirmMassDelete = false
+  renderManager()
+}
+$('#selectAllTracks').onchange = (e) => {
+  const checked = e.target.checked
+  for (const { track } of filteredRemovableTracks()) {
+    if (checked) manageSelection.add(track)
+    else manageSelection.delete(track)
+  }
+  confirmMassDelete = false
+  $('#manageStatus').textContent = ''
+  renderManager()
+}
+$('#deleteSelected').onclick = async () => {
+  if (managing) return
+  const targets = tracks.filter((t) => !t.url && manageSelection.has(t))
+  if (!targets.length) return
+  if (!confirmMassDelete) {
+    confirmMassDelete = true
+    updateManageControls()
+    return
+  }
+  managing = true
+  manager.inert = true
+  updateManageControls()
+  try {
+    const storedIds = targets.filter((t) => !t.file && t.id).map((t) => t.id)
+    if (storedIds.length) {
+      if (!db) throw new Error('Storage unavailable')
+      await deleteSongs(storedIds)
+    }
+    const targetSet = new Set(targets)
+    const activeTrack = tracks[index]
+    const previousIndex = index
+    for (let i = tracks.length - 1; i >= builtinCount; i--) {
+      if (targetSet.has(tracks[i])) tracks.splice(i, 1)
+    }
+    manageSelection.clear()
+    confirmMassDelete = false
+    const count = targets.length
+    $('#manageStatus').textContent = 'Removed ' + count + (count === 1 ? ' track.' : ' tracks.')
+    const activePos = tracks.indexOf(activeTrack)
+    if (activePos !== -1) {
+      index = activePos
+      renderList()
+    } else {
+      select(Math.max(0, Math.min(previousIndex, tracks.length - 1)))
+    }
+  } catch {
+    confirmMassDelete = false
+    $('#manageStatus').textContent = 'Could not remove selected tracks.'
+  } finally {
+    managing = false
+    manager.inert = false
+    renderManager()
+  }
+}
 $('#import').onclick = () => $('#audioFile').click()
 async function generateChart(buffer, hint = 0, knownTimes, algo = analyzerPicker.preferred) {
   // Decoding may preserve the original channel count even in a mono context.
@@ -440,7 +664,13 @@ $('#audioFile').onchange = async (e) => {
   const file = e.target.files[0]
   if (!file) return
   e.target.value = ''
+  const fromManager = manager.open
   $('#libraryStatus').textContent = 'Finding the beat…'
+  if (fromManager) {
+    managing = true
+    manager.inert = true
+    $('#manageStatus').textContent = 'Finding the beat…'
+  }
   $('#menu').inert = $('#tools').inert = true
   pauseMusic()
   try {
@@ -454,6 +684,12 @@ $('#audioFile').onchange = async (e) => {
     const chart = await generateChart(buffer)
     validateChart(chart, buffer.duration)
     $('#libraryStatus').textContent = ''
+    if (fromManager) {
+      $('#manageStatus').textContent = ''
+      managing = false
+      manager.inert = false
+      manager.close()
+    }
     editSong({
       file: audio,
       decoded: buffer,
@@ -463,11 +699,16 @@ $('#audioFile').onchange = async (e) => {
       offset: 0,
     })
   } catch (err) {
-    $('#libraryStatus').textContent =
+    const message =
       err.name === 'Error' ? err.message : 'Cannot decode file. Try MP3 or WAV.'
+    $('#libraryStatus').textContent = message
+    if (fromManager) $('#manageStatus').textContent = message
   } finally {
+    managing = false
+    manager.inert = false
     $('#menu').inert = $('#tools').inert = false
     renderList()
+    if (manager.open) updateManageControls()
     startPreview()
   }
 }
