@@ -244,6 +244,7 @@ async function enrichImport(song, buffer) {
       buffer,
       0,
       song.chart.beats.map((b) => b.time),
+      song.chart.analyzer || 'v1',
     )
     if (tracks.includes(song)) restoreAnalysis(song.chart, result)
   } catch {
@@ -306,6 +307,64 @@ function loadLibrary() {
 let previewUrl, editing
 const editor = $('#editor'),
   sample = $('#sample')
+const analyzerPicker = (() => {
+  const key = 'second-shift.analyzer.v1'
+  const byId = (id) => ANALYZERS.find((a) => a.id === id)
+  let preferred = 'v2',
+    active = preferred
+  try {
+    const saved = localStorage.getItem(key)
+    if (byId(saved)) preferred = active = saved
+  } catch {}
+  const steps = ANALYZERS.map(() => {
+    const tick = document.createElement('i')
+    $('#algoSteps').append(tick)
+    return tick
+  })
+  function show(id) {
+    const entry = byId(id) ?? ANALYZERS[0]
+    active = entry.id
+    $('#algoName').textContent = entry.name
+    $('#algoPicker').title = entry.summary
+    steps.forEach((s, i) => s.classList.toggle('current', ANALYZERS[i].id === active))
+  }
+  function cycle(step) {
+    const i = ANALYZERS.findIndex((a) => a.id === active)
+    const next = ANALYZERS[(i + ANALYZERS.length + step) % ANALYZERS.length]
+    preferred = next.id
+    try {
+      localStorage.setItem(key, preferred)
+    } catch {}
+    show(preferred)
+  }
+  $('#prevAlgo').onclick = () => cycle(-1)
+  $('#nextAlgo').onclick = () => cycle(1)
+  $('#algoPicker').addEventListener(
+    'wheel',
+    (e) => {
+      if (!e.deltaY) return
+      e.preventDefault()
+      cycle(Math.sign(e.deltaY))
+    },
+    { passive: false },
+  )
+  show(preferred)
+  return {
+    get preferred() {
+      return preferred
+    },
+    get active() {
+      return active
+    },
+    label(id = active) {
+      return (byId(id) ?? ANALYZERS[0]).name
+    },
+    forChart(chart) {
+      show(byId(chart?.analyzer)?.id ?? preferred)
+    },
+    cycle,
+  }
+})()
 function editSong(track) {
   editing = track
   draft = { ...track, duration: track.chart.duration }
@@ -313,6 +372,7 @@ function editSong(track) {
   $('#songName').value = track.name
   $('#analysisTools').hidden = !!track.url
   $('#tempoHint').value = ''
+  analyzerPicker.forChart(track.chart)
   displayChart()
   $('#phase').value = Math.round(track.offset * 1000)
   $('#remove').hidden = !track.id || !!track.url
@@ -333,7 +393,7 @@ editor.onclose = () => {
 $('#cancel').onclick = () => editor.close()
 $('#edit').onclick = () => editSong(tracks[index])
 $('#import').onclick = () => $('#audioFile').click()
-async function generateChart(buffer, hint = 0, knownTimes) {
+async function generateChart(buffer, hint = 0, knownTimes, algo = analyzerPicker.preferred) {
   // Decoding may preserve the original channel count even in a mono context.
   const samples = new Float32Array(buffer.length)
   for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -345,7 +405,7 @@ async function generateChart(buffer, hint = 0, knownTimes) {
     analyzeSong.toString() +
     `
 onmessage=({data})=>{
- try{postMessage({chart:analyzeSong(data.samples,data.rate,data.knownTimes,data.hint)})}
+ try{postMessage({chart:analyzeSong(data.samples,data.rate,data.knownTimes,data.hint,data.algo)})}
  catch(error){postMessage({error:error.message})}
  }`
   const url = URL.createObjectURL(new Blob([program], { type: 'text/javascript' }))
@@ -354,13 +414,15 @@ onmessage=({data})=>{
     try {
       worker = new Worker(url)
     } catch {
-      return analyzeSong(samples, buffer.sampleRate, knownTimes, hint)
+      return analyzeSong(samples, buffer.sampleRate, knownTimes, hint, algo)
     }
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) =>
         data.error ? reject(new Error(data.error)) : resolve(data.chart)
       worker.onerror = () => reject(new Error('Audio analysis failed.'))
-      worker.postMessage({ samples, rate: buffer.sampleRate, hint, knownTimes }, [samples.buffer])
+      worker.postMessage({ samples, rate: buffer.sampleRate, hint, knownTimes, algo }, [
+        samples.buffer,
+      ])
     })
   } finally {
     worker?.terminate()
@@ -499,11 +561,12 @@ function editorAction(action) {
 $('#analysisTools').onsubmit = editorAction(async (target) => {
   if (target.url) return
   const hint = Number($('#tempoHint').value)
+  const algo = analyzerPicker.active
   const session = draft
   const active = () => editor.open && draft === session
   const note = $('#importNote')
   sample.pause()
-  note.textContent = 'Finding the drum pulse…'
+  note.textContent = 'Analyzing with ' + analyzerPicker.label(algo) + '…'
   try {
     const file = target.file ?? (await readStore('audio', target.id))
     if (!active()) return
@@ -511,7 +574,7 @@ $('#analysisTools').onsubmit = editorAction(async (target) => {
     const decoder = new OfflineAudioContext(1, 1, 22050)
     const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
     if (!active()) return
-    const chart = await generateChart(buffer, hint)
+    const chart = await generateChart(buffer, hint, undefined, algo)
     if (!active()) return
     validateChart(chart, buffer.duration)
     chart.visuals = customized().visuals
@@ -519,7 +582,9 @@ $('#analysisTools').onsubmit = editorAction(async (target) => {
     draft.chart = chart
     displayChart()
     note.textContent =
-      'Preview the new beats and spawns. Save replaces the old chart, including custom cues.'
+      'Preview the new beats and spawns (' +
+      analyzerPicker.label(algo) +
+      '). Save replaces the old chart, including custom cues.'
   } catch (error) {
     if (active()) note.textContent = 'Analysis failed. ' + error.message
   }

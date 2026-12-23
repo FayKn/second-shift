@@ -629,13 +629,13 @@
         <div role="status" id="libraryStatus"></div>
         <div id="list"></div>
       </section>
-      <section id="playerPicker" aria-label="Player">
-        <button id="prevPlayer" aria-label="Previous player">‹</button>
+      <section id="playerPicker" class="stepper" aria-label="Player">
+        <button id="prevPlayer" class="stepper-prev" aria-label="Previous player">‹</button>
         <div aria-live="polite">
-          <b id="playerName"></b>
-          <div id="playerSteps" aria-hidden="true"></div>
+          <b id="playerName" class="stepper-name"></b>
+          <div id="playerSteps" class="stepper-steps" aria-hidden="true"></div>
         </div>
-        <button id="nextPlayer" aria-label="Next player">›</button>
+        <button id="nextPlayer" class="stepper-next" aria-label="Next player">›</button>
       </section>
       <div id="mystery" hidden aria-hidden="true">?</div>
       <section id="setup" aria-label="Run setup">
@@ -679,7 +679,17 @@
     </dialog>
     <dialog id="editor" aria-labelledby="editorTitle">
       <form id="songForm">
-        <h2 id="editorTitle">Track timing</h2>
+        <div class="editor-head">
+          <h2 id="editorTitle">Track timing</h2>
+          <div id="algoPicker" class="stepper" role="group" aria-label="Beat generator">
+            <button type="button" id="prevAlgo" class="stepper-prev" aria-label="Previous beat generator">‹</button>
+            <div aria-live="polite">
+              <b id="algoName" class="stepper-name"></b>
+              <div id="algoSteps" class="stepper-steps" aria-hidden="true"></div>
+            </div>
+            <button type="button" id="nextAlgo" class="stepper-next" aria-label="Next beat generator">›</button>
+          </div>
+        </div>
         <label>Title<input id="songName" required maxlength="120" /></label>
         <div class="pair"><span id="summary"></span><i id="beatLight"></i></div>
         <canvas id="graph" aria-label="Track energy and beats. Click to seek."></canvas>

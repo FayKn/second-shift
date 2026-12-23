@@ -247,28 +247,24 @@ h1 {
 #play span {
   font: bold min(5vh, 4.2vw) Arial;
 }
-#playerPicker {
-  position: absolute;
-  left: 55%;
-  bottom: 5vh;
-  transform: translateX(-50%);
+.stepper {
   display: flex;
   align-items: center;
   gap: 0.42vh;
   text-align: center;
   color: white;
 }
-#playerPicker > * {
+.stepper > * {
   background: #101827;
   transform: skewX(-8deg);
   height: 7.6vh;
 }
-#playerPicker button {
+.stepper button {
   width: min(6.7vh, 5vw);
   font: 0/1 sans-serif;
   padding: 0;
 }
-#playerPicker button::before {
+.stepper button::before {
   content: '';
   display: inline-block;
   width: 1.55vh;
@@ -277,34 +273,91 @@ h1 {
   border-right: 0.45vh solid;
   transform: skewX(8deg) translateX(12%) rotate(-135deg);
 }
-#playerPicker #nextPlayer::before {
+.stepper .stepper-next::before {
   transform: skewX(8deg) translateX(-12%) rotate(45deg);
 }
-#playerPicker button:hover {
+.stepper button:hover {
   background: var(--red);
 }
-#playerPicker > div {
+.stepper > div {
   width: min(18vh, 14vw);
   display: grid;
   align-content: center;
   gap: 0.64vh;
 }
-#playerName {
+.stepper .stepper-name {
   font: min(3.25vh, 2.7vw) / 1 fast;
   text-transform: uppercase;
 }
-#playerSteps {
+.stepper .stepper-steps {
   display: flex;
   gap: 0.4vh;
   justify-content: center;
 }
-#playerSteps i {
+.stepper .stepper-steps i {
   width: 1.28vh;
   height: 0.34vh;
   background: #637285;
 }
-#playerSteps i.current {
+.stepper .stepper-steps i.current {
   background: #4ef5fc;
+}
+#playerPicker {
+  position: absolute;
+  left: 55%;
+  bottom: 5vh;
+  transform: translateX(-50%);
+}
+#editor .editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.4vh;
+  margin: 0 0 2.4vh;
+}
+#editor .editor-head h2 {
+  margin: 0;
+}
+#editor #algoPicker {
+  flex-shrink: 0;
+}
+#editor #algoPicker > * {
+  height: 5.2vh;
+}
+#editor #algoPicker button {
+  width: 4.4vh;
+  font: 0/1 sans-serif;
+  padding: 0;
+  text-transform: none;
+}
+#editor #algoPicker button::before {
+  width: 1.1vh;
+  height: 1.1vh;
+  border-top-width: 0.34vh;
+  border-right-width: 0.34vh;
+}
+#editor #algoPicker button:hover {
+  background: var(--red);
+  filter: none;
+}
+#editor #algoPicker > div {
+  width: auto;
+  min-width: 16.5vh;
+  padding: 0 1.4vh;
+  gap: 0.45vh;
+}
+#editor #algoPicker .stepper-name {
+  font: 2.3vh / 1 fast;
+  white-space: nowrap;
+}
+#editor #algoPicker .stepper-steps i {
+  width: 1.5vh;
+  height: 0.28vh;
+}
+@media (max-width: 560px) {
+  #editor .editor-head {
+    flex-wrap: wrap;
+  }
 }
 #mystery {
   position: absolute;

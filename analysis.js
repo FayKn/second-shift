@@ -1,8 +1,23 @@
 // Plain data in and out so the same analyzer works offline, in the browser
 // and in the soundtrack build. Time measurements in the chart are seconds.
-function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
+var ANALYZERS = [
+  {
+    id: 'v1',
+    name: 'V1 Classic',
+    summary: 'Classic 3-band drum transient tracker',
+  },
+  {
+    id: 'v2',
+    name: 'V2 Spectral',
+    summary: 'STFT + HPSS harmonic/percussive & vocal-aware beat and cue generator',
+  },
+]
+
+function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
   if (hint !== 0 && !(Number.isFinite(hint) && hint >= 60 && hint <= 300))
     throw new RangeError('Use a tempo guide between 60 and 300 BPM or 0 for automatic timing.')
+  if (algo !== 'v1' && algo !== 'v2') throw new RangeError('Unknown analyzer: ' + algo)
+  if (algo === 'v2') return analyzeSpectral(samples, sampleRate, knownTimes, hint)
   const fps = 200,
     hop = sampleRate / fps,
     count = Math.floor(samples.length / hop),
@@ -521,6 +536,7 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
   const brightness = beats.reduce((sum, b) => sum + b.treble, 0) / beats.length
   return {
     version: 1,
+    analyzer: 'v1',
     duration,
     percussion,
     bassEnvelope,
@@ -528,14 +544,966 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0) {
     cues,
     visuals: { accent: brightness > 0.46 ? '#ff3460' : '#00cede', lift: 1, pulse: 1 },
   }
+
+  // V2: STFT log-mel spectrogram + median-filter HPSS + vocal/riff-aware SuperFlux.
+  // Kept inside analyzeSong so analyzeSong.toString() stays self-contained in Web Workers.
+  function analyzeSpectral(samples, sampleRate, knownTimes, hint) {
+    const fps = 200,
+      hop = sampleRate / fps,
+      count = Math.floor(samples.length / hop),
+      duration = samples.length / sampleRate
+    const series = () => new Float32Array(count)
+    const bass = series(),
+      lowPower = series(),
+      body = series(),
+      treble = series(),
+      energy = series(),
+      tdFlux = series()
+    const alpha = 1 - Math.exp((-2 * Math.PI * 165) / sampleRate),
+      beta = 1 - Math.exp((-2 * Math.PI * 3200) / sampleRate),
+      dcRate = 1 - Math.exp((-2 * Math.PI * 20) / sampleRate)
+    let low = 0,
+      filtered = 0,
+      dc = 0,
+      mid = 0,
+      mean = 0.02
+    for (let i = 0; i < count; i++) {
+      let b = 0,
+        h = 0,
+        e = 0
+      const from = Math.floor(i * hop),
+        to = Math.floor((i + 1) * hop)
+      for (let j = from; j < to; j++) {
+        const x = samples[j]
+        low += alpha * (x - low)
+        filtered += alpha * (low - filtered)
+        dc += dcRate * (filtered - dc)
+        lowPower[i] += (filtered - dc) ** 2 / hop
+        mid += beta * (x - mid)
+        b += low * low
+        body[i] += (mid - low) ** 2 / hop
+        h += (x - mid) ** 2
+        e += x * x
+      }
+      body[i] = Math.sqrt(body[i])
+      bass[i] = Math.sqrt(b / hop)
+      treble[i] = Math.sqrt(h / hop)
+      energy[i] = Math.sqrt(e / hop)
+      mean += 0.035 * (energy[i] - mean)
+      const inc = (arr) => Math.max(0, arr[i] - (arr[i - 1] || 0))
+      tdFlux[i] = (0.65 * inc(bass) + inc(energy) + 1.2 * inc(treble)) / (0.055 + mean)
+    }
+
+    function percentile(seq, p) {
+      if (!seq.length) return 0.001
+      const copy = ArrayBuffer.isView(seq)
+        ? seq.slice().sort()
+        : seq.slice().sort((a, b) => a - b)
+      return Math.max(0.001, copy[Math.min(copy.length - 1, Math.floor(copy.length * p))] || 0)
+    }
+
+    // --- Stage 1: STFT + 36-band log-mel spectrogram at 100 fps (10 ms hop) ---
+    const stftFps = 100,
+      stftHop = sampleRate / stftFps,
+      stftCount = Math.max(1, Math.floor(samples.length / stftHop))
+    const fftSize = sampleRate > 28000 ? 1024 : 512,
+      half = fftSize >> 1,
+      numBands = 36
+    const win = new Float32Array(fftSize)
+    for (let n = 0; n < fftSize; n++)
+      win[n] = 0.5 * (1 - Math.cos((2 * Math.PI * n) / (fftSize - 1)))
+    const bitRev = new Uint16Array(fftSize)
+    const bits = Math.round(Math.log2(fftSize))
+    for (let i = 0; i < fftSize; i++) {
+      let r = 0,
+        v = i
+      for (let b = 0; b < bits; b++) {
+        r = (r << 1) | (v & 1)
+        v >>= 1
+      }
+      bitRev[i] = r
+    }
+    const cosT = new Float32Array(half),
+      sinT = new Float32Array(half)
+    for (let i = 0; i < half; i++) {
+      const ang = (-2 * Math.PI * i) / fftSize
+      cosT[i] = Math.cos(ang)
+      sinT[i] = Math.sin(ang)
+    }
+
+    // Build sparse triangular mel filterbank covering 30 Hz .. min(11 kHz, Nyquist).
+    const hzToMel = (f) => 2595 * Math.log10(1 + f / 700)
+    const melToHz = (m) => 700 * (10 ** (m / 2595) - 1)
+    const fMin = 30,
+      fMax = Math.min(11000, sampleRate * 0.495)
+    const melMin = hzToMel(fMin),
+      melMax = hzToMel(fMax)
+    const edgeHz = new Float32Array(numBands + 2)
+    for (let b = 0; b < numBands + 2; b++)
+      edgeHz[b] = melToHz(melMin + ((melMax - melMin) * b) / (numBands + 1))
+    const bandHz = new Float32Array(numBands)
+    const bandBins = []
+    const bandWeights = []
+    const binHz = sampleRate / fftSize
+    for (let b = 0; b < numBands; b++) {
+      const fL = edgeHz[b],
+        fC = edgeHz[b + 1],
+        fR = edgeHz[b + 2]
+      bandHz[b] = fC
+      const bL = Math.max(1, Math.floor(fL / binHz))
+      const bR = Math.min(half, Math.ceil(fR / binHz))
+      const idxs = [],
+        ws = []
+      let wSum = 0
+      for (let k = bL; k <= bR; k++) {
+        const f = k * binHz
+        let w = 0
+        if (f >= fL && f <= fC) w = (f - fL) / Math.max(1e-6, fC - fL)
+        else if (f > fC && f <= fR) w = (fR - f) / Math.max(1e-6, fR - fC)
+        if (w > 0) {
+          idxs.push(k)
+          ws.push(w)
+          wSum += w
+        }
+      }
+      if (!idxs.length) {
+        const k = Math.max(1, Math.min(half, Math.round(fC / binHz)))
+        idxs.push(k)
+        ws.push(1)
+        wSum = 1
+      }
+      for (let m = 0; m < ws.length; m++) ws[m] /= wSum
+      bandBins.push(idxs)
+      bandWeights.push(ws)
+    }
+
+    const melSpec = new Float32Array(stftCount * numBands)
+    const re = new Float32Array(fftSize),
+      im = new Float32Array(fftSize),
+      mag2 = new Float32Array(half + 1)
+    const magScale = 1 / (fftSize * 0.25)
+    // Shift window slightly behind frame time so sharp attacks peak right at their onset.
+    const winPre = Math.floor(fftSize * 0.62)
+    for (let t = 0; t < stftCount; t++) {
+      const start = Math.round(t * stftHop) - winPre
+      for (let n = 0; n < fftSize; n++) {
+        const idx = start + n
+        const s = idx >= 0 && idx < samples.length ? samples[idx] * win[n] : 0
+        const r = bitRev[n]
+        re[r] = s
+        im[r] = 0
+      }
+      for (let size = 2; size <= fftSize; size <<= 1) {
+        const halfSize = size >> 1,
+          step = fftSize / size
+        for (let i = 0; i < fftSize; i += size) {
+          for (let k = 0; k < halfSize; k++) {
+            const p = i + k,
+              q = p + halfSize,
+              ti = k * step
+            const wRe = cosT[ti],
+              wIm = sinT[ti]
+            const tRe = wRe * re[q] - wIm * im[q]
+            const tIm = wRe * im[q] + wIm * re[q]
+            re[q] = re[p] - tRe
+            im[q] = im[p] - tIm
+            re[p] += tRe
+            im[p] += tIm
+          }
+        }
+      }
+      for (let k = 1; k <= half; k++) mag2[k] = (re[k] * re[k] + im[k] * im[k]) * magScale * magScale
+      const row = t * numBands
+      for (let b = 0; b < numBands; b++) {
+        const idxs = bandBins[b],
+          ws = bandWeights[b]
+        let sum = 0
+        for (let m = 0; m < idxs.length; m++) sum += mag2[idxs[m]] * ws[m]
+        melSpec[row + b] = Math.log1p(12 * Math.sqrt(sum))
+      }
+    }
+
+    // --- Stage 2: Fast Median-Filter HPSS (Harmonic/Percussive Separation) ---
+    // Horizontal median (130 ms) isolates sustained harmonic/vocal/guitar energy;
+    // vertical median (7 mel bands) isolates broadband percussive attacks.
+    const harmSpec = new Float32Array(stftCount * numBands)
+    const percSpec = new Float32Array(stftCount * numBands)
+    const hRad = 6,
+      pRad = 3
+    const hScratch = new Float32Array(2 * hRad + 1)
+    const pScratch = new Float32Array(2 * pRad + 1)
+    function medianOf(arr, len) {
+      for (let i = 1; i < len; i++) {
+        const v = arr[i]
+        let j = i - 1
+        while (j >= 0 && arr[j] > v) {
+          arr[j + 1] = arr[j]
+          j--
+        }
+        arr[j + 1] = v
+      }
+      return arr[len >> 1]
+    }
+    // Pass 1: horizontal median -> store temporarily in harmSpec.
+    for (let b = 0; b < numBands; b++) {
+      for (let t = 0; t < stftCount; t++) {
+        const lo = Math.max(0, t - hRad),
+          hi = Math.min(stftCount - 1, t + hRad)
+        let n = 0
+        for (let k = lo; k <= hi; k++) hScratch[n++] = melSpec[k * numBands + b]
+        harmSpec[t * numBands + b] = medianOf(hScratch, n)
+      }
+    }
+    // Pass 2: vertical median + soft Wiener masking into harmSpec & percSpec.
+    for (let t = 0; t < stftCount; t++) {
+      const row = t * numBands
+      for (let b = 0; b < numBands; b++) {
+        const lo = Math.max(0, b - pRad),
+          hi = Math.min(numBands - 1, b + pRad)
+        let n = 0
+        for (let k = lo; k <= hi; k++) pScratch[n++] = melSpec[row + k]
+        const pMed = medianOf(pScratch, n)
+        const hMed = harmSpec[row + b]
+        const h2 = hMed * hMed,
+          p2 = pMed * pMed,
+          denom = h2 + p2 + 1e-12
+        const s = melSpec[row + b]
+        harmSpec[row + b] = s * (h2 / denom)
+        percSpec[row + b] = s * (p2 / denom)
+      }
+    }
+
+    // --- Stage 3: Sub-band Percussive & Vocal/Harmonic SuperFlux ---
+    const bandRange = (loHz, hiHz) => {
+      let lo = numBands - 1,
+        hi = 0
+      for (let b = 0; b < numBands; b++) {
+        if (bandHz[b] >= loHz && b < lo) lo = b
+        if (bandHz[b] <= hiHz && b > hi) hi = b
+      }
+      return [lo, Math.max(lo, hi)]
+    }
+    const [kickLo, kickHi] = bandRange(32, 165)
+    const [snBodyLo, snBodyHi] = bandRange(155, 480)
+    const [snCrackLo, snCrackHi] = bandRange(1350, 6200)
+    const [midLo, midHi] = bandRange(165, 2900)
+    const [hatLo, hatHi] = bandRange(4700, 11000)
+    const [vocLo, vocHi] = bandRange(240, 3600)
+    const [chordLo, chordHi] = bandRange(90, 2400)
+
+    const pKick100 = new Float32Array(stftCount)
+    const pSnBody100 = new Float32Array(stftCount)
+    const pSnCrack100 = new Float32Array(stftCount)
+    const pMid100 = new Float32Array(stftCount)
+    const pHat100 = new Float32Array(stftCount)
+    const pAll100 = new Float32Array(stftCount)
+    const vocFlux100 = new Float32Array(stftCount)
+    const chordFlux100 = new Float32Array(stftCount)
+    const vocPres100 = new Float32Array(stftCount)
+    const harmE100 = new Float32Array(stftCount)
+    const percE100 = new Float32Array(stftCount)
+
+    for (let t = 1; t < stftCount; t++) {
+      const row = t * numBands
+      const prev1 = (t - 1) * numBands
+      const prev2 = Math.max(0, t - 2) * numBands
+      let pk = 0,
+        psb = 0,
+        psc = 0,
+        pm = 0,
+        ph = 0,
+        pa = 0,
+        pe = 0
+      let vf = 0,
+        cf = 0,
+        vp = 0,
+        he = 0
+      for (let b = 0; b < numBands; b++) {
+        const pv = percSpec[row + b]
+        const hv = harmSpec[row + b]
+        pe += pv
+        he += hv
+        if (b >= vocLo && b <= vocHi) vp += hv
+        // Percussive positive spectral flux (compare against recent floor to keep crisp transients).
+        const pPrev = Math.max(percSpec[prev1 + b], 0.85 * percSpec[prev2 + b])
+        const pd = Math.max(0, pv - pPrev)
+        pa += pd
+        if (b >= kickLo && b <= kickHi) pk += pd
+        if (b >= snBodyLo && b <= snBodyHi) psb += pd
+        if (b >= snCrackLo && b <= snCrackHi) psc += pd
+        if (b >= midLo && b <= midHi) pm += pd
+        if (b >= hatLo && b <= hatHi) ph += pd
+        // Harmonic/Vocal SuperFlux: max-filter over b-1..b+1 in previous 2 frames
+        // to reject vocal vibrato while capturing syllable attacks, note & chord changes.
+        const bL = b > 0 ? b - 1 : b,
+          bR = b < numBands - 1 ? b + 1 : b
+        const hRef = Math.max(
+          harmSpec[prev1 + bL],
+          harmSpec[prev1 + b],
+          harmSpec[prev1 + bR],
+          harmSpec[prev2 + bL],
+          harmSpec[prev2 + b],
+          harmSpec[prev2 + bR],
+        )
+        const hd = Math.max(0, hv - hRef)
+        if (b >= vocLo && b <= vocHi) vf += hd
+        if (b >= chordLo && b <= chordHi) cf += hd
+      }
+      pKick100[t] = pk / (kickHi - kickLo + 1)
+      pSnBody100[t] = psb / (snBodyHi - snBodyLo + 1)
+      pSnCrack100[t] = psc / (snCrackHi - snCrackLo + 1)
+      pMid100[t] = pm / (midHi - midLo + 1)
+      pHat100[t] = ph / (hatHi - hatLo + 1)
+      pAll100[t] = pa / numBands
+      vocFlux100[t] = vf / (vocHi - vocLo + 1)
+      chordFlux100[t] = cf / (chordHi - chordLo + 1)
+      vocPres100[t] = vp / (vocHi - vocLo + 1)
+      harmE100[t] = he / numBands
+      percE100[t] = pe / numBands
+    }
+
+    // Upsample 100 fps spectral curves onto the 200 fps timeline.
+    function upsample(src) {
+      const dst = series()
+      for (let i = 0; i < count; i++) {
+        const pos = i * 0.5
+        const k = Math.min(src.length - 1, Math.floor(pos))
+        const k2 = Math.min(src.length - 1, k + 1)
+        dst[i] = src[k] + (src[k2] - src[k]) * (pos - k)
+      }
+      return dst
+    }
+    const pKick = upsample(pKick100)
+    const pSnBody = upsample(pSnBody100)
+    const pSnCrack = upsample(pSnCrack100)
+    const pMid = upsample(pMid100)
+    const pHat = upsample(pHat100)
+    const pAll = upsample(pAll100)
+    const vocFlux = upsample(vocFlux100)
+    const chordFlux = upsample(chordFlux100)
+    const vocPres = upsample(vocPres100)
+    const percE = upsample(percE100)
+
+    const energyRef = percentile(energy, 0.91),
+      bassRef = percentile(bass, 0.92),
+      highRef = percentile(treble, 0.92)
+    const kickRef = percentile(pKick, 0.96),
+      snBodyRef = percentile(pSnBody, 0.96),
+      snCrackRef = percentile(pSnCrack, 0.96),
+      hatRef = percentile(pHat, 0.96),
+      percRef = percentile(pAll, 0.95),
+      vocFluxRef = percentile(vocFlux, 0.95),
+      chordFluxRef = percentile(chordFlux, 0.95),
+      vocPresRef = percentile(vocPres, 0.92),
+      percERef = percentile(percE, 0.92),
+      tdFluxRef = percentile(tdFlux, 0.95)
+
+    // Local 2-second percussive vs harmonic activity for adaptive vocal/rock blending.
+    const localPerc = series(),
+      localHarm = series()
+    let lp = 0,
+      lh = 0
+    const winA = 2 * fps
+    for (let i = 0; i < count + winA; i++) {
+      if (i < count) {
+        lp += pAll[i] / percRef
+        lh += (0.65 * vocFlux[i]) / vocFluxRef + (0.35 * chordFlux[i]) / chordFluxRef
+      }
+      if (i >= winA) {
+        const out = i - winA
+        lp -= pAll[out] / percRef
+        lh -= (0.65 * vocFlux[out]) / vocFluxRef + (0.35 * chordFlux[out]) / chordFluxRef
+      }
+      const c = i - (winA >> 1)
+      if (c >= 0 && c < count) {
+        const n = Math.min(count, c + (winA >> 1)) - Math.max(0, c - (winA >> 1))
+        localPerc[c] = lp / Math.max(1, n)
+        localHarm[c] = lh / Math.max(1, n)
+      }
+    }
+    const localPercRef = percentile(localPerc, 0.85)
+    const localHarmRef = percentile(localHarm, 0.85)
+
+    // Combined onset curve (`flux`) blends HPSS percussive flux with adaptive vocal/chord SuperFlux
+    // plus a small 200 fps time-domain transient share for sharp 5 ms peak alignment.
+    const flux = series(),
+      novelty = series(),
+      vocalNovelty = series()
+    let fluxMean = 0.08
+    for (let i = 0; i < count; i++) {
+      const kN = pKick[i] / kickRef
+      const sbN = pSnBody[i] / snBodyRef
+      const scN = pSnCrack[i] / snCrackRef
+      const snN = Math.sqrt(Math.max(0, sbN * scN))
+      const hN = pHat[i] / hatRef
+      const pDrive = 0.42 * kN + 0.34 * snN + 0.16 * (pAll[i] / percRef) + 0.14 * hN
+      const vDrive = 0.65 * (vocFlux[i] / vocFluxRef) + 0.35 * (chordFlux[i] / chordFluxRef)
+      // When drums drop out locally but vocals/guitars are active, boost harmonic onsets.
+      const percActive = Math.min(1, localPerc[i] / (localPercRef * 0.55 + 1e-6))
+      const harmActive = Math.min(1, localHarm[i] / (localHarmRef * 0.55 + 1e-6))
+      const harmWeight = (0.14 + 0.56 * (1 - percActive)) * harmActive
+      const raw = pDrive + harmWeight * vDrive + 0.24 * (tdFlux[i] / tdFluxRef)
+      fluxMean += 0.025 * (raw - fluxMean)
+      flux[i] = raw / (0.35 + 0.65 * fluxMean)
+      vocalNovelty[i] = vDrive
+    }
+
+    const peaks = []
+    for (let i = 1; i < count - 1; i++) {
+      if (flux[i] < 0.22 || flux[i] < flux[i - 1] || flux[i] <= flux[i + 1]) continue
+      if (peaks.length && i - peaks.at(-1) < 7) {
+        if (flux[i] < flux[peaks.at(-1)]) continue
+        peaks.pop()
+      }
+      peaks.push(i)
+    }
+    for (const i of peaks) {
+      for (let j = -4; j <= 4; j++)
+        if (i + j >= 0 && i + j < count)
+          novelty[i + j] = Math.max(novelty[i + j], flux[i] * (1 - Math.abs(j) / 5))
+    }
+    if (!knownTimes && peaks.length < 5)
+      throw new Error('No clear attacks detected. Try a track with a stronger rhythm.')
+    const peakRef = percentile(
+      peaks.map((i) => flux[i]),
+      0.92,
+    )
+
+    // --- Stage 4: HPSS-cleaned drum & vocal-assisted pulse tracking ---
+    const drums = series(),
+      pulse = series(),
+      attacks = series()
+    const percussion = { kick: [], snare: [], hat: [] }
+    for (const i of peaks) {
+      let lowRise = 0,
+        midRise = 0,
+        highRise = 0,
+        floor = 0
+      for (let j = 0; j < 6; j++) {
+        const a = Math.max(0, i + j - 6),
+          b = Math.min(count - 1, i + j)
+        lowRise += Math.sqrt(lowPower[b]) - Math.sqrt(lowPower[a])
+        midRise += body[b] - body[a]
+        highRise += treble[b] - treble[a]
+        floor += energy[a]
+      }
+      const scale = 3 * energyRef + 0.45 * floor + 0.03
+      const tdLo = Math.max(0, lowRise / scale)
+      const tdMid = Math.max(0, midRise / scale)
+      const tdHi = Math.max(0, highRise / scale)
+
+      // Combine HPSS percussive sub-bands with time-domain transient verification.
+      const kSpec = pKick[i] / kickRef
+      const sbSpec = pSnBody[i] / snBodyRef
+      const scSpec = pSnCrack[i] / snCrackRef
+      const hSpec = pHat[i] / hatRef
+      const snareSpec = Math.sqrt(Math.max(0, sbSpec * scSpec))
+      const percActive = Math.min(1, localPerc[i] / (localPercRef * 0.5 + 1e-6))
+      const melSupport = (1 - percActive) * Math.min(2.2, vocalNovelty[i])
+
+      // Balanced kick + snare pulse so rock backbeats lock cleanly through distorted guitars.
+      const tdStrength = (1.5 * Math.max(0, lowRise) + Math.max(0, midRise)) / scale
+      const specStrength = 0.95 * kSpec + 0.95 * snareSpec + 0.35 * (pMid[i] / percRef)
+      const combined = 0.65 * Math.min(5, specStrength) ** 0.78 + 0.55 * Math.min(5, tdStrength) ** 0.75
+      attacks[i] = combined + 0.32 * melSupport + 0.05 * Math.min(2, flux[i])
+      const tdSnare = Math.max(0, Math.min(midRise, 2 * highRise)) / scale
+      drums[i] = combined + 1.45 * tdSnare + 0.9 * Math.min(3, snareSpec)
+
+      // Separate kick & snare cues using HPSS sub-bands + time-domain discrimination.
+      const kickScore =
+        0.65 * tdLo + 0.35 * Math.max(0, Math.min(2.5, kSpec) - 0.45) * 0.24 - 0.28 * tdHi - 0.1 * tdMid
+      const tdCrack = Math.min(1.7 * tdHi, 1.3 * (tdMid - 0.8 * tdHi)) - 0.18 * tdLo
+      const specCrack =
+        Math.max(0, Math.min(2.5, snareSpec) - 0.45) * 0.25 -
+        0.18 * Math.min(2, kSpec) * 0.22 -
+        0.14 * Math.min(2, hSpec) * 0.18
+      const snareScore = Math.max(tdCrack, 0.55 * Math.max(0, tdCrack) + 0.78 * specCrack)
+      if (kickScore > 0.06) percussion.kick.push([i / fps, kickScore])
+      if (snareScore > 0.065) percussion.snare.push([i / fps, snareScore])
+
+      for (let j = -5; j <= 5; j++)
+        if (i + j >= 0 && i + j < count)
+          pulse[i + j] = Math.max(pulse[i + j], attacks[i] * (1 - Math.abs(j) / 6))
+    }
+
+    // Hi-hat detection: combine treble transient rise with HPSS high-band percussive flux.
+    let before = 0,
+      after = treble[0] + treble[1] + treble[2]
+    for (let i = 0; i < count - 2; i++) {
+      const floor = before / 5
+      const rise = after / 3 - floor
+      const tdHat = rise > Math.max(0.003, 0.14 * highRef, 0.28 * floor) ? rise / (floor + 0.65 * highRef) : 0
+      const specHat = pHat[i] > 0.32 * hatRef && pHat[i] >= pHat[i - 1] && pHat[i] > pHat[i + 1] ? 0.75 * (pHat[i] / hatRef) : 0
+      const weight = Math.max(tdHat, specHat)
+      if (weight > 0) {
+        const last = percussion.hat.at(-1)
+        if (!last || i / fps - last[0] >= 0.055) percussion.hat.push([i / fps, weight])
+        else if (weight > last[1]) percussion.hat[percussion.hat.length - 1] = [i / fps, weight]
+      }
+      before += treble[i] - (treble[i - 5] || 0)
+      after += (treble[i + 3] || 0) - treble[i]
+    }
+
+    // Tempo tracking & DP beat tracker (same robust structure, fed by HPSS-cleaned curves).
+    const minLag = 40,
+      maxLag = 200,
+      windowStep = fps / 2
+    function tempoPath(pulse, attacks) {
+      const width = 2 * (maxLag - minLag) + 1
+      const path = []
+      let previous = new Float64Array(width),
+        winner = Math.round(2 * ((fps * 60) / (hint || 120) - minLag))
+      for (let center = 0; center < count; center += windowStep) {
+        const lo = Math.max(0, center - 650),
+          hi = Math.min(count, center + 650)
+        const corr = new Float32Array(4 * maxLag + 1)
+        const mass = new Float32Array(hi - lo + 1)
+        for (let i = lo; i < hi; i++) {
+          const w = 1 - (0.75 * Math.abs(i - center)) / 650
+          mass[i - lo + 1] = mass[i - lo] + w
+          if (!attacks[i]) continue
+          for (let d = minLag; d < Math.min(corr.length, hi - i); d++)
+            corr[d] += w * attacks[i] ** 2 * pulse[i + d] ** 2
+        }
+        for (let d = minLag; d < corr.length; d++)
+          corr[d] /= Math.max(mass[Math.max(0, hi - lo - d)], 0.5 * mass[hi - lo])
+        const scores = new Float64Array(width)
+        const parents = new Int16Array(width)
+        let peak = 0
+        for (let j = 0; j < width; j++) {
+          const lag = minLag + j / 2,
+            bpm = (fps * 60) / lag
+          const direct = corr[Math.round(lag)],
+            twice = corr[lag * 2]
+          const even = Math.max(twice, corr[4 * lag])
+          const evenlySpaced = Math.min(
+            1,
+            Math.min(direct, twice, corr[Math.round(3 * lag)]) / (even * 0.82 + 1e-8),
+          )
+          const prior = hint
+            ? Math.exp(-180 * Math.log(bpm / hint) ** 2)
+            : bpm > 165
+              ? 0.55 + 0.84 * evenlySpaced ** 4
+              : bpm < 82
+                ? 0.48
+                : 1
+          scores[j] =
+            prior *
+            ((hint ? 1e-6 : 0) +
+              direct +
+              0.78 * twice +
+              0.42 * corr[Math.round(3 * lag)] +
+              0.42 * corr[4 * lag])
+          peak = Math.max(peak, scores[j])
+        }
+        let next = winner
+        for (let j = 0; j < width; j++) {
+          let best = previous[winner] - 1.7
+          parents[j] = winner
+          for (let k = Math.max(0, j - 6); k <= Math.min(width - 1, j + 6); k++) {
+            const value = previous[k] - 0.045 * Math.abs(k - j)
+            if (value > best) {
+              best = value
+              parents[j] = k
+            }
+          }
+          scores[j] = best + (peak > 0 ? scores[j] / peak : 0)
+        }
+        for (let j = 0; j < width; j++) if (scores[j] > scores[next]) next = j
+        path.push(parents)
+        previous = scores
+        winner = next
+      }
+      const periods = new Float32Array(path.length)
+      for (let i = path.length - 1; i >= 0; i--) {
+        periods[i] = minLag + winner / 2
+        winner = path[i][winner]
+      }
+      return periods
+    }
+
+    function drumAnchor(periods, drums) {
+      const votes = new Uint32Array(2 * maxLag + 1)
+      for (const p of periods) votes[Math.round(p * 2)]++
+      let support = 0,
+        typical
+      for (let j = minLag * 2; j < votes.length; j++) {
+        let total = 0,
+          sum = 0
+        for (
+          let k = Math.round(j * 0.98);
+          k <= Math.min(votes.length - 1, Math.round(j * 1.02));
+          k++
+        ) {
+          total += votes[k]
+          sum += k * votes[k]
+        }
+        if (total > support) {
+          support = total
+          typical = sum / (2 * total)
+        }
+      }
+      if (support < periods.length * 0.55) return
+      const ref = percentile(
+        peaks.map((i) => drums[i]),
+        0.8,
+      )
+      const strong = peaks.filter((i) => drums[i] >= ref)
+      const stride = Math.max(1, Math.ceil(strong.length / 2000))
+      const bins = new Float64Array(64)
+      let best = 0,
+        period,
+        offset
+      const cycles = count / typical
+      for (let n = cycles * 0.975; n <= cycles * 1.025; n += 0.025) {
+        const p = count / n
+        bins.fill(0)
+        for (let a = 0; a < strong.length; a += stride) {
+          const i = strong[a]
+          bins[Math.round((i / p) * 64) & 63] += Math.min(3, drums[i] / ref)
+        }
+        for (let j = 0; j < 64; j++) {
+          let score = 0
+          for (let k = -3; k <= 3; k++) score += bins[(j + k) & 63] * (4 - Math.abs(k))
+          if (score > best) {
+            best = score
+            offset = (j * p) / 64
+            period = p
+          }
+        }
+      }
+      if (!period) return
+      const error = (i) => i - offset - Math.round((i - offset) / period) * period
+      const chunks = new Float32Array(Math.ceil(count / (fps * 8)))
+      for (const i of strong) {
+        if (Math.abs(error(i)) < Math.min(6, 0.08 * period)) chunks[Math.floor(i / (fps * 8))]++
+      }
+      if (chunks.filter((n) => n >= (0.28 * fps * 8) / period).length < 0.5 * chunks.length) return
+      return { period, error, ref }
+    }
+
+    function localChange(center, local, anchor, drums) {
+      const { period, error, ref } = anchor
+      const start = Math.max(0, center - 2 * fps),
+        end = Math.min(count, center + 2 * fps)
+      function coverage(first, step) {
+        let hits = 0,
+          steps = 0
+        for (let t = first; t < end; t += step) {
+          let value = 0
+          for (
+            let i = Math.max(0, Math.round(t) - 5);
+            i <= Math.min(count - 1, Math.round(t) + 5);
+            i++
+          )
+            if (drums[i] > value) value = drums[i]
+          hits += Math.min(1, value / ref)
+          steps++
+        }
+        return hits / steps
+      }
+      const first = start - error(start)
+      const baseline = coverage(first < start ? first + period : first, period)
+      if (Math.abs(local - period) < period * 0.015 && baseline > 0.25) return false
+      for (let t = start; t < start + local; t += 3) {
+        const rival = coverage(t, local)
+        if ((rival > 0.65 && rival > baseline + 0.3) || (baseline < 0.15 && rival > baseline + 0.25))
+          return true
+        if (rival > 0.98 && local < period * 0.95) return true
+      }
+      return false
+    }
+
+    function trackBeats() {
+      const periods = tempoPath(pulse, attacks)
+      const anchor = drumAnchor(periods, drums)
+      const anchored = new Uint8Array(periods.length)
+      if (anchor) {
+        anchored.fill(1)
+        const required = 3,
+          padding = (2 * fps) / windowStep
+        let run = 0
+        for (let j = 0; j < periods.length; j++) {
+          run = localChange(j * windowStep, periods[j], anchor, drums) ? run + 1 : 0
+          if (run >= required)
+            anchored.fill(0, Math.max(0, j + 1 - required - padding), j + 1 + padding)
+        }
+        for (let j = 0; j < periods.length; j++) if (anchored[j]) periods[j] = anchor.period
+      }
+      const pulseRef = percentile(
+        peaks.map((i) => attacks[i]),
+        0.92,
+      )
+      const path = new Int32Array(count),
+        scores = series()
+      const first = peaks.find((i) => attacks[i] > pulseRef * 0.25) ?? peaks[0]
+      for (let i = first; i < count; i++) {
+        const local = Math.min(periods.length - 1, Math.round(i / windowStep))
+        let best = 0,
+          pre = -1
+        for (const delta of [0, -1, 1, -2, 2, -3, 3]) {
+          const p = periods[local + delta]
+          if (!p || (delta !== 0 && p === periods[local])) continue
+          for (let d = Math.round(p * 0.9); d <= Math.min(i - first, p * 1.1); d++) {
+            const candidate = scores[i - d] - 55 * ((d - p) / p) ** 2 - 0.035 * Math.abs(delta)
+            if (candidate > best) {
+              pre = i - d
+              best = candidate
+            }
+          }
+        }
+        const accent = anchored[local]
+          ? Math.max(0, 1 - Math.abs(anchor.error(i)) / 7) *
+            (1 + Math.min(1.5, drums[i] / anchor.ref))
+          : Math.min(2, pulse[i] / pulseRef)
+        scores[i] = best + 0.065 + accent
+        path[i] = pre
+      }
+      let i = count - 1
+      for (let j = count - 2; j >= Math.max(first, count - periods.at(-1)); j--)
+        if (scores[j] > scores[i]) i = j
+      const times = []
+      while (i >= first) {
+        times.push(i / fps)
+        i = path[i]
+      }
+      return times.reverse()
+    }
+
+    const times = knownTimes ?? trackBeats()
+    const norm = (x, ref) => Math.min(1, Math.round((1000 * x) / ref) / 1000)
+
+    // Normalize percussion hits and snap near-coincident hits to the beat grid.
+    for (const key of Object.keys(percussion)) {
+      const hits = percussion[key]
+      const ref = Math.max(
+        0.15,
+        percentile(
+          hits.map((h) => h[1]),
+          0.94,
+        ),
+      )
+      const out = []
+      let b = 0
+      for (const [at, strength] of hits) {
+        const weight = norm(strength, ref)
+        if (weight < 0.2) continue
+        while (b + 1 < times.length && times[b + 1] + times[b] < 2 * at) b++
+        const time = Math.abs(times[b] - at) <= 0.025 ? Number(times[b].toFixed(5)) : at
+        const prev = out.at(-1)
+        if (!prev || time - prev[0] >= 0.055) out.push([time, weight])
+        else if (weight > prev[1]) out[out.length - 1] = [time, weight]
+      }
+      percussion[key] = out
+    }
+
+    // Bass envelope (identical physics to v1 so arena bass visuals & tests stay consistent).
+    const bassEnvelope = { level: [], hit: [] }
+    let reference = Math.max(0.015, energyRef * 0.8)
+    for (let frame = 0; frame < Math.ceil(duration * 50); frame++) {
+      let power = 0
+      for (let j = frame * 4 - 4; j < frame * 4 + 4; j++) power += lowPower[j] ?? 0
+      const rms = Math.sqrt(power / 8)
+      reference = Math.max(reference, rms * 0.8)
+      bassEnvelope.level.push(rms)
+    }
+    let level = 0,
+      hit = 0
+    for (let i = 0; i < bassEnvelope.level.length; i++) {
+      const rms = Math.min(1, bassEnvelope.level[i] / reference)
+      hit = Math.min(1, Math.max(hit * 0.77, (rms - level - 0.065) * 1.5))
+      level = Math.max(rms, level * 0.86)
+      bassEnvelope.level[i] = norm(level, 1)
+      bassEnvelope.hit.push(norm(hit, 1))
+    }
+
+    // --- Stage 5: Beat features + Vocal/Riff-Aware Sections & Cue Choreography ---
+    const vocalScore = new Float32Array(times.length)
+    const melodyPeak = new Float32Array(times.length)
+    const percLevel = new Float32Array(times.length)
+    const kickLevel = new Float32Array(times.length)
+    const snareLevel = new Float32Array(times.length)
+
+    const beats = times.map((time, i) => {
+      const at = Math.round(time * fps)
+      const end = Math.min(count, Math.round((times[i + 1] ?? duration) * fps))
+      let e = 0,
+        b = 0,
+        h = 0,
+        onset = 0,
+        atkCount = 0,
+        vPres = 0,
+        vPeak = 0,
+        pLvl = 0,
+        kMax = 0,
+        sMax = 0
+      for (let j = Math.max(0, at - 4); j < end; j++) {
+        if (j <= at + 6) {
+          onset = Math.max(onset, flux[j])
+          kMax = Math.max(kMax, pKick[j] / kickRef)
+          const sn = Math.sqrt(Math.max(0, (pSnBody[j] / snBodyRef) * (pSnCrack[j] / snCrackRef)))
+          sMax = Math.max(sMax, sn)
+        }
+        if (j < at) continue
+        if (novelty[j] === flux[j] && flux[j] > 0.28 * peakRef) atkCount++
+        e += energy[j]
+        b += bass[j]
+        h += treble[j]
+        vPres += vocPres[j]
+        pLvl += percE[j]
+        vPeak = Math.max(vPeak, vocalNovelty[j])
+      }
+      const span = Math.max(1, end - at)
+      vocalScore[i] = Math.min(1, vPres / span / vocPresRef)
+      melodyPeak[i] = Math.min(1, vPeak / 1.45)
+      percLevel[i] = Math.min(1, pLvl / span / percERef)
+      kickLevel[i] = Math.min(1, kMax / 1.2)
+      snareLevel[i] = Math.min(1, sMax / 1.2)
+      return {
+        time: Number(time.toFixed(5)),
+        energy: norm(e / span, energyRef),
+        bass: norm(b / span, bassRef),
+        treble: norm(h / span, highRef),
+        onset: norm(onset, peakRef),
+        density: norm(atkCount, span / 15),
+      }
+    })
+
+    const strikes = times.map((time) => {
+      const i = Math.round(time * fps)
+      let mx = 0
+      for (let j = Math.max(0, i - 4); j < Math.min(count, i + 5); j++)
+        if (drums[j] > mx) mx = drums[j]
+      return mx
+    })
+    const strikeRef = percentile(strikes, 0.8)
+
+    // Vocal/riff-aware drive: sustained pads have melodyPeak ~ 0, while active singing
+    // or lead guitar riffs keep drive high even when drums pull back.
+    const drive = times.map((_, i) =>
+      Math.max(Math.min(1, strikes[i] / strikeRef), 0.78 * melodyPeak[i]),
+    )
+    function sparseSection(i) {
+      if (knownTimes || strikeRef <= 0.001) return false
+      const lo = Math.max(0, i - 3),
+        hi = Math.min(times.length, i + 5)
+      let drumSum = 0,
+        melSum = 0
+      for (let k = lo; k < hi; k++) {
+        drumSum += Math.min(1, strikes[k] / strikeRef)
+        melSum += melodyPeak[k]
+      }
+      const len = Math.max(1, hi - lo)
+      // Truly sparse only when BOTH drums and melodic/vocal phrasing are quiet.
+      return drumSum < 0.3 * len && melSum < 0.38 * len
+    }
+
+    const avgField = (arr, i, step, width = 6) => {
+      let sum = 0
+      for (let j = 0; j < width; j++) {
+        const idx = Math.max(0, Math.min(arr.length - 1, i + step * j))
+        sum += arr[idx]
+      }
+      return sum / width
+    }
+    const energies = beats.map((b) => b.energy)
+    const cues = []
+    const lastUsed = {}
+    let last = -2
+    for (let i = 0; i < beats.length; i++) {
+      const beat = beats[i],
+        { time, energy, bass, treble, onset, density } = beat
+      const before = avgField(energies, i, -1, 6),
+        after = avgField(energies, i, 1, 6)
+      const driveBefore = avgField(drive, i, -1, 6),
+        driveAfter = avgField(drive, i, 1, 6)
+      const percAvg = avgField(percLevel, i, 1, 4)
+      const vocAvg = avgField(vocalScore, i, 1, 4)
+      const sparse = sparseSection(i)
+      beat.section =
+        sparse || after < 0.28
+          ? 'break'
+          : after - before > 0.095 || (driveAfter - driveBefore > 0.16 && after > 0.34)
+            ? 'build'
+            : after > 0.54 && (bass > 0.4 || percAvg > 0.54 || (vocAvg > 0.58 && driveAfter > 0.52))
+              ? 'drop'
+              : 'groove'
+      if (time < 1.8 || time > duration - 1 || energy < 0.045) continue
+      if (sparse) {
+        const other = i % 2 === 0 ? i + 1 : i - 1
+        if (
+          other >= 0 &&
+          other < strikes.length &&
+          (strikes[i] < strikes[other] || (other < i && strikes[i] === strikes[other]))
+        )
+          continue
+        if (
+          strikes[i] < 0.04 * strikeRef &&
+          (energy < 0.15 || time - last < 2 || (strikes[i + 1] ?? 0) >= 0.04 * strikeRef)
+        )
+          continue
+      }
+      const sectionBoost =
+        beat.section === 'drop' ? 0.12 : beat.section === 'build' ? 0.05 : beat.section === 'break' ? -0.1 : 0
+      const phraseAccent = Math.max(onset, 0.85 * melodyPeak[i], 0.9 * snareLevel[i])
+      const weight =
+        0.34 * energy +
+        0.24 * phraseAccent +
+        0.16 * density +
+        0.14 * Math.max(bass, kickLevel[i]) +
+        0.12 * vocalScore[i] +
+        sectionBoost
+      const minGap = Math.max(0.36, 1.32 - Math.min(0.96, Math.max(0, weight) * 1.38))
+      if (time - last < minGap) continue
+      const roles = {
+        Runner: 0.4 * energy + 0.34 * density + 0.22 * drive[i],
+        Charger: 0.46 * snareLevel[i] + 0.3 * onset + 0.2 * energy,
+        Drone: 0.48 * treble + 0.44 * vocalScore[i] + 0.14 * (1 - bass),
+        Shooter: 0.42 * melodyPeak[i] + 0.34 * density + 0.24 * treble,
+        Heavy: 0.72 * bass + 0.22 * kickLevel[i] + 0.08 * energy,
+      }
+      for (const name in roles) roles[name] -= Math.max(0, 1 - (time - (lastUsed[name] ?? -10)) / 3.8)
+      const type =
+        cues.length === 0 ? 'Runner' : Object.keys(roles).sort((a, b) => roles[b] - roles[a])[0]
+      lastUsed[type] = last = time
+      // Phrase-oriented bearing & depth: wide melodic flanks for vocals/bright riffs,
+      // centered anchors for heavy bass hits, sweeping cleanly every phrase.
+      const phraseSign = Math.floor(cues.length / 4) % 2 === 0 ? 1 : -1
+      const stepInPhrase = cues.length % 4
+      const spread =
+        type === 'Heavy'
+          ? Math.round(treble)
+          : Math.round(Math.min(2, 1.15 * treble + 0.95 * vocalScore[i]))
+      const dir = stepInPhrase === 0 ? 0 : stepInPhrase % 2 === 1 ? phraseSign : -phraseSign
+      const bearing = Math.max(-2, Math.min(2, dir * spread))
+      const depth =
+        type === 'Heavy' || type === 'Charger'
+          ? Math.max(0, Math.min(2, Math.round((1 - Math.max(bass, kickLevel[i])) * 1.4)))
+          : Math.max(0, Math.min(2, Math.round((0.45 + 0.55 * vocalScore[i] + 0.5 * (1 - bass)))))
+      cues.push({ time, type, bearing, depth })
+    }
+    if (!cues.length) throw new Error('No playable section found in this song.')
+    const brightness = beats.reduce((sum, b) => sum + b.treble, 0) / beats.length
+    return {
+      version: 1,
+      analyzer: 'v2',
+      duration,
+      percussion,
+      bassEnvelope,
+      beats,
+      cues,
+      visuals: { accent: brightness > 0.46 ? '#ff3460' : '#00cede', lift: 1, pulse: 1 },
+    }
+  }
 }
 
 // When composing the built-in tracks the exact beat locations are available.
 // Derive intensity and combat from the mixed PCM using the same feature pass.
 if (typeof process !== 'undefined' && typeof require === 'function' && require.main === module) {
   const input = require('fs').readFileSync(0)
-  const [rate, bpm, count] = process.argv.slice(2).map(Number)
+  const [rate, bpm, count] = process.argv.slice(2, 5).map(Number)
+  const algo = process.argv[5] || 'v1'
   const pcm = new Float32Array(input.buffer, input.byteOffset, input.byteLength / 4)
   const grid = Array.from({ length: count }, (_, i) => (60 * i) / bpm)
-  process.stdout.write(JSON.stringify(analyzeSong(pcm, rate, grid)))
+  process.stdout.write(JSON.stringify(analyzeSong(pcm, rate, grid, 0, algo)))
 }
