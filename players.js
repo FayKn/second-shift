@@ -56,6 +56,8 @@ const casting = (() => {
       1,
     )
   const castMaterial = solid(0x8cabc8)
+  const lockedMaterial = solid(0x05070c)
+  const playerCache = new Map()
   let shadowProjection, halfWidth
   const steps = ids.map(() => {
     const tick = document.createElement('i')
@@ -65,29 +67,32 @@ const casting = (() => {
   function show(id) {
     const locked = !unlocked.has(id)
     if (model?.name === id && model.userData.locked === locked) return
-    if (model) {
-      hero.remove(model, shade)
-      model.dispose()
+    if (model) hero.remove(model, shade)
+    let entry = playerCache.get(id)
+    if (!entry) {
+      const m = playerMesh(id)
+      m.geometry.computeBoundingBox()
+      const { min, max } = m.geometry.boundingBox
+      // Reserve room for the ends of the tails at the widest point of their swing.
+      const tails = !!m.skeleton.getBoneByName('Tail0_L')
+      const hw = Math.max(-min.x, max.x) + (tails ? 0.13 : 0.03)
+      const sp = projection(tails ? 1.55 : 0.42)
+      m.position.y = 0.086 - min.y
+      const s = new T.SkinnedMesh(m.geometry, castMaterial)
+      s.bindMode = T.DetachedBindMode
+      s.bind(m.skeleton, m.bindMatrix)
+      s.morphTargetInfluences = m.morphTargetInfluences
+      s.frustumCulled = false
+      s.matrixAutoUpdate = false
+      entry = { model: m, shade: s, halfWidth: hw, shadowProjection: sp, baseMaterial: m.material }
+      playerCache.set(id, entry)
     }
-    model = playerMesh(id)
+    model = entry.model
+    shade = entry.shade
+    halfWidth = entry.halfWidth
+    shadowProjection = entry.shadowProjection
     model.userData.locked = locked
-    if (locked) {
-      model.material.dispose()
-      model.material = solid(0x05070c)
-    }
-    model.geometry.computeBoundingBox()
-    const { min, max } = model.geometry.boundingBox
-    // Reserve room for the ends of the tails at the widest point of their swing.
-    const tails = !!model.skeleton.getBoneByName('Tail0_L')
-    halfWidth = Math.max(-min.x, max.x) + (tails ? 0.13 : 0.03)
-    shadowProjection = projection(tails ? 1.55 : 0.42)
-    model.position.y = 0.086 - min.y
-    shade = new T.SkinnedMesh(model.geometry, castMaterial)
-    shade.bindMode = T.DetachedBindMode
-    shade.bind(model.skeleton, model.bindMatrix)
-    shade.morphTargetInfluences = model.morphTargetInfluences
-    shade.frustumCulled = false
-    shade.matrixAutoUpdate = false
+    model.material = locked ? lockedMaterial : entry.baseMaterial
     hero.add(model, shade)
     $('#playerName').textContent = locked ? '???' : label(id)
     $('#mystery').hidden = !locked

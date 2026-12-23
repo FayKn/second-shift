@@ -143,30 +143,53 @@ const staff = (function (T, data) {
     roughness: 0.7,
   })
   const lights = new T.MeshBasicMaterial({ vertexColors: true, fog: false })
+  const tint = new T.Color()
   function assemble(node) {
     const group = new T.Group()
     group.name = node.name
     group.applyMatrix4(new T.Matrix4().set(...node.matrix))
-    for (const lit of [false, true]) {
-      const positions = [],
-        indices = [],
-        colors = []
-      for (const [key, [verts, triangles]] of Object.entries(node.parts)) {
-        const [hex, emits] = data.palette[key]
-        if (emits !== lit) continue
-        const base = positions.length / 3,
-          tint = new T.Color(hex)
-        positions.push(...verts)
-        for (let i = 0; i < verts.length; i += 3) colors.push(tint.r, tint.g, tint.b)
-        for (const idx of triangles) indices.push(base + idx)
+    const entries = Object.entries(node.parts)
+    if (entries.length) {
+      for (const lit of [false, true]) {
+        let totalVerts = 0,
+          totalIndices = 0
+        for (const [key, [verts, triangles]] of entries) {
+          if (data.palette[key][1] !== lit) continue
+          totalVerts += verts.length
+          totalIndices += triangles.length
+        }
+        if (!totalIndices) continue
+        const positions = new Float32Array(totalVerts)
+        const colors = new Uint8Array(totalVerts)
+        const indices =
+          totalVerts / 3 > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices)
+        let vOff = 0,
+          iOff = 0
+        for (const [key, [verts, triangles]] of entries) {
+          const [hex, emits] = data.palette[key]
+          if (emits !== lit) continue
+          const base = vOff / 3
+          tint.set(hex)
+          const r = Math.round(tint.r * 255)
+          const g = Math.round(tint.g * 255)
+          const b = Math.round(tint.b * 255)
+          for (let i = 0; i < verts.length; i += 3) {
+            positions[vOff] = verts[i]
+            positions[vOff + 1] = verts[i + 1]
+            positions[vOff + 2] = verts[i + 2]
+            colors[vOff] = r
+            colors[vOff + 1] = g
+            colors[vOff + 2] = b
+            vOff += 3
+          }
+          for (let i = 0; i < triangles.length; i++) indices[iOff++] = base + triangles[i]
+        }
+        const geometry = new T.BufferGeometry()
+        geometry.setAttribute('position', new T.BufferAttribute(positions, 3))
+        geometry.setAttribute('color', new T.BufferAttribute(colors, 3, true))
+        geometry.setIndex(new T.BufferAttribute(indices, 1))
+        group.add(new T.Mesh(geometry, lit ? lights : enamel))
       }
-      if (!indices.length) continue
-      const geometry = new T.BufferGeometry()
-      geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-      geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      geometry.setIndex(indices)
-      geometry.computeVertexNormals()
-      group.add(new T.Mesh(geometry, lit ? lights : enamel))
     }
     for (const child of node.children) group.add(assemble(child))
     return group
@@ -174,6 +197,9 @@ const staff = (function (T, data) {
   function model(id) {
     if (!templates.has(id)) templates.set(id, assemble(data.models['HR_' + id]))
     return templates.get(id).clone()
+  }
+  function warm(ids) {
+    for (const id of ids) if (!templates.has(id)) templates.set(id, assemble(data.models['HR_' + id]))
   }
   function rig(body) {
     if (!jointCache.has(body)) {
@@ -304,5 +330,5 @@ const staff = (function (T, data) {
         break
     }
   }
-  return { members, byId, model, animate }
+  return { members, byId, model, warm, animate }
 })(THREE, staffModels)

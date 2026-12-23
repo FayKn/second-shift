@@ -25,7 +25,7 @@ function makeCrewBoard(parent, initial = defaultCrew, changed = () => {}) {
     <div class="hr-grid"></div>`
   const field = parent.querySelector('input')
   const grid = parent.querySelector('.hr-grid')
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, stencil: false })
   const canvas = renderer.domElement
   canvas.className = 'hr-stage'
   canvas.setAttribute('aria-hidden', 'true')
@@ -144,6 +144,9 @@ function makeCrewBoard(parent, initial = defaultCrew, changed = () => {}) {
         y + (item.member.id === 'stack' ? 0.69 : 0.46),
         (Math.max(x, z) + 0.36) / aspect,
       )
+      camera.left = -(camera.right = (span * aspect) / 2)
+      camera.bottom = -(camera.top = span / 2)
+      camera.updateProjectionMatrix()
       item.view = {
         x: r.left - box.left,
         y: box.bottom - r.bottom,
@@ -151,7 +154,9 @@ function makeCrewBoard(parent, initial = defaultCrew, changed = () => {}) {
         h: r.height,
         span,
         aspect,
+        proj: camera.projectionMatrix.clone(),
       }
+      item.lastHit = ''
     }
     reflow = false
   }
@@ -217,16 +222,18 @@ function makeCrewBoard(parent, initial = defaultCrew, changed = () => {}) {
         else recoil = Math.max(recoil, 1 - delta / 0.21)
       }
       const rushing = member.role === 'Charger' && recoil > 0
-      item.card.style.setProperty('--hit', recoil.toFixed(2))
+      const hitStr = recoil.toFixed(2)
+      if (hitStr !== item.lastHit) {
+        item.lastHit = hitStr
+        item.card.style.setProperty('--hit', hitStr)
+      }
       const stride = flying ? 0 : Math.cos(phase * Math.PI) * 0.52
       staff.animate(body, member.id, timing, { stride, wind, recoil, rush: rushing })
       stand.visible = true
       stand.position.y =
         -center.y + (flying ? 0.075 * Math.sin((phase * Math.PI) / 2) : 0.026 * beat)
       stand.rotation.y = item.spin + 0.125 * Math.sin((phase * Math.PI) / 8)
-      camera.left = -(camera.right = (span * aspect) / 2)
-      camera.bottom = -(camera.top = span / 2)
-      camera.updateProjectionMatrix()
+      camera.projectionMatrix.copy(view.proj)
       renderer.render(scene, camera)
       stand.visible = false
     }

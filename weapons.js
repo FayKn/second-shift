@@ -62,18 +62,26 @@ const keysRight = arsenal[1].mesh.getObjectByName('Keybank1')
 const paper = arsenal[2].mesh.getObjectByName('Printout')
 
 function obstruction(origin, ray, limit) {
-  for (const p of pillars)
-    limit = Math.min(limit, distanceToBody(origin, ray, p, 1, 2.57, ground(p)))
-  const below = (d) => origin.y + ray.y * d < groundAt(origin.x + ray.x * d, origin.z + ray.z * d)
+  const pHeights = typeof pillarHeights !== 'undefined' ? pillarHeights : null
+  for (let i = 0; i < pillars.length; i++) {
+    const d = distanceToBody(origin, ray, pillars[i], 1, 2.57, pHeights ? pHeights[i] : ground(pillars[i]))
+    if (d < limit) limit = d
+  }
+  const ox = origin.x,
+    oy = origin.y,
+    oz = origin.z,
+    rx = ray.x,
+    ry = ray.y,
+    rz = ray.z
   for (let d = 0.075; d < limit; d += 0.15) {
-    if (!below(d)) continue
+    if (oy + ry * d >= groundAt(ox + rx * d, oz + rz * d)) continue
     // Keep floor blasts on the exposed side of the ramp so their own
     // line-of-sight checks don't start underground.
-    let near = Math.max(0, d - 0.15),
+    let near = d > 0.15 ? d - 0.15 : 0,
       far = d
     for (let i = 0; i < 6; i++) {
-      const mid = (near + far) / 2
-      if (below(mid)) far = mid
+      const mid = (near + far) * 0.5
+      if (oy + ry * mid < groundAt(ox + rx * mid, oz + rz * mid)) far = mid
       else near = mid
     }
     return near
@@ -234,15 +242,39 @@ const slashEdgeGeo = makeSlashGeo(
   36,
 )
 
+const _waveRingPool = [],
+  _slashPool = []
+const _slashAim = new V(),
+  _slashRight = new V(),
+  _slashUp = new V(),
+  _slashAxisZ = new V(0, 0, 1),
+  _slashAxisX = new V(1, 0, 0),
+  _slashQuatTmp = new T.Quaternion(),
+  _shotRay = new V(),
+  _shotQuat = new T.Quaternion(),
+  _shotPoint = new V(),
+  _shotMuzzle = new V(),
+  _shotRot = new T.Quaternion()
+
 function emitWave(position, orientation, color, scale, now, duration) {
-  const material = new T.MeshBasicMaterial({
-    color,
-    transparent: true,
-    side: T.DoubleSide,
-    depthWrite: false,
-  })
-  const ring = mesh(scene, circleGeo, material, ...position, 0.01, 0.01, 1)
-  ring.quaternion.copy(orientation)
+  let ring = _waveRingPool.pop()
+  if (ring) {
+    ring.material.color.set(color)
+    ring.material.opacity = 1
+    ring.position.copy(position)
+    ring.scale.set(0.01, 0.01, 1)
+    ring.quaternion.copy(orientation)
+    scene.add(ring)
+  } else {
+    const material = new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+    })
+    ring = mesh(scene, circleGeo, material, ...position, 0.01, 0.01, 1)
+    ring.quaternion.copy(orientation)
+  }
   soundWaves.push({ ring, scale, now, duration })
 }
 
@@ -257,57 +289,66 @@ function updateSlashVisual(entry, fraction) {
 }
 
 function emitSlash(origin, orientation, color, range, now, dir, tier) {
-  const aim = new V(0, 0, -1).applyQuaternion(orientation)
-  const right = new V(1, 0, 0).applyQuaternion(orientation)
-  const up = new V(0, 1, 0).applyQuaternion(orientation)
-  const pos = origin
-    .clone()
-    .addScaledVector(aim, 0.24)
-    .addScaledVector(up, -0.15)
-    .addScaledVector(right, 0.04 * dir)
+  _slashAim.set(0, 0, -1).applyQuaternion(orientation)
+  _slashRight.set(1, 0, 0).applyQuaternion(orientation)
+  _slashUp.set(0, 1, 0).applyQuaternion(orientation)
+  const ox = _slashAim.x * 0.24 - _slashUp.x * 0.15 + _slashRight.x * 0.04 * dir
+  const oy = _slashAim.y * 0.24 - _slashUp.y * 0.15 + _slashRight.y * 0.04 * dir
+  const oz = _slashAim.z * 0.24 - _slashUp.z * 0.15 + _slashRight.z * 0.04 * dir
   const roll = dir * SLASH_ROLL
-  const slashQuat = orientation
-    .clone()
-    .multiply(new T.Quaternion().setFromAxisAngle(new V(0, 0, 1), roll))
-    .multiply(slashBaseQuat)
-  const ring = group(scene, pos.x, pos.y, pos.z)
-  ring.quaternion.copy(slashQuat)
-  const sweep = group(ring)
+  _slashQuatTmp.setFromAxisAngle(_slashAxisZ, roll)
   const wakeColor = [color, 0xffca3a, 0xff5e4d][tier] ?? color
   const edgeColor = [0xfff3c4, 0xfffbe6, 0xffffff][tier] ?? 0xfff3c4
-  const wakeMat = new T.MeshBasicMaterial({
-    color: wakeColor,
-    vertexColors: true,
-    transparent: true,
-    side: T.DoubleSide,
-    depthWrite: false,
-    fog: false,
-  })
-  const edgeMat = new T.MeshBasicMaterial({
-    color: edgeColor,
-    transparent: true,
-    side: T.DoubleSide,
-    depthWrite: false,
-    fog: false,
-  })
-  const wake = new T.Mesh(slashWakeGeo, wakeMat)
-  const edge = new T.Mesh(slashEdgeGeo, edgeMat)
-  sweep.add(wake, edge)
-  const scale = range * ([0.88, 0.94, 1][tier] ?? 0.88)
-  const duration = [0.21, 0.23, 0.25][tier] ?? 0.21
-  const entry = {
-    ring,
-    sweep,
-    wake,
-    edge,
-    offset: pos.sub(origin),
-    slash: true,
-    dir,
-    roll,
-    tier,
-    scale,
-    now,
-    duration,
+  let entry = _slashPool.pop()
+  if (entry) {
+    entry.ring.position.set(origin.x + ox, origin.y + oy, origin.z + oz)
+    entry.ring.quaternion.copy(orientation).multiply(_slashQuatTmp).multiply(slashBaseQuat)
+    entry.wake.material.color.set(wakeColor)
+    entry.edge.material.color.set(edgeColor)
+    entry.offset.set(ox, oy, oz)
+    entry.dir = dir
+    entry.roll = roll
+    entry.tier = tier
+    entry.scale = range * ([0.88, 0.94, 1][tier] ?? 0.88)
+    entry.now = now
+    entry.duration = [0.21, 0.23, 0.25][tier] ?? 0.21
+    scene.add(entry.ring)
+  } else {
+    const ring = group(scene, origin.x + ox, origin.y + oy, origin.z + oz)
+    ring.quaternion.copy(orientation).multiply(_slashQuatTmp).multiply(slashBaseQuat)
+    const sweep = group(ring)
+    const wakeMat = new T.MeshBasicMaterial({
+      color: wakeColor,
+      vertexColors: true,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    })
+    const edgeMat = new T.MeshBasicMaterial({
+      color: edgeColor,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    })
+    const wake = new T.Mesh(slashWakeGeo, wakeMat)
+    const edge = new T.Mesh(slashEdgeGeo, edgeMat)
+    sweep.add(wake, edge)
+    entry = {
+      ring,
+      sweep,
+      wake,
+      edge,
+      offset: new V(ox, oy, oz),
+      slash: true,
+      dir,
+      roll,
+      tier,
+      scale: range * ([0.88, 0.94, 1][tier] ?? 0.88),
+      now,
+      duration: [0.21, 0.23, 0.25][tier] ?? 0.21,
+    }
   }
   updateSlashVisual(entry, 0)
   soundWaves.push(entry)
@@ -395,12 +436,8 @@ function animateWaves(now) {
     const fraction = (now - start) / duration
     if (fraction >= 1 || fraction < 0) {
       ring.removeFromParent()
-      if (entry.slash) {
-        entry.wake.material.dispose()
-        entry.edge.material.dispose()
-      } else {
-        ring.material.dispose()
-      }
+      if (entry.slash) _slashPool.push(entry)
+      else _waveRingPool.push(ring)
       soundWaves.splice(i, 1)
       continue
     }
@@ -442,13 +479,13 @@ function shoot(auto = false) {
   if (now - lastShot < minGap || now - gun.fired < reqRecovery) return
   lastShot = gun.fired = now
   kick = 1
-  const ray = camera.getWorldDirection(new V()),
+  const ray = camera.getWorldDirection(_shotRay),
     origin = camera.position
   const tier = grade(now),
     hits = []
   replayAttack(now, selected)
   if (selected === 1) {
-    const aimQuat = camera.getWorldQuaternion(new T.Quaternion())
+    const aimQuat = camera.getWorldQuaternion(_shotQuat)
     activeSlashDir = nextSlashDir
     nextSlashDir = -nextSlashDir
     const axes = slashAxes(aimQuat)
@@ -473,11 +510,11 @@ function shoot(auto = false) {
         target = n
       }
     }
-    const point = origin.clone().addScaledVector(ray, Math.max(0, range - 0.04))
+    const point = _shotPoint.copy(origin).addScaledVector(ray, Math.max(0, range - 0.04))
     if (selected === 0) {
       if (target) hits.push([target, 1])
       gun.recovery = cadence.instant ? minGap : cadence.baseDelay
-      const muzzle = weapon.localToWorld(new V(0, 0, -0.25))
+      const muzzle = weapon.localToWorld(_shotMuzzle.set(0, 0, -0.25))
       emitWave(muzzle, camera.quaternion, gun.color, 0.215, now, 0.12)
     } else {
       point.y = Math.max(point.y, ground(point) + 0.12)
@@ -491,10 +528,9 @@ function shoot(auto = false) {
           ? cadence.baseDelay * (tier === 2 ? 0.86 : 0.93)
           : cadence.baseDelay
       for (const angle of [0, Math.PI / 3, -Math.PI / 3]) {
-        const rotation = camera.quaternion
-          .clone()
-          .multiply(new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), angle))
-        emitWave(point, rotation, gun.color, 5, now, 0.38)
+        _slashQuatTmp.setFromAxisAngle(_slashAxisX, angle)
+        _shotRot.copy(camera.quaternion).multiply(_slashQuatTmp)
+        emitWave(point, _shotRot, gun.color, 5, now, 0.38)
       }
     }
   }
@@ -617,6 +653,7 @@ function shoot(auto = false) {
   if (tieredUp) msg += '   /   COMBO ' + nextMult + '×'
   feedback(msg)
 }
+let _lastRecoveryScale = -1
 function smoothStep(x) {
   return x * x * (3 - 2 * x)
 }
@@ -643,7 +680,11 @@ function poseWeapon(t, menu) {
     receiver.position.y = 0.024 + 0.016 * lift
     receiver.rotation.x = -0.13 * lift
   }
-  recovery.style.transform = 'scaleX(' + (instant ? 1 : clamp(elapsed / recSpan, 0, 1)) + ')'
+  const recVal = instant ? 1 : clamp(elapsed / recSpan, 0, 1)
+  if (recVal !== _lastRecoveryScale) {
+    _lastRecoveryScale = recVal
+    recovery.style.transform = 'scaleX(' + recVal + ')'
+  }
   const roll = state === 'play' && t < slideUntil ? 0.42 : 0
   if (guitar) {
     const duration = Math.min(SLASH_SWING_DURATION, (gun.recovery ?? gun.delay) + 0.04)

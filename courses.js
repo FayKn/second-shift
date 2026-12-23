@@ -844,50 +844,100 @@ function paintDeck(spec) {
 
 function buildDeck(spec) {
   const edge = spec.radius + 1,
-    n = edge * 4 + 1
-  const pos = new Float32Array(n * n * 3),
-    delta = new Float32Array(n * n * 3)
-  const uv = new Float32Array(n * n * 2),
-    indices = []
-  for (let j = 0; j < n; j++)
+    n = edge * 4 + 1,
+    verts = n * n
+  const pos = new Float32Array(verts * 3),
+    delta = new Float32Array(verts * 3),
+    uv = new Float32Array(verts * 2),
+    baseY = new Float32Array(verts),
+    liftY = new Float32Array(verts)
+  const interior = [],
+    rim = []
+  const invSpan = 1 / (n - 1)
+  const rimCutoffSq = (spec.radius - 0.5) * (spec.radius - 0.5)
+  const edgeLimitSq = (edge + 0.3) * (edge + 0.3)
+  for (let j = 0; j < n; j++) {
+    const z = j * 0.5 - edge
+    const vCoord = j * invSpan
+    const row = j * n
     for (let i = 0; i < n; i++) {
-      const a = j * n + i,
+      const a = row + i,
         x = i * 0.5 - edge,
-        z = j * 0.5 - edge
-      const d = Math.hypot(x, z)
+        dSq = x * x + z * z,
+        d = Math.sqrt(dSq)
       const [base, lift] = spec.elevation(x, z, d)
-      pos.set([x, base, z], 3 * a)
-      delta[3 * a + 1] = lift * 6
-      uv.set([i / (n - 1), j / (n - 1)], 2 * a)
-      if (i && j && d < edge + 0.3) indices.push(a - n - 1, a - 1, a - n, a - n, a - 1, a)
+      const p3 = a * 3
+      pos[p3] = x
+      pos[p3 + 1] = base
+      pos[p3 + 2] = z
+      const dy = lift * 6
+      delta[p3 + 1] = dy
+      baseY[a] = base
+      liftY[a] = dy
+      const u2 = a * 2
+      uv[u2] = i * invSpan
+      uv[u2 + 1] = vCoord
+      if (i && j && dSq < edgeLimitSq) {
+        const dst = dSq < rimCutoffSq ? interior : rim
+        dst.push(a - n - 1, a - 1, a - n, a - n, a - 1, a)
+      }
     }
+  }
+  const indices = new Uint32Array(interior.length + rim.length)
+  indices.set(interior, 0)
+  indices.set(rim, interior.length)
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.BufferAttribute(pos, 3))
   geo.setAttribute('uv', new T.BufferAttribute(uv, 2))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
+  geo.setIndex(new T.BufferAttribute(indices, 1))
+  geo.addGroup(0, interior.length, 0)
+  geo.addGroup(interior.length, rim.length, 1)
   geo.morphTargetsRelative = true
   geo.morphAttributes.position = [new T.BufferAttribute(delta, 3)]
-  const floor = new T.Mesh(
-    geo,
-    new T.MeshStandardMaterial({
-      map: paintDeck(spec),
-      flatShading: true,
-      roughness: 1,
-      alphaTest: 0.5,
-    }),
-  )
-  const height = (k) => pos[3 * k + 1] + delta[3 * k + 1] * (bankHeight / 6)
+  const deckTex = paintDeck(spec)
+  // Keep the interior 95%+ of the deck pure opaque for GPU Early-Z; only the
+  // outermost circular trim ring needs alphaTest discard.
+  const floorMatOpaque = new T.MeshStandardMaterial({
+    map: deckTex,
+    flatShading: true,
+    roughness: 1,
+  })
+  const floorMatRim = new T.MeshStandardMaterial({
+    map: deckTex,
+    flatShading: true,
+    roughness: 1,
+    alphaTest: 0.5,
+  })
+  const floor = new T.Mesh(geo, [floorMatOpaque, floorMatRim])
+  floor.matrixAutoUpdate = false
+  floor.updateMatrix()
+  const maxIdx = n - 1,
+    maxCell = n - 2
   function sample(x, z) {
-    const u = Math.max(0, Math.min(n - 1, (x + edge) * 2))
-    const v = Math.max(0, Math.min(n - 1, (z + edge) * 2))
-    const i = Math.min(n - 2, Math.floor(u)),
-      j = Math.min(n - 2, Math.floor(v))
+    let u = (x + edge) * 2
+    if (u < 0) u = 0
+    else if (u > maxIdx) u = maxIdx
+    let v = (z + edge) * 2
+    if (v < 0) v = 0
+    else if (v > maxIdx) v = maxIdx
+    let i = u | 0
+    if (i > maxCell) i = maxCell
+    let j = v | 0
+    if (j > maxCell) j = maxCell
     const a = j * n + i,
       f = u - i,
-      g = v - j
-    if (f + g <= 1) return height(a) * (1 - f - g) + height(a + 1) * f + height(a + n) * g
-    return height(a + n + 1) * (f + g - 1) + height(a + n) * (1 - f) + height(a + 1) * (1 - g)
+      g = v - j,
+      scale = bankHeight / 6
+    if (f + g <= 1) {
+      const h0 = baseY[a] + liftY[a] * scale
+      const h1 = baseY[a + 1] + liftY[a + 1] * scale
+      const h2 = baseY[a + n] + liftY[a + n] * scale
+      return h0 * (1 - f - g) + h1 * f + h2 * g
+    }
+    const h3 = baseY[a + n + 1] + liftY[a + n + 1] * scale
+    const h2 = baseY[a + n] + liftY[a + n] * scale
+    const h1 = baseY[a + 1] + liftY[a + 1] * scale
+    return h3 * (f + g - 1) + h2 * (1 - f) + h1 * (1 - g)
   }
   return { floor, sample }
 }
@@ -896,7 +946,7 @@ function buildDeck(spec) {
 function distanceToBody(origin, dir, center, r, h, bottom = 0) {
   const x = origin.x - center.x,
     z = origin.z - center.z
-  const a = dir.x ** 2 + dir.z ** 2,
+  const a = dir.x * dir.x + dir.z * dir.z,
     b = x * dir.x + z * dir.z
   if (a < 1e-12) {
     if (x * x + z * z > r * r) return Infinity
@@ -907,31 +957,60 @@ function distanceToBody(origin, dir, center, r, h, bottom = 0) {
   const disc = b * b - a * (x * x + z * z - r * r)
   if (disc < 0) return Infinity
   const root = Math.sqrt(disc)
-  let near = Math.max(0, (-b - root) / a),
-    far = (-b + root) / a
+  let near = (-b - root) / a
+  if (near < 0) near = 0
+  let far = (-b + root) / a
   if (dir.y !== 0) {
-    const y0 = (bottom - origin.y) / dir.y,
-      y1 = (bottom + h - origin.y) / dir.y
-    near = Math.max(near, Math.min(y0, y1))
-    far = Math.min(far, Math.max(y0, y1))
+    const invY = 1 / dir.y
+    const y0 = (bottom - origin.y) * invY,
+      y1 = (bottom + h - origin.y) * invY
+    if (y0 < y1) {
+      if (y0 > near) near = y0
+      if (y1 < far) far = y1
+    } else {
+      if (y1 > near) near = y1
+      if (y0 < far) far = y0
+    }
   } else if (origin.y > bottom + h || origin.y < bottom) return Infinity
   return near <= far ? near : Infinity
 }
 function moveBody(pos, delta, r, feet = 0) {
-  pos.add(delta)
-  pos.y = 0
+  let px = pos.x + delta.x,
+    pz = pos.z + delta.z
   let support = 0
-  for (const pillar of pillars) {
-    if (pos.distanceToSquared(pillar) >= (1.07 + r) ** 2) continue
-    const offset = pos.clone().sub(pillar)
-    const cap = ground(pillar) + 2.57
+  const minDist = 1.07 + r
+  const minDistSq = minDist * minDist
+  const pHeights = typeof pillarHeights !== 'undefined' ? pillarHeights : null
+  for (let i = 0; i < pillars.length; i++) {
+    const pillar = pillars[i]
+    const ox = px - pillar.x,
+      oz = pz - pillar.z
+    const dSq = ox * ox + oz * oz
+    if (dSq >= minDistSq) continue
+    const cap = (pHeights ? pHeights[i] : ground(pillar)) + 2.57
     if (feet >= cap - 0.001) {
       support = cap
       continue
     }
-    if (!offset.lengthSq()) offset.x = 1
-    pos.copy(pillar).add(offset.setLength(1.07 + r))
+    if (dSq > 0) {
+      const inv = minDist / Math.sqrt(dSq)
+      px = pillar.x + ox * inv
+      pz = pillar.z + oz * inv
+    } else {
+      px = pillar.x + minDist
+      pz = pillar.z
+    }
   }
-  pos.clampLength(0, radius - r)
-  return Math.max(support, ground(pos))
+  const maxR = radius - r
+  const rSq = px * px + pz * pz
+  if (rSq > maxR * maxR) {
+    const inv = maxR / Math.sqrt(rSq)
+    px *= inv
+    pz *= inv
+  }
+  pos.x = px
+  pos.y = 0
+  pos.z = pz
+  const g = groundAt(px, pz)
+  return support > g ? support : g
 }

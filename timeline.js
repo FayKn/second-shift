@@ -48,11 +48,14 @@ function timelineAt(chart, time) {
   if (time >= 0 && time < chart.duration) {
     if (envelope) {
       const frame = time * 50,
-        i = Math.floor(frame)
-      const sample = (values) =>
-        values[i] + ((values[i + 1] ?? values[i]) - values[i]) * (frame - i)
-      bassLevel = sample(envelope.level)
-      bassHit = sample(envelope.hit)
+        i = Math.floor(frame),
+        frac = frame - i
+      const lvl = envelope.level,
+        ht = envelope.hit
+      const l0 = lvl[i]
+      bassLevel = l0 + ((lvl[i + 1] ?? l0) - l0) * frac
+      const h0 = ht[i]
+      bassHit = h0 + ((ht[i + 1] ?? h0) - h0) * frac
     } else if (fraction >= 0) {
       // Older charts have one measurement per beat.
       bassLevel = current.bass + (next.bass - current.bass) * Math.min(1, fraction)
@@ -68,23 +71,58 @@ function timelineAt(chart, time) {
     delta: time - (fraction > 0.5 ? next : current).time,
   }
 }
+let _offsetEl,
+  _offsetStr = '',
+  _offsetSec = 0
 function timingOffset() {
-  return (tracks[index]?.offset ?? 0) + Number($('#offset').value) / 1000
+  if (!_offsetEl && typeof $ === 'function') _offsetEl = $('#offset')
+  const raw = _offsetEl ? _offsetEl.value : '0'
+  if (raw !== _offsetStr) {
+    _offsetStr = raw
+    _offsetSec = Number(raw) / 1000
+  }
+  return (tracks[index]?.offset ?? 0) + _offsetSec
 }
 function playhead(t) {
   return timelineAt(tracks[index].chart, t - timingOffset())
 }
 // Average a few adjacent intervals to suppress analysis jitter in the readout.
 // Exclude outliers and intervals on the other side of a tempo change.
+let _bpmBeats = null,
+  _bpmCenter = -1,
+  _bpmVal = 0
+const _bpmBuf = new Float64Array(7)
 function localBpm(beats, phase) {
   const center = Math.max(0, Math.min(beats.length - 2, Math.floor(phase)))
-  const intervals = []
-  for (let i = Math.max(0, center - 3); i <= Math.min(center + 3, beats.length - 2); i++)
-    intervals.push(beats[i + 1].time - beats[i].time)
-  intervals.sort((a, b) => a - b)
-  const median = intervals[intervals.length >> 1]
-  const nearby = intervals.filter((d) => Math.abs(d - median) <= median * 0.12)
-  return Math.round((60 * nearby.length) / nearby.reduce((sum, d) => sum + d, 0))
+  if (beats === _bpmBeats && center === _bpmCenter) return _bpmVal
+  const lo = Math.max(0, center - 3),
+    hi = Math.min(center + 3, beats.length - 2)
+  let len = 0
+  for (let i = lo; i <= hi; i++) {
+    const v = beats[i + 1].time - beats[i].time
+    let j = len - 1
+    while (j >= 0 && _bpmBuf[j] > v) {
+      _bpmBuf[j + 1] = _bpmBuf[j]
+      j--
+    }
+    _bpmBuf[j + 1] = v
+    len++
+  }
+  const median = _bpmBuf[len >> 1],
+    tol = median * 0.12
+  let sum = 0,
+    count = 0
+  for (let i = 0; i < len; i++) {
+    const d = _bpmBuf[i]
+    if (Math.abs(d - median) <= tol) {
+      sum += d
+      count++
+    }
+  }
+  _bpmBeats = beats
+  _bpmCenter = center
+  _bpmVal = Math.round((60 * count) / sum)
+  return _bpmVal
 }
 // Convert a local beat interval (seconds) into a clamped BPM and smooth pace multiplier.
 // Centered at 180 BPM (1.0x): slower tracks breathe (~0.85x at 120 BPM) while

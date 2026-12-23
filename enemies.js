@@ -8,6 +8,7 @@ const types = {
 for (const [name, type] of Object.entries(types)) {
   type.model = name === 'Runner' ? enemy : fromStudio(studio.models[name])
   type.signal = solid(type.color)
+  type.colorObj = new T.Color(type.color)
 }
 const crewTypes = new Map(
   staff.members.map((m) => [
@@ -16,6 +17,7 @@ const crewTypes = new Map(
       ...types[m.role],
       ...m,
       signal: solid(m.color),
+      colorObj: new T.Color(m.color),
     },
   ]),
 )
@@ -23,6 +25,238 @@ const hazards = [],
   waveGeo = new T.RingGeometry(0.947, 1, 80)
 const amber = solid(0xff9300),
   plasma = solid(0xce16f8)
+const plasmaColor = new T.Color(0xce16f8),
+  glowColor = new T.Color(0xff163d)
+const cueArrow = new T.BufferGeometry()
+cueArrow.setAttribute(
+  'position',
+  new T.Float32BufferAttribute([-0.5, -0.64, 0, 0.56, 0, 0, -0.5, 0.64, 0], 3),
+)
+const cueOutline = solid(ink)
+const MAX_ACTORS_INST = 64,
+  MAX_BOLTS_INST = 128
+const _hasEnemyInst =
+  typeof disk !== 'undefined' &&
+  typeof shadowMat !== 'undefined' &&
+  typeof cube !== 'undefined' &&
+  typeof stone !== 'undefined' &&
+  typeof light !== 'undefined' &&
+  typeof scene !== 'undefined'
+const enemyShadowInst = _hasEnemyInst ? new T.InstancedMesh(disk, shadowMat, MAX_ACTORS_INST) : null
+const enemyHpBackInst = _hasEnemyInst
+  ? new T.InstancedMesh(
+      cube,
+      typeof mats !== 'undefined'
+        ? (mats[ink] ??= new T.MeshStandardMaterial({ color: ink, flatShading: true }))
+        : new T.MeshStandardMaterial({ color: ink, flatShading: true }),
+      MAX_ACTORS_INST,
+    )
+  : null
+const enemyHpFillInst = _hasEnemyInst
+  ? new T.InstancedMesh(cube, new T.MeshBasicMaterial({ fog: false }), MAX_ACTORS_INST)
+  : null
+const enemyChargeOutInst = _hasEnemyInst
+  ? new T.InstancedMesh(cueArrow, cueOutline, MAX_ACTORS_INST * 2)
+  : null
+const enemyChargeFillInst = _hasEnemyInst
+  ? new T.InstancedMesh(cueArrow, new T.MeshBasicMaterial({ fog: false }), MAX_ACTORS_INST * 2)
+  : null
+const boltOuterInst = _hasEnemyInst
+  ? new T.InstancedMesh(stone, new T.MeshBasicMaterial({ fog: false }), MAX_BOLTS_INST)
+  : null
+const boltInnerInst = _hasEnemyInst ? new T.InstancedMesh(stone, light, MAX_BOLTS_INST) : null
+if (_hasEnemyInst) {
+  for (const inst of [
+    enemyShadowInst,
+    enemyHpBackInst,
+    enemyHpFillInst,
+    enemyChargeOutInst,
+    enemyChargeFillInst,
+    boltOuterInst,
+    boltInnerInst,
+  ]) {
+    inst.count = 0
+    inst.visible = false
+    inst.frustumCulled = false
+    inst.matrixAutoUpdate = false
+    inst.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(inst)
+  }
+}
+const _instTmp = new T.Object3D()
+const _boltTarget = new V()
+const _swipePool = [],
+  _pathPool = [],
+  _wavePool = []
+function releaseEnemyExtras(n) {
+  if (n.swipe) {
+    n.swipe.removeFromParent()
+    n.swipe.visible = false
+    _swipePool.push(n.swipe)
+    n.swipe = null
+  }
+  if (n.path) {
+    n.path.removeFromParent()
+    n.path.visible = false
+    _pathPool.push(n.path)
+    n.path = null
+  }
+}
+function releaseHazard(h) {
+  if (h.wave) {
+    h.obj.removeFromParent()
+    h.obj.visible = false
+    _wavePool.push(h.obj)
+  } else if (h.obj?.removeFromParent) {
+    h.obj.removeFromParent()
+  }
+}
+function disposeEnemyPools() {
+  for (const s of _swipePool) s.geometry.dispose()
+  _swipePool.length = 0
+  for (const p of _pathPool) p.dispose()
+  _pathPool.length = 0
+  for (const w of _wavePool) w.geometry.dispose()
+  _wavePool.length = 0
+}
+function syncEnemyInstances() {
+  if (!_hasEnemyInst) return
+  const show = state !== 'menu'
+  if (!show || (!actors.length && !hazards.length)) {
+    enemyShadowInst.visible =
+      enemyHpBackInst.visible =
+      enemyHpFillInst.visible =
+      enemyChargeOutInst.visible =
+      enemyChargeFillInst.visible =
+      boltOuterInst.visible =
+      boltInnerInst.visible =
+        false
+    enemyShadowInst.count =
+      enemyHpBackInst.count =
+      enemyHpFillInst.count =
+      enemyChargeOutInst.count =
+      enemyChargeFillInst.count =
+      boltOuterInst.count =
+      boltInnerInst.count =
+        0
+    return
+  }
+  let actorCount = 0,
+    chargeCount = 0
+  const px = player.x,
+    pz = player.z
+  for (let i = 0; i < actors.length && actorCount < MAX_ACTORS_INST; i++) {
+    const n = actors[i]
+    const pos = n.obj.position
+    const rigY = n.rig.position.y
+    const yaw = n.obj.rotation.y
+    const cy = Math.cos(yaw),
+      sy = Math.sin(yaw)
+    const rx = n.rig.scale.x,
+      ry = n.rig.scale.y,
+      rz = n.rig.scale.z
+    // Shadow disk under enemy rig
+    const shX = 0.14 * rx,
+      shZ = -0.1 * rz
+    _instTmp.position.set(pos.x + shX * cy + shZ * sy, rigY + 0.024 * ry, pos.z - shX * sy + shZ * cy)
+    _instTmp.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ')
+    _instTmp.scale.set(n.type.r * 1.38 * rx, n.type.r * 0.91 * rz, 1)
+    _instTmp.updateMatrix()
+    enemyShadowInst.setMatrixAt(actorCount, _instTmp.matrix)
+
+    // Player-facing HP bar backing & fill
+    const faceYaw = Math.atan2(px - pos.x, pz - pos.z)
+    const fcy = Math.cos(faceYaw),
+      fsy = Math.sin(faceYaw)
+    const my = rigY + n.markerY * ry
+    _instTmp.position.set(pos.x, my, pos.z)
+    _instTmp.rotation.set(0, faceYaw, 0, 'YXZ')
+    _instTmp.scale.set(0.72 * rx, 0.097 * ry, 0.03 * rz)
+    _instTmp.updateMatrix()
+    enemyHpBackInst.setMatrixAt(actorCount, _instTmp.matrix)
+
+    const hpW = (0.65 * n.hp) / n.type.hp
+    const hpOffX = ((hpW - 0.65) / 2) * rx
+    const hpOffZ = 0.019 * rz
+    _instTmp.position.set(pos.x + hpOffX * fcy + hpOffZ * fsy, my, pos.z - hpOffX * fsy + hpOffZ * fcy)
+    _instTmp.scale.set(Math.max(0.0001, hpW * rx), 0.052 * ry, 0.01 * rz)
+    _instTmp.updateMatrix()
+    enemyHpFillInst.setMatrixAt(actorCount, _instTmp.matrix)
+    enemyHpFillInst.setColorAt(actorCount, n.type.colorObj)
+
+    // Converging charge pointers above HP bar
+    if (n.charge.visible && chargeCount + 1 < MAX_ACTORS_INST * 2) {
+      const gap = n.charge.gap * rx
+      const cyArrow = my + 0.15 * ry
+      const czOut = 0.02 * rz
+      const czFill = czOut + 0.004 * 0.145 * rz
+      for (let s = -1; s <= 1; s += 2) {
+        const ax = s * gap
+        _instTmp.position.set(pos.x + ax * fcy + czOut * fsy, cyArrow, pos.z - ax * fsy + czOut * fcy)
+        _instTmp.rotation.set(0, faceYaw, s > 0 ? Math.PI : 0, 'YXZ')
+        _instTmp.scale.set(0.145 * rx, 0.145 * ry, 1)
+        _instTmp.updateMatrix()
+        enemyChargeOutInst.setMatrixAt(chargeCount, _instTmp.matrix)
+
+        const ix = ax + (s > 0 ? 0.045 : -0.045) * 0.145 * rx
+        _instTmp.position.set(pos.x + ix * fcy + czFill * fsy, cyArrow, pos.z - ix * fsy + czFill * fcy)
+        _instTmp.scale.set(0.145 * 0.65 * rx, 0.145 * 0.65 * ry, 1)
+        _instTmp.updateMatrix()
+        enemyChargeFillInst.setMatrixAt(chargeCount, _instTmp.matrix)
+        enemyChargeFillInst.setColorAt(chargeCount, n.type.colorObj)
+        chargeCount++
+      }
+    }
+    actorCount++
+  }
+  enemyShadowInst.count = enemyHpBackInst.count = enemyHpFillInst.count = actorCount
+  enemyShadowInst.visible = enemyHpBackInst.visible = enemyHpFillInst.visible = actorCount > 0
+  if (actorCount > 0) {
+    enemyShadowInst.instanceMatrix.needsUpdate = true
+    enemyHpBackInst.instanceMatrix.needsUpdate = true
+    enemyHpFillInst.instanceMatrix.needsUpdate = true
+    if (enemyHpFillInst.instanceColor) enemyHpFillInst.instanceColor.needsUpdate = true
+  }
+  enemyChargeOutInst.count = enemyChargeFillInst.count = chargeCount
+  enemyChargeOutInst.visible = enemyChargeFillInst.visible = chargeCount > 0
+  if (chargeCount > 0) {
+    enemyChargeOutInst.instanceMatrix.needsUpdate = true
+    enemyChargeFillInst.instanceMatrix.needsUpdate = true
+    if (enemyChargeFillInst.instanceColor) enemyChargeFillInst.instanceColor.needsUpdate = true
+  }
+
+  let boltCount = 0
+  for (let i = 0; i < hazards.length && boltCount < MAX_BOLTS_INST; i++) {
+    const h = hazards[i]
+    if (h.wave) continue
+    const pos = h.obj.position
+    _instTmp.position.copy(pos)
+    _boltTarget.copy(pos).add(h.dir)
+    _instTmp.lookAt(_boltTarget)
+    _instTmp.scale.set(0.184, 0.184, 0.42)
+    _instTmp.updateMatrix()
+    boltOuterInst.setMatrixAt(boltCount, _instTmp.matrix)
+    boltOuterInst.setColorAt(boltCount, h.color)
+
+    const invLen = 1 / Math.max(1e-6, h.dir.length())
+    _instTmp.position.set(
+      pos.x + h.dir.x * invLen * 0.24,
+      pos.y + h.dir.y * invLen * 0.24,
+      pos.z + h.dir.z * invLen * 0.24,
+    )
+    _instTmp.scale.set(0.11, 0.11, 0.21)
+    _instTmp.updateMatrix()
+    boltInnerInst.setMatrixAt(boltCount, _instTmp.matrix)
+    boltCount++
+  }
+  boltOuterInst.count = boltInnerInst.count = boltCount
+  boltOuterInst.visible = boltInnerInst.visible = boltCount > 0
+  if (boltCount > 0) {
+    boltOuterInst.instanceMatrix.needsUpdate = true
+    if (boltOuterInst.instanceColor) boltOuterInst.instanceColor.needsUpdate = true
+    boltInnerInst.instanceMatrix.needsUpdate = true
+  }
+}
 const lungeDistance = 16.5
 const braceTime = 1.05
 const swipeLock = 0.17
@@ -30,12 +264,6 @@ const pounceSpeed = 13
 // The same 120° sector is used for the warning and the actual swipe.
 const swipeGeo = new T.RingGeometry(0.92, 1, 28, 1, (-5 * Math.PI) / 6, (2 * Math.PI) / 3)
 const swipeRange = 2.15
-const cueArrow = new T.BufferGeometry()
-cueArrow.setAttribute(
-  'position',
-  new T.Float32BufferAttribute([-0.5, -0.64, 0, 0.56, 0, 0, -0.5, 0.64, 0], 3),
-)
-const cueOutline = solid(ink)
 const trailTransform = new T.Object3D()
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 const spawnProfile = {
@@ -71,22 +299,33 @@ function spawnSpacing(tInfo) {
   const swarmFactor = typeof modActive === 'function' && modActive('swarmMode') ? 0.55 : 1
   return Math.max(beatSec * 0.85, beatSec * beats * swarmFactor)
 }
+const _ensTo = new V(),
+  _spawnDir = new V(),
+  _spawnPred = new V(),
+  _spawnZone = new V(),
+  _spawnCand = new V(),
+  _advDir = new V(),
+  _advIntended = new V(),
+  _advSide = new V(),
+  _swipeFrom = new V(),
+  _swipeTo = new V(),
+  _hurtVec = new V(),
+  _warnP = new V()
 function ensureSpawnSlot(now, cap) {
   if (actors.length < cap) return true
   // A fast lap can leave older waves on the far side of the arena.
   // Recycle a distant, idle, off-screen enemy only after it has had time in play.
   let distant,
-    far = Math.max(32, radius * 0.95)
-  for (const n of actors) {
-    const to = n.obj.position.clone().sub(player)
-    if (
-      n.fire === null &&
-      now >= n.rush &&
-      now - n.born >= 4 &&
-      to.dot(forward) < 0 &&
-      to.length() > far
-    ) {
-      far = to.length()
+    farSq = Math.max(32, radius * 0.95) ** 2
+  for (let i = 0; i < actors.length; i++) {
+    const n = actors[i]
+    if (n.fire !== null || now < n.rush || now - n.born < 4) continue
+    const dx = n.obj.position.x - player.x,
+      dz = n.obj.position.z - player.z
+    if (dx * forward.x + dz * forward.z >= 0) continue
+    const dSq = dx * dx + dz * dz
+    if (dSq > farSq) {
+      farSq = dSq
       distant = n
     }
   }
@@ -134,27 +373,53 @@ function schedule(now) {
 }
 function findSpawn(bearing, depth, serial, name) {
   const pos = new V()
+  const pHeights = typeof pillarHeights !== 'undefined' ? pillarHeights : null
   // Keep the opening cue directly ahead for an immediate first-beat sightline.
   if (serial === 0) {
     let best = -Infinity
     for (let j = 0; j < 20; j++) {
       const a = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.34
-      const approach = forward.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a))
-      const lead = Math.max(0, velocity.dot(approach)) * 0.23
-      const candidate = player.clone().addScaledVector(approach, 9 + depth * 1.6 + lead)
-      candidate.clampLength(0, radius - 1)
-      const dist = candidate.distanceTo(player)
-      if (dist < 6 || pillars.some((p) => candidate.distanceTo(p) < 1.65)) continue
-      const dir = candidate.clone().sub(player).normalize()
-      if (pillars.some((p) => distanceToBody(camera.position, dir, p, 1.05, 2.57, ground(p)) < dist))
-        continue
-      const spacing = actors.reduce(
-        (min, n) => Math.min(min, n.obj.position.distanceTo(candidate)),
-        4,
-      )
+      const ca = Math.cos(a),
+        sa = Math.sin(a)
+      const ax = forward.x * ca + side.x * sa,
+        az = forward.z * ca + side.z * sa
+      const lead = Math.max(0, velocity.x * ax + velocity.z * az) * 0.23
+      const distStep = 9 + depth * 1.6 + lead
+      _spawnCand.set(player.x + ax * distStep, 0, player.z + az * distStep)
+      _spawnCand.clampLength(0, radius - 1)
+      const dx = _spawnCand.x - player.x,
+        dz = _spawnCand.z - player.z
+      const dist = Math.hypot(dx, dz)
+      if (dist < 6) continue
+      let blocked = false
+      for (let pi = 0; pi < pillars.length; pi++) {
+        const p = pillars[pi]
+        const px = _spawnCand.x - p.x,
+          pz = _spawnCand.z - p.z
+        if (px * px + pz * pz < 1.65 * 1.65) {
+          blocked = true
+          break
+        }
+      }
+      if (blocked) continue
+      _spawnDir.set(dx / dist, 0, dz / dist)
+      for (let pi = 0; pi < pillars.length; pi++) {
+        const p = pillars[pi]
+        if (distanceToBody(camera.position, _spawnDir, p, 1.05, 2.57, pHeights ? pHeights[pi] : ground(p)) < dist) {
+          blocked = true
+          break
+        }
+      }
+      if (blocked) continue
+      let spacing = 4
+      for (let ai = 0; ai < actors.length; ai++) {
+        const ap = actors[ai].obj.position
+        const d = Math.hypot(ap.x - _spawnCand.x, ap.z - _spawnCand.z)
+        if (d < spacing) spacing = d
+      }
       const quality = spacing - j * 0.42
       if (quality > best) {
-        pos.copy(candidate)
+        pos.copy(_spawnCand)
         best = quality
       }
       if (spacing >= 3) break
@@ -171,40 +436,66 @@ function findSpawn(bearing, depth, serial, name) {
   const targetDist = early
     ? clamp(radius * (0.44 + depth * 0.08), 14, 28)
     : clamp(radius * (profile.dist + depth * 0.1), 14, maxDist)
-  const predicted = player.clone().addScaledVector(velocity, 0.25)
+  _spawnPred.copy(player).addScaledVector(velocity, 0.25)
   const flankSign = serial % 2 ? -1 : 1
   const zoneAngle = serial * GOLDEN_ANGLE + bearing * 0.45
   const radialSeed = (serial * 0.61803398875 + depth * 0.29) % 1
   const zoneR = maxR * Math.sqrt(0.12 + 0.84 * radialSeed)
-  const zone = new V(Math.sin(zoneAngle) * zoneR, 0, -Math.cos(zoneAngle) * zoneR)
+  _spawnZone.set(Math.sin(zoneAngle) * zoneR, 0, -Math.cos(zoneAngle) * zoneR)
 
   const count = 40
-  const candidates = []
-  for (let j = 0; j < count; j++) {
-    const frac = (j + 0.5) / count
-    const a = zoneAngle + j * GOLDEN_ANGLE
-    const r = maxR * Math.sqrt(0.05 + 0.93 * frac)
-    candidates.push(new V(Math.sin(a) * r, 0, -Math.cos(a) * r))
-  }
-
   function evaluate(minPlayerDist, minPredDist) {
     let best = -Infinity
     const crowdCap = radius * 0.58
-    for (const candidate of candidates) {
-      const dist = candidate.distanceTo(player)
-      if (dist < minPlayerDist || candidate.distanceTo(predicted) < minPredDist) continue
-      if (pillars.some((p) => candidate.distanceTo(p) < 1.65)) continue
+    const minPlayerSq = minPlayerDist * minPlayerDist
+    const minPredSq = minPredDist * minPredDist
+    for (let j = 0; j < count; j++) {
+      const frac = (j + 0.5) / count
+      const a = zoneAngle + j * GOLDEN_ANGLE
+      const r = maxR * Math.sqrt(0.05 + 0.93 * frac)
+      const cx = Math.sin(a) * r,
+        cz = -Math.cos(a) * r
+      const dx = cx - player.x,
+        dz = cz - player.z
+      const distSq = dx * dx + dz * dz
+      if (distSq < minPlayerSq) continue
+      const pdx = cx - _spawnPred.x,
+        pdz = cz - _spawnPred.z
+      if (pdx * pdx + pdz * pdz < minPredSq) continue
+      let nearPillar = false
+      for (let pi = 0; pi < pillars.length; pi++) {
+        const p = pillars[pi]
+        const px = cx - p.x,
+          pz = cz - p.z
+        if (px * px + pz * pz < 1.65 * 1.65) {
+          nearPillar = true
+          break
+        }
+      }
+      if (nearPillar) continue
 
-      const dir = candidate.clone().sub(player).normalize()
-      const facing = dir.dot(forward)
-      const clearLos = !pillars.some(
-        (p) => distanceToBody(camera.position, dir, p, 1.05, 2.57, ground(p)) < dist,
-      )
+      const dist = Math.sqrt(distSq)
+      const invD = 1 / dist
+      _spawnDir.set(dx * invD, 0, dz * invD)
+      const facing = _spawnDir.x * forward.x + _spawnDir.z * forward.z
+      let clearLos = true
+      for (let pi = 0; pi < pillars.length; pi++) {
+        const p = pillars[pi]
+        if (distanceToBody(camera.position, _spawnDir, p, 1.05, 2.57, pHeights ? pHeights[pi] : ground(p)) < dist) {
+          clearLos = false
+          break
+        }
+      }
 
-      const nearest = actors.reduce(
-        (min, n) => Math.min(min, n.obj.position.distanceTo(candidate)),
-        radius,
-      )
+      let nearestSq = radius * radius
+      for (let ai = 0; ai < actors.length; ai++) {
+        const ap = actors[ai].obj.position
+        const ax = ap.x - cx,
+          az = ap.z - cz
+        const dSq = ax * ax + az * az
+        if (dSq < nearestSq) nearestSq = dSq
+      }
+      const nearest = Math.sqrt(nearestSq)
       let score = Math.min(nearest, crowdCap) * 0.42
       if (nearest < 7) score -= (7 - nearest) * 1.4
 
@@ -212,17 +503,17 @@ function findSpawn(bearing, depth, serial, name) {
       if (dist > maxDist) score -= (dist - maxDist) * 0.55
 
       if (early) {
-        score += facing * 5.5 + dir.dot(side) * flankSign * 3.0
+        score += facing * 5.5 + (_spawnDir.x * side.x + _spawnDir.z * side.z) * flankSign * 3.0
         if (clearLos) score += 2.2
       } else {
-        score -= candidate.distanceTo(zone) * 0.14
+        score -= Math.hypot(cx - _spawnZone.x, cz - _spawnZone.z) * 0.14
         if (clearLos) score += 1.0
       }
 
-      score += Math.min(5, ground(candidate)) * profile.highGround * 0.45
+      score += Math.min(5, groundAt(cx, cz)) * profile.highGround * 0.45
 
       if (score > best) {
-        pos.copy(candidate)
+        pos.set(cx, 0, cz)
         best = score
       }
     }
@@ -245,33 +536,37 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
   const rig = group(obj, 0, ground(pos), 0)
   rig.add(body)
   if (name === 'Heavy' && !id) body.scale.setScalar(1.25)
-  shadow(rig, type.r * 1.38, type.r * 0.91)
-  const marker = group(rig, 0, type.h + 0.16, 0)
-  box(marker, ink, 0, 0, 0, 0.72, 0.097, 0.03)
-  const hpBar = box(marker, type.signal, 0, 0, 0.019, 0.65, 0.052, 0.01)
-  // Two pointers converge above the health bar on the exact attack cue.
-  // Attach them to the player-facing marker, clear of the character's face.
-  const charge = group(marker, 0, 0.15, 0.02)
-  for (const sign of [-1, 1]) {
-    const pointer = mesh(charge, cueArrow, cueOutline, 0, 0, 0, 0.145, 0.145, 1)
-    if (sign > 0) pointer.rotation.z = Math.PI
-    mesh(pointer, cueArrow, type.signal, -0.045, 0, 0.004, 0.65, 0.65, 1)
-  }
+  const charge = { visible: false, gap: 0.4 }
   let swipe
   if (name === 'Runner') {
-    swipe = mesh(rig, swipeGeo.clone(), type.signal, 0, 0.17, 0, swipeRange, swipeRange, 1)
-    swipe.rotation.x = -Math.PI / 2
-    swipe.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
-    swipe.frustumCulled = false
-    swipe.visible = false
+    swipe = _swipePool.pop()
+    if (swipe) {
+      swipe.material = type.signal
+      swipe.position.set(0, 0.17, 0)
+      swipe.scale.set(swipeRange, swipeRange, 1)
+      swipe.visible = false
+      rig.add(swipe)
+    } else {
+      swipe = mesh(rig, swipeGeo.clone(), type.signal, 0, 0.17, 0, swipeRange, swipeRange, 1)
+      swipe.rotation.x = -Math.PI / 2
+      swipe.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
+      swipe.frustumCulled = false
+      swipe.visible = false
+    }
   }
-  charge.visible = false
   let path
   if (name === 'Charger') {
-    path = new T.InstancedMesh(cube, amber, lungeDistance * 2)
-    path.frustumCulled = path.visible = false
-    path.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    rig.add(path)
+    path = _pathPool.pop()
+    if (path) {
+      path.visible = false
+      path.count = 0
+      rig.add(path)
+    } else {
+      path = new T.InstancedMesh(cube, amber, lungeDistance * 2)
+      path.frustumCulled = path.visible = false
+      path.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      rig.add(path)
+    }
   }
   const pace =
     typeof tempoPace === 'function' && typeof playhead === 'function'
@@ -282,8 +577,7 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
     obj,
     rig,
     body,
-    marker,
-    hpBar,
+    markerY: type.h + 0.16,
     charge,
     path,
     swipe,
@@ -312,7 +606,8 @@ function hurt(n, now, text) {
   if (now < invulnerable) return
   invulnerable = now + 0.72
   hurtUntil = now + 0.32
-  velocity.addScaledVector(player.clone().sub(n).setY(0).normalize(), 6)
+  _hurtVec.set(player.x - n.x, 0, player.z - n.z).normalize()
+  velocity.addScaledVector(_hurtVec, 6)
   sound(85)
   if (typeof modActive === 'function' && modActive('infiniteHealth')) {
     feedback(text + '   /   ∞ HP')
@@ -326,19 +621,21 @@ function hurt(n, now, text) {
 function launch(n, now) {
   const pos = n.obj.position
   if (n.name === 'Heavy') {
-    const obj = mesh(
-      scene,
-      waveGeo.clone(),
-      n.id === 'lock' ? amber : glow,
-      pos.x,
-      0.12,
-      pos.z,
-      0.2,
-      0.2,
-      1,
-    )
-    obj.frustumCulled = false
-    obj.rotation.x = -Math.PI / 2
+    let obj = _wavePool.pop()
+    const mat = n.id === 'lock' ? amber : glow
+    if (obj) {
+      obj.material = mat
+      obj.position.set(pos.x, 0.12, pos.z)
+      obj.scale.set(0.2, 0.2, 1)
+      obj.visible = true
+      scene.add(obj)
+    } else {
+      const geo = waveGeo.clone()
+      geo.attributes.position.setUsage(T.DynamicDrawUsage)
+      obj = mesh(scene, geo, mat, pos.x, 0.12, pos.z, 0.2, 0.2, 1)
+      obj.frustumCulled = false
+      obj.rotation.x = -Math.PI / 2
+    }
     const wide = n.id === 'lock'
     hazards.push({
       obj,
@@ -366,12 +663,14 @@ function launch(n, now) {
   const boltPace = clamp(0.75 + (bpm / 180) * 0.25, 0.88, 1.24)
   const forward = aim.clone().sub(origin).normalize()
   const lateral = new V(forward.z, 0, -forward.x).normalize()
+  const boltColor = n.id ? n.type.colorObj : drone ? plasmaColor : glowColor
   function bolt(start, dir) {
-    const obj = group(scene, ...start)
-    gem(obj, n.id ? n.type.signal : drone ? plasma : glow, 0, 0, 0, 0.184, 0.184, 0.42)
-    gem(obj, light, 0, 0, 0.24, 0.11, 0.11, 0.21)
-    obj.lookAt(start.clone().add(dir))
-    hazards.push({ obj, start: now, dir: dir.multiplyScalar(speed * level.speed * boltPace) })
+    hazards.push({
+      obj: { position: start.clone(), removeFromParent() {} },
+      start: now,
+      dir: dir.multiplyScalar(speed * level.speed * boltPace),
+      color: boltColor,
+    })
   }
   if (n.id === 'mail') {
     for (const s of [-1, 1]) {
@@ -412,63 +711,95 @@ function fitRingToFloor(ring, pos, yaw, base) {
   }
   vertices.needsUpdate = true
 }
-function updateHazards(dt, now) {
+function updateHazards(dt, now, renderVisuals = true) {
+  const pHeights = typeof pillarHeights !== 'undefined' ? pillarHeights : null
+  const pRadSq = 1.07 * 1.07
+  const hitRadSq = 0.52 * 0.52
   for (let i = hazards.length - 1; i >= 0; i--) {
     const h = hazards[i],
       pos = h.obj.position
     let dead = now - h.start > 4
     if (h.wave) {
-      const radius = (now - h.start) * h.speed * level.speed
-      h.obj.scale.set(radius, radius, 1)
-      fitRingToFloor(h.obj, pos, 0, 0)
+      const waveRadius = (now - h.start) * h.speed * level.speed
       const distance = Math.hypot(pos.x - player.x, pos.z - player.z)
       if (
         h.previous <= distance + 0.34 &&
-        radius >= distance - 0.34 &&
+        waveRadius >= distance - 0.34 &&
         height - ground(player) < 0.36
       )
         hurt(pos, now, 'SHOCKWAVE')
-      h.previous = radius
-      dead = radius > h.range
+      h.previous = waveRadius
+      dead = waveRadius > h.range
+      if (!dead && renderVisuals) {
+        h.obj.scale.set(waveRadius, waveRadius, 1)
+        fitRingToFloor(h.obj, pos, 0, 0)
+      }
     } else {
-      pos.addScaledVector(h.dir, dt)
-      dead ||=
-        pos.y < ground(pos) ||
-        pillars.some((p) => pos.y < ground(p) + 2.57 && Math.hypot(pos.x - p.x, pos.z - p.z) < 1.07)
-      if (
-        !dead &&
-        Math.hypot(pos.x - player.x, pos.z - player.z) < 0.52 &&
-        pos.y > height - 0.15 &&
-        pos.y < camera.position.y + 0.27
-      ) {
-        hurt(pos, now, 'BOLT')
-        dead = true
+      pos.x += h.dir.x * dt
+      pos.y += h.dir.y * dt
+      pos.z += h.dir.z * dt
+      if (!dead) {
+        if (pos.y < groundAt(pos.x, pos.z)) {
+          dead = true
+        } else {
+          for (let pi = 0; pi < pillars.length; pi++) {
+            const p = pillars[pi]
+            const dx = pos.x - p.x,
+              dz = pos.z - p.z
+            if (dx * dx + dz * dz < pRadSq && pos.y < (pHeights ? pHeights[pi] : ground(p)) + 2.57) {
+              dead = true
+              break
+            }
+          }
+        }
+      }
+      if (!dead && pos.y > height - 0.15 && pos.y < camera.position.y + 0.27) {
+        const dx = pos.x - player.x,
+          dz = pos.z - player.z
+        if (dx * dx + dz * dz < hitRadSq) {
+          hurt(pos, now, 'BOLT')
+          dead = true
+        }
       }
     }
     if (dead) {
-      if (h.wave) h.obj.geometry.dispose()
-      h.obj.removeFromParent()
+      releaseHazard(h)
       hazards.splice(i, 1)
     }
   }
 }
 function steer(n, direction, dist) {
   const pos = n.obj.position
+  const px = pos.x,
+    pz = pos.z
   // Steer around cover on a stable side, and separate nearby runners.
-  for (const pillar of pillars) {
-    const offset = pillar.clone().sub(pos)
-    const along = offset.dot(direction)
+  for (let i = 0; i < pillars.length; i++) {
+    const pillar = pillars[i]
+    const ox = pillar.x - px,
+      oz = pillar.z - pz
+    const along = ox * direction.x + oz * direction.z
     if (along < 0 || along > 3 || along > dist) continue
-    const cross = direction.x * offset.z - direction.z * offset.x
+    const cross = direction.x * oz - direction.z * ox
     if (Math.abs(cross) < 1.55) {
-      const sign = Math.abs(cross) < 0.01 ? n.turn : Math.sign(cross)
-      direction.addScaledVector(new V(direction.z, 0, -direction.x), sign * 2.3)
+      const sign = Math.abs(cross) < 0.01 ? n.turn : cross > 0 ? 1 : -1
+      const scale = sign * 2.3
+      const dx = direction.x,
+        dz = direction.z
+      direction.x = dx + dz * scale
+      direction.z = dz - dx * scale
     }
   }
-  for (const other of actors) {
+  for (let i = 0; i < actors.length; i++) {
+    const other = actors[i]
     if (n === other) continue
-    const gap = pos.clone().sub(other.obj.position)
-    if (gap.lengthSq() < 1.15) direction.add(gap.normalize().multiplyScalar(0.84))
+    const gx = px - other.obj.position.x,
+      gz = pz - other.obj.position.z
+    const lenSq = gx * gx + gz * gz
+    if (lenSq < 1.15 && lenSq > 0) {
+      const scale = 0.84 / Math.sqrt(lenSq)
+      direction.x += gx * scale
+      direction.z += gz * scale
+    }
   }
 }
 // A runner can only hit on release. The player can leave the arc, jump
@@ -478,13 +809,11 @@ function swipe(n, now, dir, dist) {
   const y = ground(pos)
   if (dist > swipeRange || (dist > 0.01 && n.locked.dot(dir) < 0.5)) return
   if (height - y > 1.18 || y - height > 1.45) return
-  const from = pos.clone().setY(y + 0.88)
-  const to = player
-    .clone()
-    .setY(height + 0.75)
-    .sub(from)
-  const length = to.length()
-  if (obstruction(from, to.normalize(), length) >= length)
+  _swipeFrom.set(pos.x, y + 0.88, pos.z)
+  _swipeTo.set(player.x - _swipeFrom.x, height + 0.75 - _swipeFrom.y, player.z - _swipeFrom.z)
+  const length = _swipeTo.length()
+  if (length > 0) _swipeTo.divideScalar(length)
+  if (obstruction(_swipeFrom, _swipeTo, length) >= length)
     hurt(pos, now, (n.type.name || n.name).toUpperCase())
 }
 
@@ -492,17 +821,27 @@ function swipe(n, now, dir, dist) {
 // The heading tracks early movement and freezes before the attack beat.
 function warnCharge(n) {
   const pos = n.obj.position
-  const p = pos.clone()
+  _warnP.copy(pos)
   let prev = n.bottom,
     count = 0
+  const maxRSq = (radius - n.type.r) ** 2
+  const pLimSq = (1.07 + n.type.r) ** 2
   for (let i = 0; i < lungeDistance * 2; i++) {
-    p.addScaledVector(n.locked, 0.5)
-    if (
-      p.length() > radius - n.type.r ||
-      pillars.some((c) => p.distanceToSquared(c) < (1.07 + n.type.r) ** 2)
-    )
-      break
-    const y = ground(p),
+    _warnP.x += n.locked.x * 0.5
+    _warnP.z += n.locked.z * 0.5
+    if (_warnP.x * _warnP.x + _warnP.z * _warnP.z > maxRSq) break
+    let hitPillar = false
+    for (let pi = 0; pi < pillars.length; pi++) {
+      const c = pillars[pi]
+      const dx = _warnP.x - c.x,
+        dz = _warnP.z - c.z
+      if (dx * dx + dz * dz < pLimSq) {
+        hitPillar = true
+        break
+      }
+    }
+    if (hitPillar) break
+    const y = groundAt(_warnP.x, _warnP.z),
       dy = y - prev
     trailTransform.position.set(0, 0.085 + (y + prev) / 2 - n.bottom, 0.25 + i * 0.5)
     trailTransform.rotation.x = -Math.atan2(dy, 0.5)
@@ -516,12 +855,15 @@ function warnCharge(n) {
   n.path.instanceMatrix.needsUpdate = true
 }
 
-function advance(n, dt, now, timing = playhead(now)) {
+function advance(n, dt, now, timing = playhead(now), renderVisuals = true) {
   const { obj, body, type, name, id } = n,
     pos = obj.position
-  const dir = player.clone().sub(pos)
-  const dist = dir.length()
-  dir.normalize()
+  _advDir.set(player.x - pos.x, 0, player.z - pos.z)
+  const dist = Math.hypot(_advDir.x, _advDir.z)
+  if (dist > 0) {
+    _advDir.x /= dist
+    _advDir.z /= dist
+  }
   const drone = name === 'Drone',
     charger = name === 'Charger',
     heavy = name === 'Heavy'
@@ -532,14 +874,13 @@ function advance(n, dt, now, timing = playhead(now)) {
   // Keep queued attacks in chart time so calibration also applies after resume.
   const chartTime = now - timingOffset()
   if ((ranged || heavy || n.fire === null) && now >= n.rush && now >= n.stunned)
-    obj.rotation.y = Math.atan2(dir.x, dir.z)
+    obj.rotation.y = Math.atan2(_advDir.x, _advDir.z)
   if (drone) {
     const cruise = clamp(height - ground(pos) + 0.95, 3.12, 7.6)
     n.altitude += (cruise - n.altitude) * (1 - Math.exp(-dt * 3.2))
     body.position.y = n.altitude + 0.46 * Math.sin((phase * tau) / 8) * n.turn + 0.09 * accent
     body.rotation.z = 0.18 * Math.sin((phase * tau) / 4) * n.turn
-
-    n.marker.position.y = body.position.y + type.h / 2 + 0.19
+    n.markerY = body.position.y + type.h / 2 + 0.19
   }
   const pace = typeof tempoPace === 'function' ? tempoPace(timing.interval) : 1
   const attackRate = (level.attackPace ?? level.speed) * pace
@@ -563,8 +904,9 @@ function advance(n, dt, now, timing = playhead(now)) {
       n.ready = now + timing.interval * 0.75
     } else {
       n.lead = n.fire - chartTime
-      n.locked = dir.clone()
-      if (!dist) n.locked.set(Math.sin(obj.rotation.y), 0, Math.cos(obj.rotation.y))
+      if (!n.locked) n.locked = new V()
+      if (dist) n.locked.copy(_advDir)
+      else n.locked.set(Math.sin(obj.rotation.y), 0, Math.cos(obj.rotation.y))
     }
   }
   if (
@@ -574,17 +916,19 @@ function advance(n, dt, now, timing = playhead(now)) {
     dist > 0.01
   ) {
     if (id === 'merge' && n.fire - chartTime <= braceTime) {
-      moveBody(pos, new V(dir.z, 0, -dir.x).multiplyScalar(dt * n.turn * 5.2), type.r)
-      dir.copy(player).sub(pos).normalize()
+      const mScale = dt * n.turn * 5.2
+      _advSide.set(_advDir.z * mScale, 0, -_advDir.x * mScale)
+      moveBody(pos, _advSide, type.r)
+      _advDir.set(player.x - pos.x, 0, player.z - pos.z).normalize()
     }
-    n.locked.copy(dir)
-    obj.rotation.y = Math.atan2(dir.x, dir.z)
+    n.locked.copy(_advDir)
+    obj.rotation.y = Math.atan2(_advDir.x, _advDir.z)
   }
   if (n.fire !== null && chartTime >= n.fire) {
     n.released = now
     let echo = null
     if (runner) {
-      swipe(n, now, dir, dist)
+      swipe(n, now, _advDir, dist)
       n.stunned = now + 0.24 / pace
       n.ready = now + 0.57 / attackRate
     } else if (charger) {
@@ -620,14 +964,12 @@ function advance(n, dt, now, timing = playhead(now)) {
   if (charger) n.path.visible = charging
   n.charge.visible = charging
   if (charging) {
-    const gap = 0.08 + 0.32 * clamp(remaining / n.lead, 0, 1)
-    n.charge.children[0].position.x = -gap
-    n.charge.children[1].position.x = gap
+    n.charge.gap = 0.08 + 0.32 * clamp(remaining / n.lead, 0, 1)
   }
   const rushing = now < n.rush
   let speed = type.speed * level.speed * pace
   if (rushing) {
-    dir.copy(n.locked)
+    _advDir.copy(n.locked)
     speed = lungeDistance / n.rushSpan
   } else if (now < n.stunned || (charging && !runner && remaining <= braceTime)) speed = 0
   else {
@@ -637,35 +979,37 @@ function advance(n, dt, now, timing = playhead(now)) {
     speed *= 1 + 0.85 * rise(dist, 15, 32)
     if (id === 'coffee') speed *= 0.83 + 1.15 * (timing.bassHit || 0)
     if (id === 'scope' && dist > 2) {
-      dir
-        .addScaledVector(new V(dir.z, 0, -dir.x), Math.cos(phase * Math.PI) * 1.25 * n.turn)
-        .normalize()
+      const weave = Math.cos(phase * Math.PI) * 1.25 * n.turn
+      const dx = _advDir.x,
+        dz = _advDir.z
+      _advDir.set(dx + dz * weave, 0, dz - dx * weave).normalize()
     }
     if (ranged && dist < 11) {
-      const lateral = new V(dir.z, 0, -dir.x)
       const strafe = Math.floor(phase / 4) % 2 ? -n.turn : n.turn
-      dir
-        .multiplyScalar(dist < 6 ? -0.7 : 0.08)
-        .addScaledVector(lateral, strafe)
-        .normalize()
+      const dx = _advDir.x,
+        dz = _advDir.z
+      const rad = dist < 6 ? -0.7 : 0.08
+      _advDir.set(dx * rad + dz * strafe, 0, dz * rad - dx * strafe).normalize()
     }
-    if (!drone) steer(n, dir, dist)
+    if (!drone) steer(n, _advDir, dist)
     if (runner) {
       if (remaining <= swipeLock) {
-        dir.copy(n.locked)
+        _advDir.copy(n.locked)
         if (id === 'coffee') speed = pounceSpeed
       }
       // Stop at striking distance during a wind-up or a drum break.
       if (dt > 0) speed = Math.min(speed, Math.max(0, dist - 1.55) / dt)
     }
   }
-  const delta = dir.setLength(speed * dt)
-  const intended = rushing ? pos.clone().add(delta) : null
-  if (drone) pos.add(delta).clampLength(0, radius - 1)
-  else moveBody(pos, delta, type.r)
+  _advDir.setLength(speed * dt)
+  if (rushing) _advIntended.set(pos.x + _advDir.x, 0, pos.z + _advDir.z)
+  if (drone) pos.add(_advDir).clampLength(0, radius - 1)
+  else moveBody(pos, _advDir, type.r)
   if (rushing) {
-    const blocked = pos.distanceToSquared(intended) > 1e-8
-    const connected = pos.distanceTo(player) < 1.02 && Math.abs(height - ground(pos)) < 1.06
+    const blocked = pos.distanceToSquared(_advIntended) > 1e-8
+    const dxp = pos.x - player.x,
+      dzp = pos.z - player.z
+    const connected = dxp * dxp + dzp * dzp < 1.02 * 1.02 && Math.abs(height - ground(pos)) < 1.06
     if (connected) hurt(pos, now, (type.name || name).toUpperCase())
     if (blocked || connected || now + dt >= n.rush) {
       n.rush = 0
@@ -674,6 +1018,7 @@ function advance(n, dt, now, timing = playhead(now)) {
   }
   n.rig.position.y = ground(pos)
   n.bottom = n.rig.position.y + (drone ? body.position.y - type.h / 2 : 0)
+  if (!renderVisuals) return
   if (n.swipe?.visible) fitRingToFloor(n.swipe, pos, obj.rotation.y, n.bottom)
   if (charger && charging) warnCharge(n)
   const stride = speed ? Math.cos(phase * Math.PI) * n.turn * 0.74 : 0
@@ -685,14 +1030,13 @@ function advance(n, dt, now, timing = playhead(now)) {
     staff.animate(body, id, timing, { stride, wind, recoil, rush: rushing, flinch })
   } else if (!drone) {
     pose(body, stride, (rushing || (runner && recoil) ? 0.55 : charging ? 0.21 : 0.12) + flinch)
-    if (name === 'Shooter' && recoil) body.getObjectByName('trunk').rotation.x -= 0.26 * recoil
+    const pivots = getJoints(body)
+    if (name === 'Shooter' && recoil) pivots.get('trunk').rotation.x -= 0.26 * recoil
     if (heavy && (charging || recoil)) {
       const raise = charging ? clamp((n.fire - chartTime) / 0.14, 0, 1) : 0
-      for (const s of [-1, 1]) body.getObjectByName('arm' + s).rotation.x = -2.4 * raise
-      body.getObjectByName('trunk').rotation.x += 0.78 * (charging ? 1 - raise : recoil)
+      pivots.get('arm-1').rotation.x = -2.4 * raise
+      pivots.get('arm1').rotation.x = -2.4 * raise
+      pivots.get('trunk').rotation.x += 0.78 * (charging ? 1 - raise : recoil)
     }
   }
-  n.marker.rotation.y = Math.atan2(player.x - pos.x, player.z - pos.z) - obj.rotation.y
-  n.hpBar.scale.x = (0.65 * n.hp) / type.hp
-  n.hpBar.position.x = (n.hpBar.scale.x - 0.65) / 2
 }

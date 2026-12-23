@@ -14,6 +14,7 @@ var drawBeats = (() => {
   const FUTURE_SEC = (W - STRIKE_X + 16) / PX_PER_SEC
 
   const gradCache = new WeakMap()
+  const _attacks = []
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v
@@ -285,28 +286,34 @@ var drawBeats = (() => {
 
     // Keep instrument hits separate from the player's beat grid. If two
     // enemies share a hit, split the warning instead of covering one color.
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(STRIKE_X, 0, W - STRIKE_X - 160, HEADER_H)
-    ctx.clip()
-    const attacks = actors.filter((n) => n.fire !== null).sort((a, b) => a.fire - b.fire)
-    for (let i = 0; i < attacks.length; ) {
-      const x = STRIKE_X + (attacks[i].fire - now) * PX_PER_SEC
-      let end = i + 1
-      while (end < attacks.length && attacks[end].fire - attacks[i].fire < 0.04) end++
-      const step = 26 / (end - i)
-      for (let j = i; j < end; j++) {
-        const left = x - 13 + (j - i) * step
-        ctx.fillStyle = attacks[j].type.color
-        ctx.beginPath()
-        ctx.moveTo(left, 9)
-        ctx.lineTo(left + step, 9)
-        ctx.lineTo(x, 36)
-        ctx.fill()
-      }
-      i = end
+    _attacks.length = 0
+    for (let i = 0; i < actors.length; i++) {
+      if (actors[i].fire !== null) _attacks.push(actors[i])
     }
-    ctx.restore()
+    if (_attacks.length) {
+      if (_attacks.length > 1) _attacks.sort((a, b) => a.fire - b.fire)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(STRIKE_X, 0, W - STRIKE_X - 160, HEADER_H)
+      ctx.clip()
+      for (let i = 0; i < _attacks.length; ) {
+        const x = STRIKE_X + (_attacks[i].fire - now) * PX_PER_SEC
+        let end = i + 1
+        while (end < _attacks.length && _attacks[end].fire - _attacks[i].fire < 0.04) end++
+        const step = 26 / (end - i)
+        for (let j = i; j < end; j++) {
+          const left = x - 13 + (j - i) * step
+          ctx.fillStyle = _attacks[j].type.color
+          ctx.beginPath()
+          ctx.moveTo(left, 9)
+          ctx.lineTo(left + step, 9)
+          ctx.lineTo(x, 36)
+          ctx.fill()
+        }
+        i = end
+      }
+      ctx.restore()
+    }
 
     // Small strike alignment tick on header divider
     ctx.fillStyle = chevColor

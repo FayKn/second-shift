@@ -13,35 +13,40 @@ function playerGeometry({ count, mesh, skin, blink }) {
   const binding = playerBytes(skin)
   const positions = new Float32Array(count * 3)
   const normals = new Int8Array(count * 3)
-  const colors = new Float32Array(count * 3)
+  const colors = new Uint8Array(count * 3)
   const joints = new Uint8Array(count * 4)
   const weights = new Uint8Array(count * 4)
-  const color = new T.Color()
   for (let i = 0; i < count; i++) {
-    const p = i * 12
-    for (let j = 0; j < 3; j++) {
-      positions[i * 3 + j] = data.getInt16(p + 2 * j, true) / 10000
-      normals[i * 3 + j] = data.getInt8(p + 6 + j)
-    }
-    color
-      .setRGB(bytes[p + 9] / 255, bytes[p + 10] / 255, bytes[p + 11] / 255)
-      .convertSRGBToLinear()
-      .toArray(colors, i * 3)
-    joints[i * 4] = binding[i * 3]
-    joints[i * 4 + 1] = binding[i * 3 + 1]
-    weights[i * 4] = 255 - binding[i * 3 + 2]
-    weights[i * 4 + 1] = binding[i * 3 + 2]
+    const p = i * 12,
+      i3 = i * 3,
+      i4 = i * 4
+    positions[i3] = data.getInt16(p, true) * 0.0001
+    positions[i3 + 1] = data.getInt16(p + 2, true) * 0.0001
+    positions[i3 + 2] = data.getInt16(p + 4, true) * 0.0001
+    normals[i3] = data.getInt8(p + 6)
+    normals[i3 + 1] = data.getInt8(p + 7)
+    normals[i3 + 2] = data.getInt8(p + 8)
+    colors[i3] = bytes[p + 9]
+    colors[i3 + 1] = bytes[p + 10]
+    colors[i3 + 2] = bytes[p + 11]
+    const b3 = i * 3
+    joints[i4] = binding[b3]
+    joints[i4 + 1] = binding[b3 + 1]
+    weights[i4] = 255 - binding[b3 + 2]
+    weights[i4 + 1] = binding[b3 + 2]
   }
   const closed = new Float32Array(count * 3)
   const lids = new DataView(playerBytes(blink).buffer)
   for (let p = 0; p < lids.byteLength; p += 8) {
     const offset = lids.getUint16(p, true) * 3
-    for (let j = 0; j < 3; j++) closed[offset + j] = lids.getInt16(p + 2 + 2 * j, true) / 10000
+    closed[offset] = lids.getInt16(p + 2, true) * 0.0001
+    closed[offset + 1] = lids.getInt16(p + 4, true) * 0.0001
+    closed[offset + 2] = lids.getInt16(p + 6, true) * 0.0001
   }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.BufferAttribute(positions, 3))
   geo.setAttribute('normal', new T.BufferAttribute(normals, 3, true))
-  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3, true))
   geo.setAttribute('skinIndex', new T.BufferAttribute(joints, 4))
   geo.setAttribute('skinWeight', new T.BufferAttribute(weights, 4, true))
   geo.morphAttributes.position = [new T.BufferAttribute(closed, 3)]
@@ -54,7 +59,9 @@ function playerClip(name, duration, channels) {
   const tracks = Object.entries(channels).map(([channel, values]) => {
     const rotation = channel.endsWith('.quaternion')
     const count = values.length / (rotation ? 4 : 3)
-    const times = Array.from({ length: count }, (_, i) => (duration * i) / (count - 1))
+    const times = new Float32Array(count)
+    const step = duration / (count - 1)
+    for (let i = 0; i < count; i++) times[i] = step * i
     return rotation
       ? new T.QuaternionKeyframeTrack(channel, times, values)
       : new T.VectorKeyframeTrack(channel, times, values)
@@ -62,12 +69,12 @@ function playerClip(name, duration, channels) {
   return new T.AnimationClip(name, duration, tracks)
 }
 
-function playerMesh(id) {
-  const data = playerModels[id]
-  const geo = playerGeometry(data)
+let _sharedPlayerMat
+function getPlayerMaterial() {
+  if (_sharedPlayerMat) return _sharedPlayerMat
   // Keep the painted palette consistent across arenas. A soft two-step
   // key and a cool edge light follow the stage camera as the player turns.
-  const material = new T.ShaderMaterial({
+  _sharedPlayerMat = new T.ShaderMaterial({
     vertexColors: true,
     vertexShader: `
       #include <common>
@@ -84,7 +91,7 @@ function playerMesh(id) {
         #include <morphtarget_vertex>
         #include <skinning_vertex>
         vec4 p = modelViewMatrix * vec4(transformed, 1.);
-        pigment = color;
+        pigment = mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), color));
         surface = normalMatrix * objectNormal;
         view = -p.xyz;
         gl_Position = projectionMatrix * p;
@@ -108,6 +115,13 @@ function playerMesh(id) {
       }
     `,
   })
+  return _sharedPlayerMat
+}
+
+function playerMesh(id) {
+  const data = playerModels[id]
+  const geo = playerGeometry(data)
+  const material = getPlayerMaterial()
   const mesh = new T.SkinnedMesh(geo, material)
   mesh.name = id
   const root = new T.Group()
@@ -159,7 +173,7 @@ function playerMesh(id) {
   mesh.dispose = () => {
     mesh.skeleton.dispose()
     geo.dispose()
-    mesh.material.dispose()
+    if (mesh.material && mesh.material !== _sharedPlayerMat) mesh.material.dispose()
   }
   return mesh
 }

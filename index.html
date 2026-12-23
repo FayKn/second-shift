@@ -85,8 +85,12 @@
       #bar {
         position: absolute;
         top: 0;
+        left: 0;
+        width: 100%;
         height: 0.8vh;
         background: var(--red);
+        transform-origin: left;
+        transform: scaleX(0);
       }
       #feedback {
         position: absolute;
@@ -261,6 +265,7 @@
         height: 24px;
         transform: translate(-50%, -50%);
         pointer-events: none;
+        contain: layout style;
       }
       #cross:after {
         content: '';
@@ -327,6 +332,7 @@
         display: grid;
         place-items: center;
         border-radius: 50%;
+        contain: layout style paint;
         background: radial-gradient(circle at 50% 45%, #162238f2 0%, #090e1af7 74%, #060a13fc 100%);
         box-shadow:
           0 0 0 2px color-mix(in srgb, var(--map-accent) 40%, transparent),
@@ -1235,29 +1241,29 @@
     <script src="three.min.js?v=20261223i"></script>
     <script src="assets/models.js"></script>
     <script src="assets/office-models.js"></script>
-    <script src="models.js"></script>
+    <script src="models.js?v=20261223j"></script>
     <script src="assets/player-models.js?v=20261223-rig"></script>
-    <script src="player-mesh.js?v=20261223-rig"></script>
-    <script src="players.js?v=20261223i"></script>
-    <script src="courses.js"></script>
+    <script src="player-mesh.js?v=20261223j"></script>
+    <script src="players.js?v=20261223j"></script>
+    <script src="courses.js?v=20261223j"></script>
     <script src="office.js"></script>
-    <script src="arena.js"></script>
+    <script src="arena.js?v=20261223j"></script>
     <script src="assets/staff-models.js"></script>
-    <script src="staff.js"></script>
-    <script src="crew-board.js"></script>
+    <script src="staff.js?v=20261223j"></script>
+    <script src="crew-board.js?v=20261223j"></script>
     <script src="modifiers.js"></script>
     <script src="roster.js?v=20261223i"></script>
-    <script src="controls.js?v=20261223i"></script>
-    <script src="enemies.js"></script>
-    <script src="analysis.js?v=20261223c"></script>
-    <script src="timeline.js?v=20261223i"></script>
+    <script src="controls.js?v=20261223j"></script>
+    <script src="enemies.js?v=20261223j"></script>
+    <script src="analysis.js?v=20261223j"></script>
+    <script src="timeline.js?v=20261223j"></script>
     <script src="attacks.js"></script>
-    <script src="chart-view.js"></script>
+    <script src="chart-view.js?v=20261223j"></script>
     <script src="beat-audio.js"></script>
     <script src="osu-import.js?v=20261223e"></script>
-    <script src="library.js?v=20261223i"></script>
-    <script src="beat-display.js"></script>
-    <script src="weapons.js"></script>
-    <script src="game.js?v=20261223i"></script>
+    <script src="library.js?v=20261223j"></script>
+    <script src="beat-display.js?v=20261223j"></script>
+    <script src="weapons.js?v=20261223j"></script>
+    <script src="game.js?v=20261223j"></script>
   </body>
 </html>

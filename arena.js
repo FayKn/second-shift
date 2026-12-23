@@ -3,7 +3,9 @@ const crystal = new T.MeshStandardMaterial({ flatShading: true, roughness: 0.52 
 const spire = new T.Object3D()
 const columnGeo = new T.CylinderGeometry(1, 1, 1, 12)
 const courseCache = []
-let arena, radius, pillars, shardsAbove, fins, skyline
+let _accentKey = ''
+const _accentColor = new T.Color('#12dce5')
+let arena, radius, pillars, pillarHeights, shardsAbove, fins, skyline
 let bankHeight = 3.6
 function groundAt(x, z) {
   return arena.sample(x, z)
@@ -38,6 +40,30 @@ function buildCourse(spec) {
   const deep = night ? 0x131638 : yard ? 0xb55a45 : 0x84b9d1
   const trim = night ? solid(0x9ca5fd) : yard ? 0x472537 : ink
   const halo = night ? solid(0xff85ed) : yard ? 0xff6008 : 0x93d9ed
+  const matOf = (c) =>
+    typeof c == 'object'
+      ? c
+      : (mats[c] ??= new T.MeshStandardMaterial({ color: c, flatShading: true }))
+  const finPartSpecs = [
+    [matOf(panel), 0, 2, 0, 1.05, 18, 1.6],
+    [matOf(trim), 0, 9.28, 0, 1.07, 0.23, 1.63],
+    [matOf(beacon), 0, 7, 0.81, 0.19, 3.45, 0.03],
+  ]
+  const finMeshes = finPartSpecs.map(([mat]) => {
+    const inst = new T.InstancedMesh(cube, mat, 24)
+    inst.frustumCulled = false
+    inst.matrixAutoUpdate = false
+    inst.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    root.add(inst)
+    return inst
+  })
+  const finBaseY = finMeshes.map(() => new Float32Array(24))
+  const finAxisTmp = new T.Group(),
+    finTmp = new T.Group(),
+    finBoxTmp = new T.Object3D()
+  finAxisTmp.add(finTmp)
+  finTmp.add(finBoxTmp)
+  let finIdx = 0
 
   for (let i = 0; i < 60; i++) {
     const a = (i * tau) / 60
@@ -63,13 +89,20 @@ function buildCourse(spec) {
     spireRest.push(new V(-distance * Math.sin(a), 12 + ((i * 13) % 14), -distance * Math.cos(a)))
     skyline.setColorAt(i, new T.Color(night ? (i % 4 ? 0xd087ff : 0x50eefa) : i % 4 ? white : ink))
     if (i % 5 !== 0) continue
+    finAxisTmp.rotation.y = a
     for (const s of [-1, 1]) {
-      const fin = group(axis, s * 3.1, 0, -radius - 9.5)
-      fins.push(fin)
-      fin.rotation.z = -s * (yard ? 0.08 : 0.18)
-      box(fin, panel, 0, 2, 0, 1.05, 18, 1.6)
-      box(fin, trim, 0, 9.28, 0, 1.07, 0.23, 1.63)
-      box(fin, beacon, 0, 7, 0.81, 0.19, 3.45, 0.03)
+      finTmp.position.set(s * 3.1, 0, -radius - 9.5)
+      finTmp.rotation.set(0, 0, -s * (yard ? 0.08 : 0.18))
+      for (let p = 0; p < finPartSpecs.length; p++) {
+        const [, bx, by, bz, bw, bh, bd] = finPartSpecs[p]
+        finBoxTmp.position.set(bx, by, bz)
+        finBoxTmp.scale.set(bw, bh, bd)
+        finAxisTmp.updateMatrixWorld(true)
+        finMeshes[p].setMatrixAt(finIdx, finBoxTmp.matrixWorld)
+        finBaseY[p][finIdx] = finBoxTmp.matrixWorld.elements[13]
+      }
+      fins.push({ position: new V(0, 0, 0) })
+      finIdx++
     }
     // The gantries and neon gates sit clear of the playable boundary.
     if (yard && i % 10 === 5) {
@@ -104,22 +137,47 @@ function buildCourse(spec) {
     }
   }
   const office = furnishOffice(buildings, spec)
+  const shardMesh = new T.InstancedMesh(stone, crystal, spec.cover.length)
+  shardMesh.frustumCulled = false
+  shardMesh.matrixAutoUpdate = false
+  shardMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  root.add(shardMesh)
   for (const [x, z] of spec.cover) {
-    const g = group(buildings, x, sample(x, z), z)
+    const baseY = sample(x, z)
+    const g = group(buildings, x, baseY, z)
     pillars.push(new V(x, 0, z))
-    g.rotation.y = Math.atan2(-x, -z)
+    const rotY = Math.atan2(-x, -z)
+    g.rotation.y = rotY
     g.add(office.cabinet.clone())
-    shardsAbove.push(gem(g, crystal, 0, 3.66, 0, 0.33, 0.79, 0.33))
+    shardsAbove.push({
+      baseX: x,
+      baseY,
+      baseZ: z,
+      baseRotY: rotY,
+      position: new V(0, 3.66, 0),
+      scale: new V(0.33, 0.79, 0.33),
+      rotation: { y: 0 },
+    })
   }
-  batchScenery(buildings, fins, shardsAbove)
+  const pHeights = new Float32Array(pillars.length)
+  for (let i = 0; i < pillars.length; i++) pHeights[i] = sample(pillars[i].x, pillars[i].z)
+  batchScenery(buildings)
+  buildings.matrixAutoUpdate = false
+  buildings.updateMatrix()
+  root.matrixAutoUpdate = false
+  root.updateMatrix()
   return {
     spec,
     office,
     root,
     radius,
     pillars,
+    pillarHeights: pHeights,
     shardsAbove,
+    shardMesh,
     fins,
+    finMeshes,
+    finBaseY,
     skyline,
     spireRest,
     waveBand,
@@ -132,7 +190,7 @@ function setCourse(id) {
   if (!Number.isInteger(id) || !courses[id]) id = 0
   arena?.root.removeFromParent()
   arena = courseCache[id] ??= buildCourse(courses[id])
-  ;({ radius, pillars, shardsAbove, fins, skyline } = arena)
+  ;({ radius, pillars, pillarHeights, shardsAbove, fins, skyline } = arena)
   scene.add(arena.root)
   scene.background.set(arena.spec.sky)
   scene.fog.color.set(arena.spec.fog)
@@ -189,7 +247,7 @@ setCourse(initialCourse)
 function moveArena(beats, timing, style) {
   const phase = beats - Math.floor(beats)
   const info = timing?.current
-  const blend = (key) => (info ? info[key] + (timing.next[key] - info[key]) * phase : 0.5)
+  const treble = info ? info.treble + (timing.next.treble - info.treble) * phase : 0.5
   const power = info?.energy ?? 0.5
   const decay = timing && timing.phase >= 0 ? (1 - phase) ** 3 : 0
   const pulse = decay * (info?.onset ?? 1) * (info?.visuals?.pulse ?? style?.pulse ?? 1)
@@ -203,38 +261,88 @@ function moveArena(beats, timing, style) {
   const lift = style?.lift ?? 1
   const liftNow = info?.visuals?.lift ?? lift
   const liftNext = timing?.next.visuals?.lift ?? lift
-  beacon.color.set(info?.visuals?.accent ?? style?.accent ?? '#12dce5')
+  const accentHex = info?.visuals?.accent ?? style?.accent ?? '#12dce5'
+  if (accentHex !== _accentKey) {
+    _accentKey = accentHex
+    _accentColor.set(accentHex)
+  }
+  beacon.color.copy(_accentColor)
   crystal.color.copy(beacon.color).multiplyScalar(0.55)
   crystal.emissive.copy(beacon.color).multiplyScalar(0.12 + impact * 0.45)
   skyline.material.emissive.copy(beacon.color).multiplyScalar(0.16 * swell)
-  beacon.color.multiplyScalar(0.52 + blend('treble') * 0.62 + 0.4 * pulse + 0.6 * impact)
+  beacon.color.multiplyScalar(0.52 + treble * 0.62 + 0.4 * pulse + 0.6 * impact)
   bankHeight = 3.6 - 0.82 * (liftNow + (liftNext - liftNow) * phase) * Math.cos((beats * tau) / 8)
   arena.floor.morphTargetInfluences[0] = bankHeight / 6
-  const { spireRest, waveBand } = arena
-  fins.forEach((fin, i) => {
-    fin.position.y =
-      (1 + power * 0.65) * Math.sin((beats * tau) / 8 + i * 0.55) +
-      (i % 2 ? 0.9 : 1.55) * (0.6 * pulse + 0.95 * impact + 0.3 * bass)
-  })
-  shardsAbove.forEach((shard, i) => {
-    const width = 0.33 * (1 + swell)
-    const height = 0.79 + 0.43 * swell
-    shard.scale.set(width, height, width)
-    // Raise the center as the crystal grows to clear the solid pillar cap.
-    shard.position.y = 2.98 + height + 0.32 * pulse + 0.24 * Math.cos(i + (beats * tau) / 4)
-    shard.rotation.y = beats * 0.36 + i
-  })
+  const { spireRest, waveBand, finMeshes, finBaseY, shardMesh } = arena
+  const finBeat = (beats * tau) / 8
+  const finAmp = 1 + power * 0.65
+  const finKick = 0.6 * pulse + 0.95 * impact + 0.3 * bass
+  const fm0 = finMeshes[0].instanceMatrix.array,
+    fm1 = finMeshes[1].instanceMatrix.array,
+    fm2 = finMeshes[2].instanceMatrix.array
+  const fb0 = finBaseY[0],
+    fb1 = finBaseY[1],
+    fb2 = finBaseY[2]
+  for (let i = 0; i < fins.length; i++) {
+    const y = finAmp * Math.sin(finBeat + i * 0.55) + (i & 1 ? 0.9 : 1.55) * finKick
+    fins[i].position.y = y
+    const off = i * 16 + 13
+    fm0[off] = fb0[i] + y
+    fm1[off] = fb1[i] + y
+    fm2[off] = fb2[i] + y
+  }
+  finMeshes[0].instanceMatrix.needsUpdate = true
+  finMeshes[1].instanceMatrix.needsUpdate = true
+  finMeshes[2].instanceMatrix.needsUpdate = true
+
+  const shardW = 0.33 * (1 + swell)
+  const shardH = 0.79 + 0.43 * swell
+  const shardBaseLift = 2.98 + shardH + 0.32 * pulse
+  const shardPhase = (beats * tau) / 4
+  const sm = shardMesh.instanceMatrix.array
+  for (let i = 0; i < shardsAbove.length; i++) {
+    const shard = shardsAbove[i]
+    const sy = shardBaseLift + 0.24 * Math.cos(i + shardPhase)
+    const ry = beats * 0.36 + i
+    shard.scale.set(shardW, shardH, shardW)
+    shard.position.y = sy
+    shard.rotation.y = ry
+    const a = shard.baseRotY + ry
+    const ca = Math.cos(a) * shardW,
+      sa = Math.sin(a) * shardW
+    const o = i * 16
+    sm[o] = ca
+    sm[o + 1] = 0
+    sm[o + 2] = -sa
+    sm[o + 3] = 0
+    sm[o + 4] = 0
+    sm[o + 5] = shardH
+    sm[o + 6] = 0
+    sm[o + 7] = 0
+    sm[o + 8] = sa
+    sm[o + 9] = 0
+    sm[o + 10] = ca
+    sm[o + 11] = 0
+    sm[o + 12] = shard.baseX
+    sm[o + 13] = shard.baseY + sy
+    sm[o + 14] = shard.baseZ
+    sm[o + 15] = 1
+  }
+  shardMesh.instanceMatrix.needsUpdate = true
+
   // Animate the entire skyline in a single draw call.
-  spireRest.forEach((pos, i) => {
-    const a = (i * tau) / spireRest.length
-    const size = 1 + swell * (i % 4 ? 0.65 : 1.1)
-    spire.position.copy(pos)
-    spire.position.y += (i % 2 ? 1 : -1) * (1.7 * impact + 0.55 * bass)
+  const skyLen = spireRest.length
+  const skyKick = 1.7 * impact + 0.55 * bass
+  for (let i = 0; i < skyLen; i++) {
+    const pos = spireRest[i]
+    const a = (i * tau) / skyLen
+    const size = 1 + swell * (i & 3 ? 0.65 : 1.1)
+    spire.position.set(pos.x, pos.y + (i & 1 ? skyKick : -skyKick), pos.z)
     spire.rotation.set(0, a, a + 0.2 * swell, 'YXZ')
     spire.scale.set(0.46 * size, 1.64 * size, 0.55 * size)
     spire.updateMatrix()
     skyline.setMatrixAt(i, spire.matrix)
-  })
+  }
   skyline.instanceMatrix.needsUpdate = true
   const size = 1 + 6.85 * ((beats / 2) % 1)
   waveBand.scale.set(size, size, 1)
@@ -251,38 +359,77 @@ function shadow(parent, w, d) {
   o.rotation.x = -Math.PI / 2
   return o
 }
-const debris = Array.from({ length: 43 }, (_, i) => {
-  const f = gem(
-    scene,
-    i % 3 ? red : ink,
-    (Math.random() - 0.5) * 8,
-    Math.random() * 5,
-    -3 - Math.random() * 8,
-    0.027,
-    0.03,
-    0.05 + Math.random() * 0.17,
-  )
-  f.rotation.set(Math.random() * 6, Math.random() * 6, 0)
-  return f
+const debrisCount = 43
+const debrisMesh = new T.InstancedMesh(
+  stone,
+  new T.MeshStandardMaterial({ flatShading: true }),
+  debrisCount,
+)
+debrisMesh.frustumCulled = false
+debrisMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+scene.add(debrisMesh)
+const debrisData = Array.from({ length: debrisCount }, (_, i) => {
+  const d = {
+    x: (Math.random() - 0.5) * 8,
+    y: Math.random() * 5,
+    z: -3 - Math.random() * 8,
+    rx: Math.random() * 6,
+    ry: Math.random() * 6,
+    sx: 0.027,
+    sy: 0.03,
+    sz: 0.05 + Math.random() * 0.17,
+  }
+  debrisMesh.setColorAt(i, new T.Color(i % 3 ? red : ink))
+  return d
 })
+const debris = [debrisMesh]
+function animateDebris() {
+  for (let i = 0; i < debrisData.length; i++) {
+    const d = debrisData[i]
+    d.ry += 0.004
+    spire.position.set(d.x, d.y, d.z)
+    spire.rotation.set(d.rx, d.ry, 0, 'XYZ')
+    spire.scale.set(d.sx, d.sy, d.sz)
+    spire.updateMatrix()
+    debrisMesh.setMatrixAt(i, spire.matrix)
+  }
+  debrisMesh.instanceMatrix.needsUpdate = true
+}
+animateDebris()
 
-// Batch rigid architecture while keeping the animated fins and crystals free.
-function batchScenery(buildings, fins, shardsAbove) {
+// Batch rigid architecture and prune empty wrapper groups so the scene graph stays compact.
+function batchScenery(buildings) {
   const batches = new Map()
   buildings.updateMatrixWorld(true)
   buildings.traverse((o) => {
-    if (!o.isMesh || fins.includes(o.parent) || shardsAbove.includes(o)) return
+    if (!o.isMesh) return
     const id = o.geometry.uuid + o.material.uuid
     if (!batches.has(id)) batches.set(id, [])
     batches.get(id).push(o)
   })
   for (const items of batches.values()) {
-    if (items.length < 2) continue
+    if (items.length < 2) {
+      items[0].matrixAutoUpdate = false
+      continue
+    }
     const batch = new T.InstancedMesh(items[0].geometry, items[0].material, items.length)
+    batch.matrixAutoUpdate = false
     items.forEach((item, i) => {
       batch.setMatrixAt(i, item.matrixWorld)
       item.removeFromParent()
     })
+    batch.updateMatrix()
     buildings.add(batch)
   }
+  function prune(node) {
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      const child = node.children[i]
+      if (!child.isMesh) {
+        prune(child)
+        if (child.children.length === 0) node.remove(child)
+        else child.matrixAutoUpdate = false
+      }
+    }
+  }
+  prune(buildings)
 }

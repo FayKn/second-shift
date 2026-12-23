@@ -351,7 +351,7 @@ function loadLibrary() {
             slot,
             offset,
             duration: chart.duration,
-            bpm: describeChart(chart),
+            bpm: typeof entry.bpm === 'string' && entry.bpm ? entry.bpm : describeChart(chart),
             ...(Array.isArray(entry.osuTimingPoints) && entry.osuTimingPoints.length
               ? { osuTimingPoints: entry.osuTimingPoints }
               : {}),
@@ -1150,10 +1150,17 @@ for (const chip of document.querySelectorAll('.osu-chip')) {
 syncOsuFilterUI()
 async function generateChart(buffer, hint = 0, knownTimes, algo = analyzerPicker.preferred) {
   // Decoding may preserve the original channel count even in a mono context.
-  const samples = new Float32Array(buffer.length)
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const channel = buffer.getChannelData(c)
-    for (let i = 0; i < samples.length; i++) samples[i] += channel[i] / buffer.numberOfChannels
+  const chCount = buffer.numberOfChannels
+  let samples
+  if (chCount === 1) {
+    samples = buffer.getChannelData(0).slice()
+  } else {
+    samples = new Float32Array(buffer.length)
+    const inv = 1 / chCount
+    for (let c = 0; c < chCount; c++) {
+      const channel = buffer.getChannelData(c)
+      for (let i = 0; i < samples.length; i++) samples[i] += channel[i] * inv
+    }
   }
   // A blob worker also works when opening index.html directly from disk.
   const program =
@@ -1225,30 +1232,69 @@ function displayChart() {
     chart.cues.length +
     ' cues'
 }
+const _edEls = {
+  phase: $('#phase'),
+  accent: $('#accent'),
+  lift: $('#lift'),
+  power: $('#power'),
+  bassGain: $('#bassGain'),
+  beatLight: $('#beatLight'),
+  nowPlaying: $('#nowPlaying'),
+  graph: $('#graph'),
+}
+let _edLastChart = null,
+  _edLastSec = NaN,
+  _edLastNowPlaying = '',
+  _edLastLightTransform = '',
+  _edLastLit = null
 function customized() {
   return {
     ...draft.chart,
     visuals: {
       ...draft.chart.visuals,
-      accent: $('#accent').value,
-      lift: +$('#lift').value,
-      pulse: +$('#power').value,
-      bass: +$('#bassGain').value,
+      accent: _edEls.accent.value,
+      lift: +_edEls.lift.value,
+      pulse: +_edEls.power.value,
+      bass: +_edEls.bassGain.value,
     },
   }
 }
 function pulseEditor() {
-  if (!editor.open || !draft) return
-  const seconds = sample.currentTime - Number($('#phase').value) / 1000
+  if (!editor.open || !draft) {
+    _edLastChart = null
+    return
+  }
+  const seconds = sample.currentTime - Number(_edEls.phase.value) / 1000
   const timing = timelineAt(draft.chart, seconds)
   const { delta, interval, current, bassLevel, bassHit } = timing
-  const style = customized().visuals
+  const style = {
+    ...draft.chart.visuals,
+    accent: _edEls.accent.value,
+    lift: +_edEls.lift.value,
+    pulse: +_edEls.power.value,
+    bass: +_edEls.bassGain.value,
+  }
   const bass = (current.visuals?.bass ?? style.bass) * (bassLevel * 0.4 + bassHit * 0.45)
-  $('#beatLight').style.transform = 'rotate(45deg) scale(' + (1 + Math.min(0.85, bass)) + ')'
-  $('#beatLight').classList.toggle('lit', !sample.paused && Math.abs(delta) < 0.16 * interval)
-  $('#nowPlaying').textContent =
-    localBpm(draft.chart.beats, timing.phase) + ' BPM   /   ' + current.section.toUpperCase()
-  drawChart($('#graph'), draft.chart, seconds)
+  const lightTransform = 'rotate(45deg) scale(' + (1 + Math.min(0.85, bass)).toFixed(3) + ')'
+  if (lightTransform !== _edLastLightTransform) {
+    _edLastLightTransform = lightTransform
+    _edEls.beatLight.style.transform = lightTransform
+  }
+  const lit = !sample.paused && Math.abs(delta) < 0.16 * interval
+  if (lit !== _edLastLit) {
+    _edLastLit = lit
+    _edEls.beatLight.classList.toggle('lit', lit)
+  }
+  const np = localBpm(draft.chart.beats, timing.phase) + ' BPM   /   ' + current.section.toUpperCase()
+  if (np !== _edLastNowPlaying) {
+    _edLastNowPlaying = np
+    _edEls.nowPlaying.textContent = np
+  }
+  if (!sample.paused || draft.chart !== _edLastChart || seconds !== _edLastSec) {
+    _edLastChart = draft.chart
+    _edLastSec = seconds
+    drawChart(_edEls.graph, draft.chart, seconds)
+  }
   moveArena(Math.max(0, timing.phase), timing, style)
   return timing
 }

@@ -197,7 +197,7 @@ function replayAttack(now, weaponIndex) {
   const { delta } = playhead(now)
   // The song offset moves the grid within the recording. Device latency
   // changes input grading only and must never move the sampled transient.
-  const beat = Math.max(0, now - delta - Number($('#offset').value) / 1000)
+  const beat = Math.max(0, now - delta - (timingOffset() - (tracks[index]?.offset ?? 0)))
   return weaponAudio(
     ac,
     ac.destination,
@@ -259,23 +259,29 @@ function mode(s) {
 }
 function clearActors() {
   while (actors.length) remove(actors.at(-1))
-  for (const h of hazards) {
-    if (h.wave) h.obj.geometry.dispose()
-    h.obj.removeFromParent()
-  }
+  for (const h of hazards) releaseHazard(h)
   hazards.length = 0
-  for (const ring of killRings) ring.born = undefined
+  disposeEnemyPools()
+  syncEnemyInstances()
+  for (const ring of killRings) {
+    ring.born = undefined
+    ring.visible = false
+  }
   animateWaves(Infinity)
 }
 function start() {
   if (!tracks[index]) return
   casting.forSong(tracks[index])
+  if (hires.length && typeof staff?.warm === 'function') staff.warm(hires.map((m) => m.id))
   ac ??= new AudioContext()
   ac.resume()
   clearActors()
   resetCombo()
   clearPopups()
+  resetHudCache()
   shards.forEach((s) => (s.born = undefined))
+  shardInst.count = 0
+  shardInst.visible = false
   nextSpawn =
     points =
     displayScore =
@@ -337,6 +343,7 @@ function stop(title, pause = false) {
   }
   const killsEl = $('#kills')
   if (killsEl) killsEl.textContent = (kills || 0) + ' KILLS'
+  resetHudCache()
   $('#overlay h2').textContent = title
   $('#overlayArena').textContent = arena.spec.name
   $('#overlayTrack').textContent = tracks[index].name
@@ -408,15 +415,33 @@ function skipSilence() {
 function gradeWindows(interval) {
   return timingWindows(interval, level.window)
 }
-function grade(t) {
+function grade(t, timing = playhead(t)) {
   if (typeof hasModifier === 'function' && hasModifier('alwaysPerfect')) return 2
-  const { delta, interval } = playhead(t)
-  return timingTier(delta, interval, level.window)
+  return timingTier(timing.delta, timing.interval, level.window)
 }
-const shardMatAir = solid(0x14f7ff),
-  shardMatGold = solid(0xffd23f),
-  shardMatRed = solid(0xff1b3d)
-const shards = Array.from({ length: 72 }, () => gem(scene, shardMatRed, 0, 0, 0, 0, 0, 0))
+const SHARD_COUNT = 72
+const shardColorAir = new T.Color(0x14f7ff),
+  shardColorGold = new T.Color(0xffd23f),
+  shardColorRed = new T.Color(0xff1b3d)
+const shardInst = new T.InstancedMesh(
+  stone,
+  new T.MeshBasicMaterial({ fog: false }),
+  SHARD_COUNT,
+)
+shardInst.count = 0
+shardInst.visible = false
+shardInst.frustumCulled = false
+shardInst.matrixAutoUpdate = false
+shardInst.instanceMatrix.setUsage(T.DynamicDrawUsage)
+scene.add(shardInst)
+const shards = Array.from({ length: SHARD_COUNT }, () => ({
+  origin: new V(),
+  velocity: new V(),
+  color: shardColorRed,
+  born: undefined,
+  life: 0.4,
+}))
+const _shardTmp = new T.Object3D()
 let shardCursor = 0
 const killRingGeo = new T.RingGeometry(0.76, 1, 32)
 const killRings = Array.from({ length: 10 }, () => {
@@ -435,30 +460,33 @@ let killRingCursor = 0
 function shatter(n, now, airborne = false) {
   const count = airborne ? 24 : 18
   const centerY = n.bottom + n.type.h * 0.55
+  const px = n.obj.position.x,
+    pz = n.obj.position.z
+  const speed = airborne ? 7.4 : 5.8
+  const life = airborne ? 0.48 : 0.4
+  const baseColor = n.type.colorObj || shardColorRed
   for (let i = 0; i < count; i++) {
     const shard = shards[shardCursor]
-    shardCursor = (shardCursor + 1) % shards.length
-    shard.material = airborne
+    shardCursor = (shardCursor + 1) % SHARD_COUNT
+    shard.color = airborne
       ? i % 3 === 0
-        ? shardMatGold
-        : shardMatAir
+        ? shardColorGold
+        : shardColorAir
       : i % 4 === 0
-        ? shardMatGold
-        : n.type.signal || shardMatRed
-    shard.origin = n.obj.position.clone()
-    shard.origin.y = centerY
-    const speed = airborne ? 7.4 : 5.8
-    shard.velocity = new V(
-      Math.random() - 0.5,
-      Math.random() - 0.22,
-      Math.random() - 0.5,
-    ).multiplyScalar(speed)
+        ? shardColorGold
+        : baseColor
+    shard.origin.set(px, centerY, pz)
+    shard.velocity.set(
+      (Math.random() - 0.5) * speed,
+      (Math.random() - 0.22) * speed,
+      (Math.random() - 0.5) * speed,
+    )
     shard.born = now
-    shard.life = airborne ? 0.48 : 0.4
+    shard.life = life
   }
   const ring = killRings[killRingCursor]
   killRingCursor = (killRingCursor + 1) % killRings.length
-  ring.position.set(n.obj.position.x, centerY, n.obj.position.z)
+  ring.position.set(px, centerY, pz)
   ring.quaternion.copy(camera.quaternion)
   ring.material.color.set(airborne ? 0x14f7ff : n.type.color || 0xff2248)
   ring.born = now
@@ -494,14 +522,16 @@ function drawBadgeOnCanvas(ctx, cx, cy, r, p) {
   ctx.stroke()
   ctx.restore()
 }
-function createPopupSprite(p) {
-  const cvs = document.createElement('canvas')
-  const ctx = cvs.getContext?.('2d')
-  if (!ctx) return null
-  const w = p.killed ? 512 : 384
-  const h = p.killed ? 256 : 192
-  cvs.width = w
-  cvs.height = h
+// Pool popup sprites and reuse an LRU cache of rendered CanvasTextures so
+// hits and multi-kills never churn GPU textures or re-rasterize identical scores.
+const POPUP_TEX_CACHE_LIMIT = 48
+const _popupTexCache = new Map()
+const _popupSpritePool = []
+const _popupCanvasPool = { kill: [], hit: [] }
+function paintPopupCanvas(slot, p) {
+  const { cvs, ctx } = slot
+  const w = cvs.width,
+    h = cvs.height
   ctx.clearRect(0, 0, w, h)
   ctx.save()
   ctx.translate(w * 0.5, h * 0.46)
@@ -523,7 +553,7 @@ function createPopupSprite(p) {
     ctx.lineWidth = 6
     ctx.lineCap = 'round'
     for (let r = 0; r < rays; r++) {
-      const a = (r * tau) / rays + p.tilt
+      const a = (r * tau) / rays - 0.14
       ctx.beginPath()
       ctx.moveTo(Math.cos(a) * 95, Math.sin(a) * 58)
       ctx.lineTo(Math.cos(a) * 145, Math.sin(a) * 86)
@@ -533,23 +563,14 @@ function createPopupSprite(p) {
 
     ctx.save()
     ctx.translate(textShift, 0)
-    ctx.transform(1, p.tilt * 0.25, -0.22, 1, 0, 0)
+    ctx.transform(1, -0.035, -0.22, 1, 0, 0)
     ctx.lineJoin = 'round'
     ctx.lineWidth = Math.max(12, fontSize * 0.145)
     ctx.strokeStyle = '#090e1ae6'
     ctx.strokeText(numText, 7, 8)
     ctx.strokeStyle = '#0c1220'
     ctx.strokeText(numText, 0, 0)
-    const grad = ctx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5)
-    if (p.airborne) {
-      grad.addColorStop(0, '#fff7ad')
-      grad.addColorStop(0.55, '#19f9ff')
-      grad.addColorStop(1, '#00b8e6')
-    } else {
-      grad.addColorStop(0, '#ffe66d')
-      grad.addColorStop(0.5, '#ff3556')
-      grad.addColorStop(1, '#d90429')
-    }
+    const grad = p.airborne ? slot.gradAir : slot.gradKill
     ctx.fillStyle = grad
     ctx.fillText(numText, 0, 0)
     ctx.restore()
@@ -583,7 +604,7 @@ function createPopupSprite(p) {
     ctx.font = `900 italic ${fontSize}px fast, Arial, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.transform(1, p.tilt * 0.22, -0.2, 1, 0, 0)
+    ctx.transform(1, -0.031, -0.2, 1, 0, 0)
     ctx.lineJoin = 'round'
     ctx.lineWidth = Math.max(10, fontSize * 0.14)
     ctx.strokeStyle = '#090e1ae6'
@@ -595,28 +616,96 @@ function createPopupSprite(p) {
   }
 
   ctx.restore()
-  const tex = new T.CanvasTexture(cvs)
-  tex.minFilter = T.LinearFilter
-  tex.magFilter = T.LinearFilter
-  tex.generateMipmaps = false
-  const mat = new T.SpriteMaterial({
-    map: tex,
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-    fog: false,
-  })
-  const sprite = new T.Sprite(mat)
+  slot.tex.needsUpdate = true
+}
+function acquirePopupTexSlot(p) {
+  const kind = p.killed ? 'kill' : 'hit'
+  const key = p.killed
+    ? '1|' + p.points + '|' + (p.airborne ? p.airMult : 0) + '|' + (p.switched ? 1 : 0)
+    : '0|' + p.points
+  let slot = _popupTexCache.get(key)
+  if (slot) {
+    // Refresh LRU order.
+    _popupTexCache.delete(key)
+    _popupTexCache.set(key, slot)
+    slot.refs++
+    return slot
+  }
+  // Evict oldest unreferenced cached entry when over limit and reuse its canvas/texture.
+  if (_popupTexCache.size >= POPUP_TEX_CACHE_LIMIT) {
+    for (const [oldKey, oldSlot] of _popupTexCache) {
+      if (oldSlot.refs === 0) {
+        _popupTexCache.delete(oldKey)
+        _popupCanvasPool[oldSlot.kind].push(oldSlot)
+        if (_popupTexCache.size < POPUP_TEX_CACHE_LIMIT) break
+      }
+    }
+  }
+  slot = _popupCanvasPool[kind].pop()
+  if (!slot) {
+    const cvs = document.createElement('canvas')
+    const ctx = cvs.getContext?.('2d')
+    if (!ctx) return null
+    cvs.width = p.killed ? 512 : 384
+    cvs.height = p.killed ? 256 : 192
+    const tex = new T.CanvasTexture(cvs)
+    tex.minFilter = T.LinearFilter
+    tex.magFilter = T.LinearFilter
+    tex.generateMipmaps = false
+    slot = { cvs, ctx, tex, kind, key: '', refs: 0 }
+    if (p.killed) {
+      const gradAir = ctx.createLinearGradient(0, -68, 0, 68)
+      gradAir.addColorStop(0, '#fff7ad')
+      gradAir.addColorStop(0.55, '#19f9ff')
+      gradAir.addColorStop(1, '#00b8e6')
+      const gradKill = ctx.createLinearGradient(0, -68, 0, 68)
+      gradKill.addColorStop(0, '#ffe66d')
+      gradKill.addColorStop(0.5, '#ff3556')
+      gradKill.addColorStop(1, '#d90429')
+      slot.gradAir = gradAir
+      slot.gradKill = gradKill
+    }
+  }
+  slot.key = key
+  slot.refs = 1
+  paintPopupCanvas(slot, p)
+  _popupTexCache.set(key, slot)
+  return slot
+}
+function createPopupSprite(p) {
+  const slot = acquirePopupTexSlot(p)
+  if (!slot) return null
+  p._texSlot = slot
+  let sprite = _popupSpritePool.pop()
+  if (sprite) {
+    sprite.material.map = slot.tex
+    sprite.material.opacity = 1
+    sprite.material.rotation = -(p.tilt + 0.14) * 0.25
+    sprite.visible = true
+  } else {
+    const mat = new T.SpriteMaterial({
+      map: slot.tex,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      fog: false,
+    })
+    mat.rotation = -(p.tilt + 0.14) * 0.25
+    sprite = new T.Sprite(mat)
+    scene.add(sprite)
+  }
   sprite.position.copy(p.pos)
-  scene.add(sprite)
   return sprite
 }
 function disposePopupSprite(p) {
   if (!p?.sprite) return
-  p.sprite.removeFromParent()
-  p.sprite.material.map?.dispose()
-  p.sprite.material.dispose()
+  p.sprite.visible = false
+  _popupSpritePool.push(p.sprite)
   p.sprite = null
+  if (p._texSlot) {
+    p._texSlot.refs = Math.max(0, p._texSlot.refs - 1)
+    p._texSlot = null
+  }
 }
 function onSpawnPopup(p) {
   p.sprite = createPopupSprite(p)
@@ -669,26 +758,111 @@ function animateWorldPopups(now) {
     sprite.material.opacity = frac > 0.68 ? clamp((1 - frac) / 0.32, 0, 1) : 1
   }
 }
-function remove(n) {
-  n.path?.dispose()
-  n.swipe?.geometry.dispose()
-  n.obj.removeFromParent()
-  actors.splice(actors.indexOf(n), 1)
+const hud = {
+  feedback: $('#feedback'),
+  health: $('#health'),
+  time: $('#time'),
+  score: $('#score'),
+  comboWheel: $('#comboWheel'),
+  comboArc: $('#comboArc'),
+  comboDecay: $('#comboDecay'),
+  combo: $('#combo'),
+  kills: $('#kills'),
+  hitmark: $('#hitmark'),
+  bar: $('#bar'),
+  game: $('#game'),
+  cross: $('#cross'),
+  speed: $('#speed'),
+  skipPrompt: $('#skipPrompt'),
+  mode: $('#mode'),
+  fps: $('#fpsCounter'),
 }
-function update(now) {
+const hudPrev = {
+  feedback: '',
+  health: '',
+  infHp: null,
+  time: '',
+  score: '',
+  scoreBump: null,
+  scoreAirBump: null,
+  combo: '',
+  cTier: -1,
+  stale: null,
+  comboBump: null,
+  comboLvl: null,
+  arcOffset: '',
+  decayOffset: '',
+  decayLow: null,
+  kills: -1,
+  hmShow: null,
+  hmKill: null,
+  hmAir: null,
+  barScale: -1,
+  sync: null,
+  perfect: null,
+  hurt: null,
+  airkill: null,
+  ring: '',
+  speed: '',
+  skipHidden: null,
+  mode: null,
+  crossScale: -1,
+  played: '',
+}
+function resetHudCache() {
+  hudPrev.feedback = ''
+  hudPrev.health = ''
+  hudPrev.infHp = null
+  hudPrev.time = ''
+  hudPrev.score = ''
+  hudPrev.scoreBump = null
+  hudPrev.scoreAirBump = null
+  hudPrev.combo = ''
+  hudPrev.cTier = -1
+  hudPrev.stale = null
+  hudPrev.comboBump = null
+  hudPrev.comboLvl = null
+  hudPrev.arcOffset = ''
+  hudPrev.decayOffset = ''
+  hudPrev.decayLow = null
+  hudPrev.kills = -1
+  hudPrev.hmShow = null
+  hudPrev.hmKill = null
+  hudPrev.hmAir = null
+  hudPrev.barScale = -1
+  hudPrev.sync = null
+  hudPrev.perfect = null
+  hudPrev.hurt = null
+  hudPrev.airkill = null
+  hudPrev.ring = ''
+  hudPrev.speed = ''
+  hudPrev.skipHidden = null
+  hudPrev.mode = null
+  hudPrev.crossScale = -1
+}
+function remove(n) {
+  releaseEnemyExtras(n)
+  n.obj.removeFromParent()
+  const i = actors.indexOf(n)
+  if (i >= 0) actors.splice(i, 1)
+}
+function update(now, frameTiming = null) {
   const dt = Math.max(0, now - previous)
   previous = now
   // Substep movement so charges and bolts cannot skip the player at low frame rates.
   let left = Math.min(dt, 0.35)
+  let lastRhythm = null
   do {
     const step = Math.min(left, 1 / 90),
       clock = now - left + step
-    movePlayer(step, clock)
-    schedule(clock)
-    const rhythm = playhead(clock)
-    for (const n of [...actors]) advance(n, step, clock, rhythm)
-    updateHazards(step, clock)
     left -= step
+    const finalStep = left <= 1e-8
+    movePlayer(step, clock, finalStep)
+    schedule(clock)
+    const rhythm = finalStep && frameTiming ? frameTiming : playhead(clock)
+    lastRhythm = rhythm
+    for (let i = 0; i < actors.length; i++) advance(actors[i], step, clock, rhythm, finalStep)
+    updateHazards(step, clock, finalStep)
   } while (left > 1e-8 && health > 0)
   if (health <= 0 && !(typeof hasModifier === 'function' && hasModifier('infiniteHealth'))) {
     stop('SHIFT FAILED')
@@ -704,68 +878,214 @@ function update(now) {
   } else {
     displayScore = points
   }
-  if (now > feedbackUntil) $('#feedback').textContent = ''
+  if (now > feedbackUntil && hud.feedback.textContent !== '') hud.feedback.textContent = ''
   const infHp = typeof hasModifier === 'function' && hasModifier('infiniteHealth')
-  const healthEl = $('#health')
-  healthEl.textContent = infHp ? '∞ HP' : '▰'.repeat(health) + '▱'.repeat(level.hp - health)
-  healthEl.classList.toggle('infinite', infHp)
-  $('#time').textContent = Math.max(0, Math.ceil(tracks[index].chart.duration - now)) + 's'
-  const scoreEl = $('#score')
-  scoreEl.textContent = String(Math.round(displayScore)).padStart(6, '0')
+  const hpText = infHp ? '∞ HP' : '▰'.repeat(health) + '▱'.repeat(level.hp - health)
+  if (hpText !== hudPrev.health) {
+    hudPrev.health = hpText
+    hud.health.textContent = hpText
+  }
+  if (infHp !== hudPrev.infHp) {
+    hudPrev.infHp = infHp
+    hud.health.classList.toggle('infinite', infHp)
+  }
+  const chart = tracks[index].chart
+  const timeText = Math.max(0, Math.ceil(chart.duration - now)) + 's'
+  if (timeText !== hudPrev.time) {
+    hudPrev.time = timeText
+    hud.time.textContent = timeText
+  }
+  const scoreText = String(Math.round(displayScore)).padStart(6, '0')
+  if (scoreText !== hudPrev.score) {
+    hudPrev.score = scoreText
+    hud.score.textContent = scoreText
+  }
   const scoreBumping = now < scoreBumpUntil
-  scoreEl.classList.toggle('bump', scoreBumping && !scoreBumpAir)
-  scoreEl.classList.toggle('air-bump', scoreBumping && scoreBumpAir)
+  const sb = scoreBumping && !scoreBumpAir,
+    sab = scoreBumping && scoreBumpAir
+  if (sb !== hudPrev.scoreBump) {
+    hudPrev.scoreBump = sb
+    hud.score.classList.toggle('bump', sb)
+  }
+  if (sab !== hudPrev.scoreAirBump) {
+    hudPrev.scoreAirBump = sab
+    hud.score.classList.toggle('air-bump', sab)
+  }
   const cTier = comboTier(comboPoints)
   const cMult = comboMultiplier(comboPoints)
   const targetFill = comboProgress(comboPoints)
   displayComboFill += (targetFill - displayComboFill) * Math.min(1, Math.max(0.2, dt * 16))
   if (Math.abs(targetFill - displayComboFill) < 0.004) displayComboFill = targetFill
-  const wheelEl = $('#comboWheel')
-  const arcEl = $('#comboArc')
-  const decayEl = $('#comboDecay')
-  $('#combo').textContent = cMult + '×'
-  if (wheelEl) {
-    wheelEl.classList.toggle('tier-1', cTier === 1)
-    wheelEl.classList.toggle('tier-2', cTier === 2)
-    wheelEl.classList.toggle('tier-3', cTier === 3)
-    wheelEl.classList.toggle('stale', weaponStale && comboPoints > 0)
-    wheelEl.classList.toggle('bump', now < comboBumpUntil && now >= comboLevelUntil)
-    wheelEl.classList.toggle('levelup', now < comboLevelUntil)
+  const comboText = cMult + '×'
+  if (comboText !== hudPrev.combo) {
+    hudPrev.combo = comboText
+    hud.combo.textContent = comboText
   }
-  if (arcEl) {
-    arcEl.style.strokeDashoffset = (301.59 * (1 - displayComboFill)).toFixed(2)
+  if (hud.comboWheel) {
+    if (cTier !== hudPrev.cTier) {
+      hudPrev.cTier = cTier
+      hud.comboWheel.classList.toggle('tier-1', cTier === 1)
+      hud.comboWheel.classList.toggle('tier-2', cTier === 2)
+      hud.comboWheel.classList.toggle('tier-3', cTier === 3)
+    }
+    const staleNow = weaponStale && comboPoints > 0
+    if (staleNow !== hudPrev.stale) {
+      hudPrev.stale = staleNow
+      hud.comboWheel.classList.toggle('stale', staleNow)
+    }
+    const cb = now < comboBumpUntil && now >= comboLevelUntil
+    if (cb !== hudPrev.comboBump) {
+      hudPrev.comboBump = cb
+      hud.comboWheel.classList.toggle('bump', cb)
+    }
+    const cl = now < comboLevelUntil
+    if (cl !== hudPrev.comboLvl) {
+      hudPrev.comboLvl = cl
+      hud.comboWheel.classList.toggle('levelup', cl)
+    }
   }
-  if (decayEl) {
+  if (hud.comboArc) {
+    const arcOff = (301.59 * (1 - displayComboFill)).toFixed(2)
+    if (arcOff !== hudPrev.arcOffset) {
+      hudPrev.arcOffset = arcOff
+      hud.comboArc.style.strokeDashoffset = arcOff
+    }
+  }
+  if (hud.comboDecay) {
     const decayFrac =
       comboPoints > 0 ? clamp((comboUntil - now) / Math.max(0.01, comboWindow), 0, 1) : 0
-    decayEl.style.strokeDashoffset = (245.04 * (1 - decayFrac)).toFixed(2)
-    decayEl.classList.toggle('low', comboPoints > 0 && decayFrac < 0.3)
+    const decayOff = (245.04 * (1 - decayFrac)).toFixed(2)
+    if (decayOff !== hudPrev.decayOffset) {
+      hudPrev.decayOffset = decayOff
+      hud.comboDecay.style.strokeDashoffset = decayOff
+    }
+    const dLow = comboPoints > 0 && decayFrac < 0.3
+    if (dLow !== hudPrev.decayLow) {
+      hudPrev.decayLow = dLow
+      hud.comboDecay.classList.toggle('low', dLow)
+    }
   }
-  const killsEl = $('#kills')
-  if (killsEl) killsEl.textContent = kills + ' KILLS'
-  const hitmarkEl = $('#hitmark')
-  if (hitmarkEl) {
+  if (hud.kills && kills !== hudPrev.kills) {
+    hudPrev.kills = kills
+    hud.kills.textContent = kills + ' KILLS'
+  }
+  if (hud.hitmark) {
     const showHm = now < hitmarkUntil
-    hitmarkEl.classList.toggle('show', showHm && !hitmarkKill)
-    hitmarkEl.classList.toggle('kill', showHm && hitmarkKill)
-    hitmarkEl.classList.toggle('air', showHm && hitmarkAir)
+    const hmS = showHm && !hitmarkKill,
+      hmK = showHm && hitmarkKill,
+      hmA = showHm && hitmarkAir
+    if (hmS !== hudPrev.hmShow) {
+      hudPrev.hmShow = hmS
+      hud.hitmark.classList.toggle('show', hmS)
+    }
+    if (hmK !== hudPrev.hmKill) {
+      hudPrev.hmKill = hmK
+      hud.hitmark.classList.toggle('kill', hmK)
+    }
+    if (hmA !== hudPrev.hmAir) {
+      hudPrev.hmAir = hmA
+      hud.hitmark.classList.toggle('air', hmA)
+    }
   }
-  $('#bar').style.width = Math.min(100, (now / tracks[index].chart.duration) * 100) + '%'
-  const tier = grade(now),
-    timing = playhead(now)
-  $('#game').classList.toggle('sync', tier === 1)
-  $('#game').classList.toggle('perfect', tier === 2)
-  $('#game').classList.toggle('hurt', now < hurtUntil)
-  $('#game').classList.toggle('airkill', now < airKillUntil)
-  $('#cross').style.setProperty(
-    '--ring',
-    10 + Math.min(0.5, Math.abs(timing.delta / timing.interval)) * 36 + 'px',
-  )
-  $('#speed').textContent = Math.round(velocity.length()) + ' M/S' + motionLabel(now)
-  $('#skipPrompt').hidden = !activeSkip(now)
-  $('#mode').textContent = locked ? '' : 'CLICK OR PRESS L TO CAPTURE MOUSE'
-  $('#cross').style.transform = 'translate(-50%,-50%) scale(' + (1 + 0.34 * kick) + ')'
-  drawBeats(beatDisplay, tracks[index].chart, now - timingOffset(), tier, timing)
+  const barScale = Math.min(1, Math.max(0, now / chart.duration))
+  if (Math.abs(barScale - hudPrev.barScale) > 1e-4) {
+    hudPrev.barScale = barScale
+    hud.bar.style.transform = 'scaleX(' + barScale + ')'
+  }
+  const timing = frameTiming ?? lastRhythm ?? playhead(now)
+  const tier = grade(now, timing)
+  const isSync = tier === 1,
+    isPerf = tier === 2,
+    isHurt = now < hurtUntil,
+    isAirKill = now < airKillUntil
+  if (isSync !== hudPrev.sync) {
+    hudPrev.sync = isSync
+    hud.game.classList.toggle('sync', isSync)
+  }
+  if (isPerf !== hudPrev.perfect) {
+    hudPrev.perfect = isPerf
+    hud.game.classList.toggle('perfect', isPerf)
+  }
+  if (isHurt !== hudPrev.hurt) {
+    hudPrev.hurt = isHurt
+    hud.game.classList.toggle('hurt', isHurt)
+  }
+  if (isAirKill !== hudPrev.airkill) {
+    hudPrev.airkill = isAirKill
+    hud.game.classList.toggle('airkill', isAirKill)
+  }
+  const ringVal = (10 + Math.min(0.5, Math.abs(timing.delta / timing.interval)) * 36).toFixed(2) + 'px'
+  if (ringVal !== hudPrev.ring) {
+    hudPrev.ring = ringVal
+    hud.cross.style.setProperty('--ring', ringVal)
+  }
+  const speedText = Math.round(velocity.length()) + ' M/S' + motionLabel(now)
+  if (speedText !== hudPrev.speed) {
+    hudPrev.speed = speedText
+    hud.speed.textContent = speedText
+  }
+  const skipHidden = !activeSkip(now)
+  if (skipHidden !== hudPrev.skipHidden) {
+    hudPrev.skipHidden = skipHidden
+    hud.skipPrompt.hidden = skipHidden
+  }
+  const modeText = locked ? '' : 'CLICK OR PRESS L TO CAPTURE MOUSE'
+  if (modeText !== hudPrev.mode) {
+    hudPrev.mode = modeText
+    hud.mode.textContent = modeText
+  }
+  const crossScale = 1 + 0.34 * kick
+  if (Math.abs(crossScale - hudPrev.crossScale) > 1e-4) {
+    hudPrev.crossScale = crossScale
+    hud.cross.style.transform = 'translate(-50%,-50%) scale(' + crossScale + ')'
+  }
+  drawBeats(beatDisplay, chart, now - timingOffset(), tier, timing)
+}
+function animateEffects(t) {
+  let liveShards = 0
+  if (state === 'play') {
+    for (let i = 0; i < SHARD_COUNT; i++) {
+      const shard = shards[i]
+      if (shard.born === undefined) continue
+      const age = t - shard.born
+      const life = shard.life || 0.36
+      if (age < 0 || age >= life) {
+        if (age >= life) shard.born = undefined
+        continue
+      }
+      const s = 1 - age / life
+      _shardTmp.position.set(
+        shard.origin.x + shard.velocity.x * age,
+        shard.origin.y + shard.velocity.y * age - age * age * 6.5,
+        shard.origin.z + shard.velocity.z * age,
+      )
+      _shardTmp.rotation.set(age * 13, age * 10, shard.velocity.x)
+      _shardTmp.scale.set(0.11 * s, 0.21 * s, 0.08 * s)
+      _shardTmp.updateMatrix()
+      shardInst.setMatrixAt(liveShards, _shardTmp.matrix)
+      shardInst.setColorAt(liveShards, shard.color)
+      liveShards++
+    }
+  }
+  shardInst.count = liveShards
+  shardInst.visible = liveShards > 0
+  if (liveShards > 0) {
+    shardInst.instanceMatrix.needsUpdate = true
+    if (shardInst.instanceColor) shardInst.instanceColor.needsUpdate = true
+  }
+  for (let i = 0; i < killRings.length; i++) {
+    const ring = killRings[i]
+    const age = t - ring.born
+    const life = 0.26
+    const vis = state === 'play' && age >= 0 && age < life
+    ring.visible = vis
+    if (!vis) continue
+    const frac = age / life
+    const s = 0.2 + ring.maxScale * (1 - (1 - frac) ** 3)
+    ring.scale.set(s, s, 1)
+    ring.material.opacity = (1 - frac) ** 1.3
+  }
+  syncEnemyInstances()
 }
 const showTempo = phoneDisplay(arsenal[0].mesh)
 mode('menu')
@@ -775,7 +1095,7 @@ renderer.setAnimationLoop((ms) => {
     fpsFrames++
     const span = ms - fpsAnchor
     if (span >= 350) {
-      $('#fpsCounter').textContent = Math.round((fpsFrames * 1000) / span) + ' FPS'
+      hud.fps.textContent = Math.round((fpsFrames * 1000) / span) + ' FPS'
       fpsFrames = 0
       fpsAnchor = ms
     }
@@ -789,39 +1109,22 @@ renderer.setAnimationLoop((ms) => {
   const timing = preview ?? (menu && music.paused ? null : chart ? playhead(now) : null)
   if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart?.visuals)
   if (!menu && selected === 0 && chart) showTempo(chart, timing?.phase ?? 0)
-  if (state === 'play') update(t)
+  if (state === 'play') update(t, timing)
   if (menu) {
     casting.pose(t, preview && sample.paused ? null : timing)
-    if (previewWave && chart)
-      previewWave.style.setProperty(
-        '--played',
-        ((100 * now) / chart.duration).toFixed(2) + '%',
-      )
+    if (previewWave && chart && !music.paused) {
+      const pct = ((100 * now) / chart.duration).toFixed(2) + '%'
+      if (pct !== hudPrev.played) {
+        hudPrev.played = pct
+        previewWave.style.setProperty('--played', pct)
+      }
+    }
+    animateDebris()
   }
-  if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
   poseWeapon(t, menu)
   animateWaves(t)
-  for (const shard of shards) {
-    const age = t - shard.born
-    const life = shard.life || 0.36
-    shard.visible = state === 'play' && age >= 0 && age < life
-    if (!shard.visible) continue
-    shard.position.copy(shard.origin).addScaledVector(shard.velocity, age)
-    shard.position.y -= age * age * 6.5
-    shard.rotation.set(age * 13, age * 10, shard.velocity.x)
-    shard.scale.set(0.11, 0.21, 0.08).multiplyScalar(1 - age / life)
-  }
-  for (const ring of killRings) {
-    const age = t - ring.born
-    const life = 0.26
-    ring.visible = state === 'play' && age >= 0 && age < life
-    if (!ring.visible) continue
-    const frac = age / life
-    const s = 0.2 + ring.maxScale * (1 - (1 - frac) ** 3)
-    ring.scale.set(s, s, 1)
-    ring.material.opacity = (1 - frac) ** 1.3
-  }
+  animateEffects(t)
   animateWorldPopups(t)
   renderer.render(scene, camera)
 })

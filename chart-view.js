@@ -857,12 +857,19 @@ var drawChart = (() => {
   }
 
   function resolveSize(canvas, entry) {
+    if (entry.obsW > 0 && entry.obsH > 0) {
+      return { w: entry.obsW, h: entry.obsH }
+    }
     const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null
     if (rect && rect.width > 0 && rect.height > 0) {
-      return { w: Math.round(rect.width), h: Math.round(rect.height) }
+      entry.obsW = Math.round(rect.width)
+      entry.obsH = Math.round(rect.height)
+      return { w: entry.obsW, h: entry.obsH }
     }
     if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
-      return { w: canvas.clientWidth, h: canvas.clientHeight }
+      entry.obsW = canvas.clientWidth
+      entry.obsH = canvas.clientHeight
+      return { w: entry.obsW, h: entry.obsH }
     }
     if (canvas.isConnected) return null
     if (!entry.detachedW) {
@@ -881,6 +888,8 @@ var drawChart = (() => {
         offscreen: doc ? doc.createElement('canvas') : null,
         w: 0,
         h: 0,
+        obsW: 0,
+        obsH: 0,
         dpr: 0,
         chartRef: null,
         beatsRef: null,
@@ -891,6 +900,19 @@ var drawChart = (() => {
         cues: [],
         detachedW: 0,
         detachedH: 0,
+      }
+      if (typeof ResizeObserver === 'function' && canvas.nodeType === 1) {
+        const ro = new ResizeObserver((entries) => {
+          const r = entries[0]?.contentRect
+          if (r && r.width > 0 && r.height > 0) {
+            entry.obsW = Math.round(r.width)
+            entry.obsH = Math.round(r.height)
+          } else {
+            entry.obsW = 0
+            entry.obsH = 0
+          }
+        })
+        ro.observe(canvas)
       }
       cache.set(canvas, entry)
     }

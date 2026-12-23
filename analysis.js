@@ -38,31 +38,42 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     dc = 0,
     mid = 0,
     mean = 0.02
+  const invHop = 1 / hop
   for (let i = 0; i < count; i++) {
     let b = 0,
       h = 0,
-      e = 0
-    for (let j = Math.floor(i * hop); j < Math.floor((i + 1) * hop); j++) {
+      e = 0,
+      lp = 0,
+      bd = 0
+    const from = Math.floor(i * hop),
+      to = Math.floor((i + 1) * hop)
+    for (let j = from; j < to; j++) {
       const x = samples[j]
       low += alpha * (x - low)
       // Separate visual band. A second low-pass rejects bright percussion
       // and the slow filter removes DC and subsonic drift.
       filtered += alpha * (low - filtered)
       dc += dcRate * (filtered - dc)
-      lowPower[i] += (filtered - dc) ** 2 / hop
+      const fd = filtered - dc
+      lp += fd * fd
       mid += beta * (x - mid)
       b += low * low
-      body[i] += (mid - low) ** 2 / hop
-      h += (x - mid) ** 2
+      const ml = mid - low
+      bd += ml * ml
+      const xm = x - mid
+      h += xm * xm
       e += x * x
     }
-    body[i] = Math.sqrt(body[i])
-    bass[i] = Math.sqrt(b / hop)
-    treble[i] = Math.sqrt(h / hop)
-    energy[i] = Math.sqrt(e / hop)
+    lowPower[i] = lp * invHop
+    body[i] = Math.sqrt(bd * invHop)
+    bass[i] = Math.sqrt(b * invHop)
+    treble[i] = Math.sqrt(h * invHop)
+    energy[i] = Math.sqrt(e * invHop)
     mean += 0.035 * (energy[i] - mean)
-    const inc = (arr) => Math.max(0, arr[i] - (arr[i - 1] || 0))
-    flux[i] = (0.6 * inc(bass) + inc(energy) + 1.4 * inc(treble)) / (0.055 + mean)
+    const db = i > 0 ? Math.max(0, bass[i] - bass[i - 1]) : bass[i]
+    const de = i > 0 ? Math.max(0, energy[i] - energy[i - 1]) : energy[i]
+    const dt = i > 0 ? Math.max(0, treble[i] - treble[i - 1]) : treble[i]
+    flux[i] = (0.6 * db + de + 1.4 * dt) / (0.055 + mean)
   }
   const peaks = []
   for (let i = 1; i < count - 1; i++) {
@@ -102,20 +113,50 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     const path = []
     let previous = new Float64Array(width),
       winner = Math.round(2 * ((fps * 60) / (hint || 120) - minLag))
+    const corrLen = 4 * maxLag + 1
+    const corr = new Float32Array(corrLen)
+    const mass = new Float32Array(1302)
+    const pulse2 = new Float32Array(count)
+    let atkCount = 0
+    for (let i = 0; i < count; i++) {
+      const pv = pulse[i]
+      pulse2[i] = pv * pv
+      if (attacks[i]) atkCount++
+    }
+    const atkIdx = new Int32Array(atkCount)
+    const atkVal2 = new Float32Array(atkCount)
+    for (let i = 0, p = 0; i < count; i++) {
+      const av = attacks[i]
+      if (av) {
+        atkIdx[p] = i
+        atkVal2[p] = av * av
+        p++
+      }
+    }
+    const inv650 = 0.75 / 650
+    let pStart = 0
     for (let center = 0; center < count; center += windowStep) {
       const lo = Math.max(0, center - 650),
         hi = Math.min(count, center + 650)
-      const corr = new Float32Array(4 * maxLag + 1)
-      const mass = new Float32Array(hi - lo + 1)
+      const span = hi - lo
+      corr.fill(0)
+      mass[0] = 0
       for (let i = lo; i < hi; i++) {
-        const w = 1 - (0.75 * Math.abs(i - center)) / 650
-        mass[i - lo + 1] = mass[i - lo] + w
-        if (!attacks[i]) continue
-        for (let d = minLag; d < Math.min(corr.length, hi - i); d++)
-          corr[d] += w * attacks[i] ** 2 * pulse[i + d] ** 2
+        mass[i - lo + 1] = mass[i - lo] + (1 - inv650 * Math.abs(i - center))
       }
-      for (let d = minLag; d < corr.length; d++)
-        corr[d] /= Math.max(mass[Math.max(0, hi - lo - d)], 0.5 * mass[hi - lo])
+      while (pStart < atkCount && atkIdx[pStart] < lo) pStart++
+      for (let p = pStart; p < atkCount; p++) {
+        const i = atkIdx[p]
+        if (i >= hi) break
+        const wa2 = (1 - inv650 * Math.abs(i - center)) * atkVal2[p]
+        const dEnd = corrLen < hi - i ? corrLen : hi - i
+        for (let d = minLag; d < dEnd; d++) corr[d] += wa2 * pulse2[i + d]
+      }
+      const halfMass = 0.5 * mass[span]
+      for (let d = minLag; d < corrLen; d++) {
+        const m = span > d ? mass[span - d] : 0
+        corr[d] /= m > halfMass ? m : halfMass
+      }
       const scores = new Float64Array(width)
       const parents = new Int16Array(width)
       let peak = 0
@@ -363,11 +404,19 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
         pre = -1
       // At abrupt transitions a beat can straddle two tempo estimates.
       // Let strong transients choose either side of the change.
-      for (const delta of [0, -1, 1, -2, 2, -3, 3]) {
+      const p0 = periods[local]
+      const maxD = i - first
+      for (let di = 0; di < 7; di++) {
+        const delta = di === 0 ? 0 : di & 1 ? -((di + 1) >> 1) : di >> 1
         const p = periods[local + delta]
-        if (!p || (delta !== 0 && p === periods[local])) continue
-        for (let d = Math.round(p * 0.9); d <= Math.min(i - first, p * 1.1); d++) {
-          const candidate = scores[i - d] - 55 * ((d - p) / p) ** 2 - 0.035 * Math.abs(delta)
+        if (!p || (delta !== 0 && p === p0)) continue
+        const invP = 1 / p
+        const dPen = 0.035 * Math.abs(delta)
+        const dLo = Math.round(p * 0.9)
+        const dHi = Math.min(maxD, Math.floor(p * 1.1))
+        for (let d = dLo; d <= dHi; d++) {
+          const err = (d - p) * invP
+          const candidate = scores[i - d] - 55 * err * err - dPen
           if (candidate > best) {
             pre = i - d
             best = candidate
@@ -650,10 +699,13 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
       dc = 0,
       mid = 0,
       mean = 0.02
+    const invHop = 1 / hop
     for (let i = 0; i < count; i++) {
       let b = 0,
         h = 0,
-        e = 0
+        e = 0,
+        lp = 0,
+        bd = 0
       const from = Math.floor(i * hop),
         to = Math.floor((i + 1) * hop)
       for (let j = from; j < to; j++) {
@@ -661,20 +713,26 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
         low += alpha * (x - low)
         filtered += alpha * (low - filtered)
         dc += dcRate * (filtered - dc)
-        lowPower[i] += (filtered - dc) ** 2 / hop
+        const fd = filtered - dc
+        lp += fd * fd
         mid += beta * (x - mid)
         b += low * low
-        body[i] += (mid - low) ** 2 / hop
-        h += (x - mid) ** 2
+        const ml = mid - low
+        bd += ml * ml
+        const xm = x - mid
+        h += xm * xm
         e += x * x
       }
-      body[i] = Math.sqrt(body[i])
-      bass[i] = Math.sqrt(b / hop)
-      treble[i] = Math.sqrt(h / hop)
-      energy[i] = Math.sqrt(e / hop)
+      lowPower[i] = lp * invHop
+      body[i] = Math.sqrt(bd * invHop)
+      bass[i] = Math.sqrt(b * invHop)
+      treble[i] = Math.sqrt(h * invHop)
+      energy[i] = Math.sqrt(e * invHop)
       mean += 0.035 * (energy[i] - mean)
-      const inc = (arr) => Math.max(0, arr[i] - (arr[i - 1] || 0))
-      tdFlux[i] = (0.65 * inc(bass) + inc(energy) + 1.2 * inc(treble)) / (0.055 + mean)
+      const db = i > 0 ? Math.max(0, bass[i] - bass[i - 1]) : bass[i]
+      const de = i > 0 ? Math.max(0, energy[i] - energy[i - 1]) : energy[i]
+      const dt = i > 0 ? Math.max(0, treble[i] - treble[i - 1]) : treble[i]
+      tdFlux[i] = (0.65 * db + de + 1.2 * dt) / (0.055 + mean)
     }
 
     function percentile(seq, p) {
@@ -763,18 +821,30 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     const melSpec = new Float32Array(stftCount * numBands)
     const re = new Float32Array(fftSize),
       im = new Float32Array(fftSize),
-      mag2 = new Float32Array(half + 1)
+      mag2A = new Float32Array(half + 1),
+      mag2B = new Float32Array(half + 1)
     const magScale = 1 / (fftSize * 0.25)
+    const magScale2 = magScale * magScale
+    const quarterScale2 = 0.25 * magScale2
     // Shift window slightly behind frame time so sharp attacks peak right at their onset.
     const winPre = Math.floor(fftSize * 0.62)
-    for (let t = 0; t < stftCount; t++) {
-      const start = Math.round(t * stftHop) - winPre
+    const sLen = samples.length
+    // Pack two consecutive real frames into re/im of one complex FFT and unpack via symmetry.
+    for (let t = 0; t < stftCount; t += 2) {
+      const hasB = t + 1 < stftCount
+      const startA = Math.round(t * stftHop) - winPre
+      const startB = hasB ? Math.round((t + 1) * stftHop) - winPre : 0
       for (let n = 0; n < fftSize; n++) {
-        const idx = start + n
-        const s = idx >= 0 && idx < samples.length ? samples[idx] * win[n] : 0
         const r = bitRev[n]
-        re[r] = s
-        im[r] = 0
+        const w = win[n]
+        const idxA = startA + n
+        re[r] = idxA >= 0 && idxA < sLen ? samples[idxA] * w : 0
+        if (hasB) {
+          const idxB = startB + n
+          im[r] = idxB >= 0 && idxB < sLen ? samples[idxB] * w : 0
+        } else {
+          im[r] = 0
+        }
       }
       for (let size = 2; size <= fftSize; size <<= 1) {
         const halfSize = size >> 1,
@@ -795,14 +865,48 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
           }
         }
       }
-      for (let k = 1; k <= half; k++) mag2[k] = (re[k] * re[k] + im[k] * im[k]) * magScale * magScale
-      const row = t * numBands
-      for (let b = 0; b < numBands; b++) {
-        const idxs = bandBins[b],
-          ws = bandWeights[b]
-        let sum = 0
-        for (let m = 0; m < idxs.length; m++) sum += mag2[idxs[m]] * ws[m]
-        melSpec[row + b] = Math.log1p(12 * Math.sqrt(sum))
+      if (hasB) {
+        for (let k = 1; k < half; k++) {
+          const mk = fftSize - k
+          const a = re[k],
+            b = im[k],
+            c = re[mk],
+            d = im[mk]
+          const x0r = a + c,
+            x0i = b - d
+          const x1r = b + d,
+            x1i = c - a
+          mag2A[k] = (x0r * x0r + x0i * x0i) * quarterScale2
+          mag2B[k] = (x1r * x1r + x1i * x1i) * quarterScale2
+        }
+        mag2A[half] = re[half] * re[half] * magScale2
+        mag2B[half] = im[half] * im[half] * magScale2
+        const rowA = t * numBands,
+          rowB = (t + 1) * numBands
+        for (let b = 0; b < numBands; b++) {
+          const idxs = bandBins[b],
+            ws = bandWeights[b]
+          let sumA = 0,
+            sumB = 0
+          for (let m = 0; m < idxs.length; m++) {
+            const idx = idxs[m],
+              wt = ws[m]
+            sumA += mag2A[idx] * wt
+            sumB += mag2B[idx] * wt
+          }
+          melSpec[rowA + b] = Math.log1p(12 * Math.sqrt(sumA))
+          melSpec[rowB + b] = Math.log1p(12 * Math.sqrt(sumB))
+        }
+      } else {
+        for (let k = 1; k <= half; k++) mag2A[k] = (re[k] * re[k] + im[k] * im[k]) * magScale2
+        const rowA = t * numBands
+        for (let b = 0; b < numBands; b++) {
+          const idxs = bandBins[b],
+            ws = bandWeights[b]
+          let sumA = 0
+          for (let m = 0; m < idxs.length; m++) sumA += mag2A[idxs[m]] * ws[m]
+          melSpec[rowA + b] = Math.log1p(12 * Math.sqrt(sumA))
+        }
       }
     }
 
@@ -815,37 +919,73 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
       pRad = 3
     const hScratch = new Float32Array(2 * hRad + 1)
     const pScratch = new Float32Array(2 * pRad + 1)
-    function medianOf(arr, len) {
-      for (let i = 1; i < len; i++) {
-        const v = arr[i]
-        let j = i - 1
-        while (j >= 0 && arr[j] > v) {
-          arr[j + 1] = arr[j]
-          j--
-        }
-        arr[j + 1] = v
+    function insertSorted(arr, len, val) {
+      let lo = 0,
+        hi = len
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (arr[mid] < val) lo = mid + 1
+        else hi = mid
       }
-      return arr[len >> 1]
+      for (let i = len; i > lo; i--) arr[i] = arr[i - 1]
+      arr[lo] = val
     }
-    // Pass 1: horizontal median -> store temporarily in harmSpec.
+    function removeSorted(arr, len, val) {
+      let lo = 0,
+        hi = len - 1
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (arr[mid] < val) lo = mid + 1
+        else hi = mid
+      }
+      for (let i = lo; i < len - 1; i++) arr[i] = arr[i + 1]
+    }
+    // Pass 1: sliding sorted horizontal median -> store temporarily in harmSpec.
+    const hInitEnd = Math.min(stftCount - 1, hRad)
     for (let b = 0; b < numBands; b++) {
-      for (let t = 0; t < stftCount; t++) {
-        const lo = Math.max(0, t - hRad),
-          hi = Math.min(stftCount - 1, t + hRad)
-        let n = 0
-        for (let k = lo; k <= hi; k++) hScratch[n++] = melSpec[k * numBands + b]
-        harmSpec[t * numBands + b] = medianOf(hScratch, n)
+      let len = 0
+      for (let k = 0; k <= hInitEnd; k++) {
+        insertSorted(hScratch, len, melSpec[k * numBands + b])
+        len++
+      }
+      harmSpec[b] = hScratch[len >> 1]
+      for (let t = 1; t < stftCount; t++) {
+        const outT = t - hRad - 1
+        if (outT >= 0) {
+          removeSorted(hScratch, len, melSpec[outT * numBands + b])
+          len--
+        }
+        const inT = t + hRad
+        if (inT < stftCount) {
+          insertSorted(hScratch, len, melSpec[inT * numBands + b])
+          len++
+        }
+        harmSpec[t * numBands + b] = hScratch[len >> 1]
       }
     }
-    // Pass 2: vertical median + soft Wiener masking into harmSpec & percSpec.
+    // Pass 2: sliding sorted vertical median + soft Wiener masking into harmSpec & percSpec.
+    const pInitEnd = Math.min(numBands - 1, pRad)
     for (let t = 0; t < stftCount; t++) {
       const row = t * numBands
+      let len = 0
+      for (let k = 0; k <= pInitEnd; k++) {
+        insertSorted(pScratch, len, melSpec[row + k])
+        len++
+      }
       for (let b = 0; b < numBands; b++) {
-        const lo = Math.max(0, b - pRad),
-          hi = Math.min(numBands - 1, b + pRad)
-        let n = 0
-        for (let k = lo; k <= hi; k++) pScratch[n++] = melSpec[row + k]
-        const pMed = medianOf(pScratch, n)
+        if (b > 0) {
+          const outB = b - pRad - 1
+          if (outB >= 0) {
+            removeSorted(pScratch, len, melSpec[row + outB])
+            len--
+          }
+          const inB = b + pRad
+          if (inB < numBands) {
+            insertSorted(pScratch, len, melSpec[row + inB])
+            len++
+          }
+        }
+        const pMed = pScratch[len >> 1]
         const hMed = harmSpec[row + b]
         const h2 = hMed * hMed,
           p2 = pMed * pMed,
@@ -1140,20 +1280,50 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
       const path = []
       let previous = new Float64Array(width),
         winner = Math.round(2 * ((fps * 60) / (hint || 120) - minLag))
+      const corrLen = 4 * maxLag + 1
+      const corr = new Float32Array(corrLen)
+      const mass = new Float32Array(1302)
+      const pulse2 = new Float32Array(count)
+      let atkCount = 0
+      for (let i = 0; i < count; i++) {
+        const pv = pulse[i]
+        pulse2[i] = pv * pv
+        if (attacks[i]) atkCount++
+      }
+      const atkIdx = new Int32Array(atkCount)
+      const atkVal2 = new Float32Array(atkCount)
+      for (let i = 0, p = 0; i < count; i++) {
+        const av = attacks[i]
+        if (av) {
+          atkIdx[p] = i
+          atkVal2[p] = av * av
+          p++
+        }
+      }
+      const inv650 = 0.75 / 650
+      let pStart = 0
       for (let center = 0; center < count; center += windowStep) {
         const lo = Math.max(0, center - 650),
           hi = Math.min(count, center + 650)
-        const corr = new Float32Array(4 * maxLag + 1)
-        const mass = new Float32Array(hi - lo + 1)
+        const span = hi - lo
+        corr.fill(0)
+        mass[0] = 0
         for (let i = lo; i < hi; i++) {
-          const w = 1 - (0.75 * Math.abs(i - center)) / 650
-          mass[i - lo + 1] = mass[i - lo] + w
-          if (!attacks[i]) continue
-          for (let d = minLag; d < Math.min(corr.length, hi - i); d++)
-            corr[d] += w * attacks[i] ** 2 * pulse[i + d] ** 2
+          mass[i - lo + 1] = mass[i - lo] + (1 - inv650 * Math.abs(i - center))
         }
-        for (let d = minLag; d < corr.length; d++)
-          corr[d] /= Math.max(mass[Math.max(0, hi - lo - d)], 0.5 * mass[hi - lo])
+        while (pStart < atkCount && atkIdx[pStart] < lo) pStart++
+        for (let p = pStart; p < atkCount; p++) {
+          const i = atkIdx[p]
+          if (i >= hi) break
+          const wa2 = (1 - inv650 * Math.abs(i - center)) * atkVal2[p]
+          const dEnd = corrLen < hi - i ? corrLen : hi - i
+          for (let d = minLag; d < dEnd; d++) corr[d] += wa2 * pulse2[i + d]
+        }
+        const halfMass = 0.5 * mass[span]
+        for (let d = minLag; d < corrLen; d++) {
+          const m = span > d ? mass[span - d] : 0
+          corr[d] /= m > halfMass ? m : halfMass
+        }
         const scores = new Float64Array(width)
         const parents = new Int16Array(width)
         let peak = 0
@@ -1328,11 +1498,19 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
         const local = Math.min(periods.length - 1, Math.round(i / windowStep))
         let best = 0,
           pre = -1
-        for (const delta of [0, -1, 1, -2, 2, -3, 3]) {
+        const p0 = periods[local]
+        const maxD = i - first
+        for (let di = 0; di < 7; di++) {
+          const delta = di === 0 ? 0 : di & 1 ? -((di + 1) >> 1) : di >> 1
           const p = periods[local + delta]
-          if (!p || (delta !== 0 && p === periods[local])) continue
-          for (let d = Math.round(p * 0.9); d <= Math.min(i - first, p * 1.1); d++) {
-            const candidate = scores[i - d] - 55 * ((d - p) / p) ** 2 - 0.035 * Math.abs(delta)
+          if (!p || (delta !== 0 && p === p0)) continue
+          const invP = 1 / p
+          const dPen = 0.035 * Math.abs(delta)
+          const dLo = Math.round(p * 0.9)
+          const dHi = Math.min(maxD, Math.floor(p * 1.1))
+          for (let d = dLo; d <= dHi; d++) {
+            const err = (d - p) * invP
+            const candidate = scores[i - d] - 55 * err * err - dPen
             if (candidate > best) {
               pre = i - d
               best = candidate

@@ -117,10 +117,18 @@ function look(dx, dy) {
   forward.set(-Math.sin(yaw), 0, -Math.cos(yaw))
   side.set(Math.cos(yaw), 0, -Math.sin(yaw))
 }
+let _sensEl,
+  _sensStr = '',
+  _sensVal = 0.00235
 function pointer(e) {
   if (state !== 'play' || !locked) return
-  const sens = (0.00235 * Number($('#sens').value)) / 100
-  look(clamp(e.movementX, -100, 100) * sens, clamp(e.movementY, -100, 100) * sens)
+  if (!_sensEl) _sensEl = $('#sens')
+  const raw = _sensEl ? _sensEl.value : '100'
+  if (raw !== _sensStr) {
+    _sensStr = raw
+    _sensVal = (0.00235 * Number(raw)) / 100
+  }
+  look(clamp(e.movementX, -100, 100) * _sensVal, clamp(e.movementY, -100, 100) * _sensVal)
 }
 onmousemove = pointer
 oncontextmenu = (e) => {
@@ -206,12 +214,21 @@ onblur = () => {
 document.onvisibilitychange = () => {
   if (document.hidden) pause()
 }
-function wish() {
-  return forward
-    .clone()
-    .multiplyScalar(+keys.has('KeyW') - keys.has('KeyS'))
-    .addScaledVector(side, +keys.has('KeyD') - keys.has('KeyA'))
-    .normalize()
+const _wish = new V(),
+  _moveOld = new V(),
+  _moveDelta = new V(),
+  _moveTarget = new V()
+function wish(out = new V()) {
+  const f = +keys.has('KeyW') - keys.has('KeyS')
+  const s = +keys.has('KeyD') - keys.has('KeyA')
+  out.set(forward.x * f + side.x * s, 0, forward.z * f + side.z * s)
+  const lenSq = out.x * out.x + out.z * out.z
+  if (lenSq > 0) {
+    const inv = 1 / Math.sqrt(lenSq)
+    out.x *= inv
+    out.z *= inv
+  }
+  return out
 }
 let grounded = true,
   slideStarted = -1,
@@ -219,7 +236,7 @@ let grounded = true,
   lastGround = 0,
   jumpQueued = -1
 function boost(speed) {
-  const dir = wish()
+  const dir = wish(_wish)
   velocity.copy(dir.lengthSq() ? dir : forward).multiplyScalar(speed)
 }
 // A late hit followed by an early one must fit into the timing windows.
@@ -244,10 +261,15 @@ function beatReady(now, tier, quick = false) {
 }
 function supportHeight(x, z, feet) {
   let floor = groundAt(x, z)
-  for (const p of pillars) {
-    if ((x - p.x) ** 2 + (z - p.z) ** 2 >= (1.07 + 0.38) ** 2) continue
-    const cap = ground(p) + 2.57
-    if (feet >= cap - 0.001) floor = Math.max(floor, cap)
+  const limSq = (1.07 + 0.38) ** 2
+  const pHeights = typeof pillarHeights !== 'undefined' ? pillarHeights : null
+  for (let i = 0; i < pillars.length; i++) {
+    const p = pillars[i]
+    const dx = x - p.x,
+      dz = z - p.z
+    if (dx * dx + dz * dz >= limSq) continue
+    const cap = (pHeights ? pHeights[i] : ground(p)) + 2.57
+    if (feet >= cap - 0.001 && cap > floor) floor = cap
   }
   return floor
 }
@@ -489,11 +511,12 @@ function airSlideMove(dt, steer) {
   const nextSpeed = Math.min(maxSpeed, speed * Math.exp(-dt * drag))
   if (velocity.lengthSq() > 1e-8) velocity.setLength(nextSpeed)
 }
-function movePlayer(dt, now) {
-  const key = (code) => Number(keys.has(code))
-  look(0, (key('ArrowDown') - key('ArrowUp')) * 1.6 * dt)
+let _lastFov = -1
+function movePlayer(dt, now, renderVisuals = true) {
+  const pitchInput = +keys.has('ArrowDown') - keys.has('ArrowUp')
+  if (pitchInput) look(0, pitchInput * 1.6 * dt)
   const sliding = now < slideUntil
-  const steer = wish()
+  const steer = wish(_wish)
   if (now >= dashUntil) {
     if (!grounded) {
       if (sliding) airSlideMove(dt, steer)
@@ -502,16 +525,17 @@ function movePlayer(dt, now) {
       const speed = velocity.length()
       velocity.addScaledVector(steer, dt * speed * 1.5).setLength(speed * Math.exp(-dt * 0.94))
     } else if (now - lastLanding > 0.088 || velocity.length() < 11) {
-      velocity.lerp(steer.clone().multiplyScalar(7.6), 1 - Math.exp(-dt * 16))
+      _moveTarget.copy(steer).multiplyScalar(7.6)
+      velocity.lerp(_moveTarget, 1 - Math.exp(-dt * 16))
     }
   }
-  const old = player.clone()
-  const floor = moveBody(player, velocity.clone().multiplyScalar(dt), 0.38, height)
-  if (dt > 1e-8)
-    velocity
-      .copy(player)
-      .sub(old)
-      .multiplyScalar(1 / dt)
+  _moveOld.copy(player)
+  _moveDelta.copy(velocity).multiplyScalar(dt)
+  const floor = moveBody(player, _moveDelta, 0.38, height)
+  if (dt > 1e-8) {
+    const invDt = 1 / dt
+    velocity.set((player.x - _moveOld.x) * invDt, 0, (player.z - _moveOld.z) * invDt)
+  }
   // Walk off caps, or leave a fast falling slope at a consistent speed
   // regardless of the frame rate.
   if (grounded && (height - floor > 0.75 || (sliding && dt > 0 && height - floor > dt * 14))) {
@@ -523,7 +547,7 @@ function movePlayer(dt, now) {
       slideUntil = 0
     }
   }
-  walk += player.distanceTo(old) * 1.95
+  walk += player.distanceTo(_moveOld) * 1.95
   if (now < slideUntil && velocity.length() < (grounded ? 1 : airSlideStall)) slideUntil = 0
   const slidingNow = now < slideUntil
   if (!grounded) {
@@ -566,18 +590,24 @@ function movePlayer(dt, now) {
     if (now <= jumpQueued) jump(now)
   }
   const cameraSliding = now < slideUntil
+  const speed = velocity.length()
   const targetRoll =
     !grounded && cameraSliding
-      ? (0.065 * (velocity.z * steer.x - velocity.x * steer.z)) / Math.max(1, velocity.length())
+      ? (0.065 * (velocity.z * steer.x - velocity.x * steer.z)) / Math.max(1, speed)
       : 0
   cameraRoll += (targetRoll - cameraRoll) * (1 - Math.exp(-dt * 12))
   camera.rotation.set(pitch, yaw, cameraRoll)
-  camera.position.copy(player)
-  camera.position.y =
+  camera.position.set(
+    player.x,
     (cameraSliding ? 0.78 : 1.57) +
-    Math.max(height, floor) +
-    (grounded ? 0.022 * Math.sin(walk) : 0)
-  const fov = 73 + Math.min(13, Math.max(0, velocity.length() - 9) * 0.39)
+      Math.max(height, floor) +
+      (grounded ? 0.022 * Math.sin(walk) : 0),
+    player.z,
+  )
+  const fov = 73 + Math.min(13, Math.max(0, speed - 9) * 0.39)
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 12))
-  camera.updateProjectionMatrix()
+  if (renderVisuals && Math.abs(camera.fov - _lastFov) > 1e-4) {
+    _lastFov = camera.fov
+    camera.updateProjectionMatrix()
+  }
 }
