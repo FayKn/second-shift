@@ -179,8 +179,7 @@ function makeHarness() {
     speedScore: 0,
     songTime: () => nowTime,
     grade: () => currentTier,
-    sound: (f) => sounds.push(f),
-    pluck: (freq, order) => sounds.push({ freq, order }),
+    replayAttack: (time, weapon) => sounds.push({ time, weapon }),
     feedback: (m) => feedbacks.push(m),
     shatter: (n, t) => shattered.push([n, t]),
     remove: (n) => {
@@ -771,11 +770,11 @@ h.setCamera(0, groundAt(0, -29) + 0.78, -29, 0, 0)
 assert.ok(!api.inSlash(terrainHidden, camera.position, camera.quaternion), 'Ramp occlusion')
 h.switchMap(0)
 
-// 6. Consistent on-beat bonuses (tier 0 / 1 / 2) and audio chords
-for (const [tier, dmg, pts, label, minNotes] of [
-  [0, 2, 100, 'HIT', 2],
-  [1, 4, 200, 'CLOSE  ×2 DMG', 3],
-  [2, 6, 350, 'PERFECT  ×3 DMG', 3],
+// 6. Consistent on-beat bonuses (tier 0 / 1 / 2) and beat replay
+for (const [tier, dmg, pts, label] of [
+  [0, 2, 100, 'HIT'],
+  [1, 4, 200, 'CLOSE  ×2 DMG'],
+  [2, 6, 350, 'PERFECT  ×3 DMG'],
 ]) {
   h.resetState()
   api.equip(1)
@@ -787,14 +786,7 @@ for (const [tier, dmg, pts, label, minNotes] of [
   assert.equal(h.sandbox.beatHits, tier ? 1 : 0, `tier ${tier} beatHits`)
   assert.ok(h.sandbox.points >= pts, `tier ${tier} points >= ${pts}`)
   assert.ok(feedbacks[0].startsWith(label), `tier ${tier} feedback prefix: ${feedbacks[0]}`)
-  // Sounds include swing chord (2 off-beat, 3 on-beat) + 1 hit confirm sound
-  assert.equal(sounds.length, minNotes + 1, `tier ${tier} sound count`)
-  const root = sounds[0].freq
-  assert.ok(root === 164.81 || root === 196)
-  assert.deepEqual(
-    sounds.slice(0, -1),
-    [root, root * 1.5, root * 2].slice(0, minNotes).map((freq, order) => ({ freq, order })),
-  )
+  assert.deepEqual(sounds, [{ time: h.sandbox.songTime(), weapon: 1 }])
 }
 
 // 7. Visual trail cleanup on expiration and animateWaves(Infinity)
@@ -925,7 +917,7 @@ for (let id = 0; id < 3; id++) {
   }
 }
 
-// 10. 3D world-space combat popups: damage ticks on hit, per-enemy score above head on kill
+// 10. 3D world-space combat popups: white hit points on damage, big kill score on kill
 {
   h.resetState()
   api.equip(0)
@@ -933,14 +925,15 @@ for (let id = 0; id < 3; id++) {
   const heavy = h.addEnemy('Heavy', 0, -2)
   h.setTier(0) // 1 damage (non-lethal on 6 HP Heavy)
   api.shoot()
-  assert.equal(api.popups.length, 1, 'non-lethal hit spawns a 3D damage popup')
+  assert.equal(api.popups.length, 1, 'non-lethal hit spawns a 3D hit points popup')
   const dmgPop = api.popups[0]
   assert.equal(dmgPop.killed, false)
   assert.equal(dmgPop.dmg, 1)
-  assert.equal(dmgPop.score, 0, 'non-lethal hit does not show enemy score until kill')
+  assert.equal(dmgPop.points, 100, 'non-lethal hit popup carries exact points earned (100)')
+  assert.equal(dmgPop.score, 100)
   assert.ok(dmgPop.pos.y > heavy.bottom + heavy.type.h, 'popup floats above enemy head')
 
-  // Airborne lethal kill spawns big 3D kill score popup showing full per-enemy score
+  // Airborne lethal kill spawns big 3D kill score popup
   h.setNow(10.5)
   api.equip(1)
   h.setTier(2) // 6 damage kills Heavy (5 HP remaining)
@@ -952,12 +945,8 @@ for (let id = 0; id < 3; id++) {
   assert.equal(killPop.airborne, true)
   assert.equal(killPop.airMult, 3)
   assert.equal(killPop.switched, true)
-  assert.equal(
-    killPop.score,
-    dmgPop.points + killPop.points,
-    'kill popup shows total per-enemy score earned across hits + kill',
-  )
-  assert.ok(killPop.duration > dmgPop.duration, 'kill popup lingers longer than damage tick')
+  assert.equal(killPop.score, killPop.points, 'kill popup shows exact score earned on the kill')
+  assert.ok(killPop.duration > dmgPop.duration, 'kill popup lingers longer than hit popup')
   assert.ok(killPop.score > 2000, 'airborne switch kill popup shows huge score')
   assert.ok(!feedbacks[1].includes('+' + killPop.points), '2D feedback does not duplicate per-enemy score')
 

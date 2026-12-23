@@ -427,6 +427,7 @@ function shoot() {
     origin = camera.position
   const tier = grade(now),
     hits = []
+  replayAttack(now, selected)
   if (selected === 1) {
     const aimQuat = camera.getWorldQuaternion(new T.Quaternion())
     activeSlashDir = nextSlashDir
@@ -438,10 +439,6 @@ function shoot() {
       ? Math.min(gun.delay, Math.max(0.15, beatReady(now, tier, true) - now))
       : gun.delay
     emitSlash(origin, aimQuat, gun.color, SLASH_RANGE, now, activeSlashDir, tier)
-    const root = activeSlashDir > 0 ? 164.81 : 196
-    pluck(root, 0)
-    pluck(root * 1.5, 1)
-    if (tier) pluck(root * 2, 2)
   } else {
     let range = obstruction(origin, ray, radius * 2)
     let target
@@ -457,7 +454,6 @@ function shoot() {
       if (target) hits.push([target, 1])
       const muzzle = weapon.localToWorld(new V(0, 0, -0.25))
       emitWave(muzzle, camera.quaternion, gun.color, 0.215, now, 0.12)
-      sound(168)
     } else {
       point.y = Math.max(point.y, ground(point) + 0.12)
       for (const n of actors) {
@@ -470,8 +466,6 @@ function shoot() {
           .multiply(new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), angle))
         emitWave(point, rotation, gun.color, 5, now, 0.38)
       }
-      sound(89)
-      sound(55)
     }
   }
   if (!hits.length) return
@@ -535,7 +529,7 @@ function shoot() {
     const headY = target.bottom + target.type.h + (target.name === 'Drone' ? 0.62 : 0.72)
     spawnPopup({
       pos: new V(target.obj.position.x, headY, target.obj.position.z),
-      score: killed ? target.earned : 0,
+      score: targetPoints,
       points: targetPoints,
       dmg,
       killed,
@@ -570,7 +564,6 @@ function shoot() {
   speedScore += totalSpeed
   airScore += totalAir
   comboScore += totalCombo
-  sound([275, 590, 950][tier])
   if (typeof onCombatHit === 'function') {
     onCombatHit({
       now,

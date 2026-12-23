@@ -24,7 +24,6 @@ let yaw = 0,
   hitmarkKill = false,
   hitmarkAir = false,
   airKillUntil = -1,
-  airBadgePopUntil = -1,
   walk = 0
 const keys = new Set(),
   actors = [],
@@ -72,36 +71,21 @@ $('#full').onclick = () =>
 document.onfullscreenchange = () =>
   ($('#full').textContent = document.fullscreenElement ? 'Exit fullscreen' : '⛶ Fullscreen')
 let ac
-// A picked string loses a little treble on each trip around the delay line.
-// Cache the six pitches so a fast chain only schedules playback.
-const strings = new Map()
-function pluck(freq, order) {
-  let note = strings.get(freq)
-  if (!note) {
-    const rate = ac.sampleRate,
-      delay = Math.round(rate / freq - 0.5)
-    note = ac.createBuffer(1, Math.round(rate * 0.23), rate)
-    const data = note.getChannelData(0)
-    for (let i = 0; i <= delay; i++) {
-      const a = (2 * Math.PI * i) / (delay + 0.5)
-      data[i] =
-        Math.sin(a) + 0.34 * Math.sin(3 * a) + 0.16 * Math.sin(5 * a) + 0.38 * (Math.random() - 0.5)
-    }
-    for (let i = delay + 1; i < data.length; i++) {
-      data[i] = 0.494 * (data[i - delay] + data[i - delay - 1])
-    }
-    // Soft amp saturation, a short pick attack and a palm-muted release.
-    for (let i = 0; i < data.length; i++) {
-      const t = i / rate
-      const env = Math.min(1, t / 0.0015, (0.23 - t) / 0.015) * Math.exp(-12 * t)
-      data[i] = 0.085 * Math.tanh(2.6 * data[i]) * env
-    }
-    strings.set(freq, note)
-  }
-  const voice = ac.createBufferSource()
-  voice.buffer = note
-  voice.connect(ac.destination)
-  voice.start(ac.currentTime + 0.004 * order)
+function replayAttack(now, weaponIndex) {
+  if (!beatBuffer || !ac || music.volume === 0 || music.muted) return
+  const { delta } = playhead(now)
+  // The song offset moves the grid within the recording. Device latency
+  // changes input grading only and must never move the sampled transient.
+  const beat = Math.max(0, now - delta - Number($('#offset').value) / 1000)
+  return accent(
+    ac,
+    ac.destination,
+    beatBuffer,
+    beat,
+    weaponIndex,
+    ac.currentTime + 0.006,
+    0.16 * music.volume * attackStrength(delta),
+  )
 }
 function sound(freq) {
   const o = ac.createOscillator(),
@@ -116,7 +100,9 @@ function sound(freq) {
   o.stop(ac.currentTime + 0.16)
 }
 function playTone(type, startFreq, endFreq, duration, peakGain, delay = 0) {
-  if (!ac) return
+  if (!ac || music.muted || !music.volume) return
+  // Combo and kill cues sit under the song-derived attacks.
+  peakGain *= 0.1 * music.volume
   const t0 = ac.currentTime + delay
   const o = ac.createOscillator(),
     v = ac.createGain()
@@ -138,7 +124,6 @@ function onCombatHit(info) {
   hitmarkUntil = info.now + (info.kills ? 0.22 : 0.13)
   hitmarkKill = info.kills > 0
   hitmarkAir = info.airborne
-  if (info.airborne) airBadgePopUntil = info.now + 0.24
   if (info.kills && info.airborne) airKillUntil = info.now + 0.22
   if (!ac) return
   const semi = Math.pow(2, Math.min(14, Math.max(0, info.combo - 1)) / 12)
@@ -223,7 +208,6 @@ function start() {
     comboLevelUntil =
     hitmarkUntil =
     airKillUntil =
-    airBadgePopUntil =
       -1
   displayComboFill = 0
   for (const gun of arsenal) gun.fired = -10
@@ -284,18 +268,11 @@ function feedback(msg, duration = 0.51) {
   feedbackUntil = songTime() + duration
 }
 function gradeWindows(interval) {
-  return {
-    perfectSec: Math.min(0.045, 0.16 * interval) * level.window,
-    closeSec: Math.min(0.09, 0.325 * interval) * level.window,
-  }
+  return timingWindows(interval, level.window)
 }
 function grade(t) {
   const { delta, interval } = playhead(t)
-  const error = Math.abs(delta)
-  const { perfectSec, closeSec } = gradeWindows(interval)
-  if (error <= perfectSec) return 2
-  if (error <= closeSec) return 1
-  return 0
+  return timingTier(delta, interval, level.window)
 }
 const shardMatAir = solid(0x14f7ff),
   shardMatGold = solid(0xffd23f),
@@ -382,8 +359,8 @@ function createPopupSprite(p) {
   const cvs = document.createElement('canvas')
   const ctx = cvs.getContext?.('2d')
   if (!ctx) return null
-  const w = p.killed ? 512 : 256
-  const h = p.killed ? 256 : 128
+  const w = p.killed ? 512 : 384
+  const h = p.killed ? 256 : 192
   cvs.width = w
   cvs.height = h
   ctx.clearRect(0, 0, w, h)
@@ -391,7 +368,7 @@ function createPopupSprite(p) {
   ctx.translate(w * 0.5, h * 0.46)
 
   if (p.killed) {
-    const numText = String(p.score)
+    const numText = String(p.points)
     let fontSize = numText.length >= 5 ? 116 : numText.length === 4 ? 132 : 148
     ctx.font = `900 italic ${fontSize}px fast, Arial, sans-serif`
     ctx.textAlign = 'center'
@@ -461,19 +438,21 @@ function createPopupSprite(p) {
       ctx.restore()
     }
   } else {
-    // Compact crisp 3D damage tick above enemy head on non-lethal hits
-    const dmgText = '−' + p.dmg
-    const fontSize = 72
+    // Crisp white 3D point number above enemy head when dealing damage
+    const ptsText = String(p.points)
+    const fontSize = ptsText.length >= 4 ? 94 : 112
     ctx.font = `900 italic ${fontSize}px fast, Arial, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.transform(1, p.tilt * 0.2, -0.2, 1, 0, 0)
+    ctx.transform(1, p.tilt * 0.22, -0.2, 1, 0, 0)
     ctx.lineJoin = 'round'
-    ctx.lineWidth = 11
+    ctx.lineWidth = Math.max(10, fontSize * 0.14)
+    ctx.strokeStyle = '#090e1ae6'
+    ctx.strokeText(ptsText, 5, 6)
     ctx.strokeStyle = '#0c1220'
-    ctx.strokeText(dmgText, 0, 0)
-    ctx.fillStyle = p.airborne ? '#4ef3ff' : p.tier === 2 ? '#ff4d6d' : p.tier === 1 ? '#7af8ff' : '#ffffff'
-    ctx.fillText(dmgText, 0, 0)
+    ctx.strokeText(ptsText, 0, 0)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(ptsText, 0, 0)
   }
 
   ctx.restore()
@@ -502,7 +481,7 @@ function disposePopupSprite(p) {
 }
 function onSpawnPopup(p) {
   p.sprite = createPopupSprite(p)
-  p.baseW = p.killed ? (p.airborne ? 3.2 : 2.65) : 1.15
+  p.baseW = p.killed ? (p.airborne ? 3.2 : 2.65) : 1.85
   p.baseH = p.baseW * 0.5
 }
 function onRemovePopup(p) {
@@ -619,11 +598,6 @@ function update(now) {
   }
   const killsEl = $('#kills')
   if (killsEl) killsEl.textContent = kills + ' KILLS'
-  const airBadgeEl = $('#airBadge')
-  if (airBadgeEl) {
-    airBadgeEl.classList.toggle('active', !grounded)
-    airBadgeEl.classList.toggle('pop', now < airBadgePopUntil)
-  }
   const hitmarkEl = $('#hitmark')
   if (hitmarkEl) {
     const showHm = now < hitmarkUntil
@@ -643,18 +617,6 @@ function update(now) {
     10 + Math.min(0.5, Math.abs(timing.delta / timing.interval)) * 36 + 'px',
   )
   $('#speed').textContent = Math.round(velocity.length()) + ' M/S' + motionLabel(now)
-  const renew = airChain < maxAirChain && (canAirSlide(now) || now < slideUntil)
-  $('#dash').textContent =
-    !grounded && airDash
-      ? renew
-        ? now < slideUntil
-          ? 'JUMP ON BEAT'
-          : 'SLIDE ON BEAT'
-        : 'LAND TO RECHARGE'
-      : now >= dashReady
-        ? 'DASH READY'
-        : 'DASH  ' + (dashReady - now).toFixed(1) + 's'
-  $('#dash').classList.toggle('ready', now >= dashReady && (grounded || !airDash))
   $('#mode').textContent = locked ? '' : 'CLICK OR PRESS L TO CAPTURE MOUSE'
   $('#cross').style.transform = 'translate(-50%,-50%) scale(' + (1 + 0.34 * kick) + ')'
   drawBeats(beatDisplay, tracks[index].chart, now - timingOffset(), tier, timing)
@@ -672,6 +634,7 @@ renderer.setAnimationLoop((ms) => {
   if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart.visuals)
   if (selected === 0) showTempo(chart, timing?.phase ?? 0)
   if (state === 'play') update(t)
+  if (menu) casting.pose(t, timing)
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
   poseWeapon(t, menu)

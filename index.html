@@ -154,12 +154,29 @@
         font: 4vh fast;
         pointer-events: none;
       }
-      #time {
-        font-size: 7vh;
+      #centerHud {
         position: absolute;
         left: 50%;
+        top: 0;
         transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      #time {
+        font-size: 7vh;
+        line-height: 0.95;
         color: var(--red);
+      }
+      #speed {
+        font: 2.1vh fast;
+        margin-top: 0.35vh;
+        color: #101827;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        text-shadow:
+          0 0 4px white,
+          0 1px 3px white;
       }
       #bar {
         position: absolute;
@@ -407,33 +424,6 @@
         stroke: #9ca3af;
         filter: none;
       }
-      #airBadge {
-        position: absolute;
-        bottom: 16.2vh;
-        left: 50%;
-        transform: translateX(-50%) skewX(-10deg) scale(0.88);
-        font: 2.85vh fast;
-        letter-spacing: 0.08em;
-        padding: 0.35vh 1.65vh;
-        background: linear-gradient(90deg, #0b2239, #007d96);
-        color: #7dfcff;
-        border: 2px solid #14f7ff;
-        box-shadow: 0 0 18px #14f7ff66;
-        opacity: 0;
-        transition: opacity 0.1s ease-out, transform 0.1s ease-out;
-        z-index: 2;
-      }
-      #airBadge.active {
-        opacity: 1;
-        transform: translateX(-50%) skewX(-10deg) scale(1);
-      }
-      #airBadge.pop {
-        transform: translateX(-50%) skewX(-10deg) scale(1.24);
-        background: linear-gradient(90deg, #ed1639, #ff9b14);
-        border-color: #fff3b0;
-        color: #ffffff;
-        box-shadow: 0 0 24px #ff3055aa;
-      }
       #hitmark {
         position: absolute;
         top: 50%;
@@ -616,23 +606,15 @@
       .perfect #cross:after {
         background: var(--red);
       }
-      #dash,
       #mode {
         position: absolute;
         left: 50%;
         transform: translateX(-50%);
-        bottom: 7vh;
-        font: 2.6vh fast;
+        bottom: 2vh;
+        font: bold 1.35vh Arial;
         color: white;
         background: #101827;
         padding: 0.5vh 2vh;
-      }
-      #dash.ready {
-        background: var(--red);
-      }
-      #mode {
-        bottom: 2vh;
-        font: bold 1.35vh Arial;
       }
       #mode:empty {
         display: none;
@@ -723,17 +705,6 @@
       button:disabled {
         opacity: 0.52;
         cursor: default;
-      }
-      #speed {
-        position: absolute;
-        bottom: 12vh;
-        left: 50%;
-        transform: translateX(-50%);
-        font: 2.7vh fast;
-        color: #101827;
-        text-shadow:
-          0 0 4px white,
-          0 1px 3px white;
       }
       #editor {
         width: min(54vh, 92vw);
@@ -941,8 +912,6 @@
       </div>
     </dialog>
     <div id="game" hidden>
-      <div id="airBadge">▲ AIR ×3 SCORE</div>
-      <div id="speed"></div>
       <div id="rhythmDock">
         <div id="comboWheel" aria-label="Combo multiplier">
           <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -958,11 +927,13 @@
       </div>
       <div id="loadoutHud"><span id="equipped"></span><i id="recovery"></i></div>
       <div id="health"></div>
-      <div id="dash"></div>
       <div id="mode"></div>
       <div id="hud">
         <span id="score"></span>
-        <span id="time"></span>
+        <div id="centerHud">
+          <span id="time"></span>
+          <span id="speed"></span>
+        </div>
         <span id="kills"></span>
       </div>
       <div id="bar"></div>
@@ -1012,6 +983,7 @@
     <script src="timeline.js"></script>
     <script src="attacks.js"></script>
     <script src="chart-view.js"></script>
+    <script src="beat-audio.js"></script>
     <script src="library.js"></script>
     <script src="beat-display.js"></script>
     <script src="weapons.js"></script>
