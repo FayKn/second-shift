@@ -281,7 +281,7 @@ async function enrichImport(song, buffer) {
       buffer,
       0,
       song.chart.beats.map((b) => b.time),
-      song.chart.analyzer || 'v1',
+      song.chart.analyzer === 'v1' ? 'v1' : song.chart.analyzer ? 'v2' : 'v1',
     )
     if (tracks.includes(song)) restoreAnalysis(song.chart, result)
   } catch {
@@ -348,35 +348,47 @@ function loadLibrary() {
 let previewUrl, editing
 const editor = $('#editor'),
   sample = $('#sample')
+const OSU_ANALYZER = {
+  id: 'v2-osu',
+  name: 'V2 + Osu',
+  summary: 'V2 Spectral audio analysis locked to osu! beatmap timing',
+}
 const analyzerPicker = (() => {
   const key = 'second-shift.analyzer.v1'
-  const byId = (id) => ANALYZERS.find((a) => a.id === id)
+  let options = ANALYZERS.slice()
+  const byId = (id) => options.find((a) => a.id === id)
   let preferred = 'v2',
     active = preferred
   try {
     const saved = localStorage.getItem(key)
-    if (byId(saved)) preferred = active = saved
+    if (ANALYZERS.some((a) => a.id === saved)) preferred = active = saved
   } catch {}
-  const steps = ANALYZERS.map(() => {
-    const tick = document.createElement('i')
-    $('#algoSteps').append(tick)
-    return tick
-  })
+  let steps = []
+  function rebuildSteps() {
+    $('#algoSteps').replaceChildren()
+    steps = options.map(() => {
+      const tick = document.createElement('i')
+      $('#algoSteps').append(tick)
+      return tick
+    })
+  }
   function show(id) {
-    const entry = byId(id) ?? ANALYZERS[0]
+    const entry = byId(id) ?? options[0]
     active = entry.id
     $('#algoName').textContent = entry.name
     $('#algoPicker').title = entry.summary
-    steps.forEach((s, i) => s.classList.toggle('current', ANALYZERS[i].id === active))
+    steps.forEach((s, i) => s.classList.toggle('current', options[i].id === active))
   }
   function cycle(step) {
-    const i = ANALYZERS.findIndex((a) => a.id === active)
-    const next = ANALYZERS[(i + ANALYZERS.length + step) % ANALYZERS.length]
-    preferred = next.id
-    try {
-      localStorage.setItem(key, preferred)
-    } catch {}
-    show(preferred)
+    const i = options.findIndex((a) => a.id === active)
+    const next = options[(i + options.length + step) % options.length]
+    if (ANALYZERS.some((a) => a.id === next.id)) {
+      preferred = next.id
+      try {
+        localStorage.setItem(key, preferred)
+      } catch {}
+    }
+    show(next.id)
   }
   $('#prevAlgo').onclick = () => cycle(-1)
   $('#nextAlgo').onclick = () => cycle(1)
@@ -389,6 +401,7 @@ const analyzerPicker = (() => {
     },
     { passive: false },
   )
+  rebuildSteps()
   show(preferred)
   return {
     get preferred() {
@@ -398,9 +411,16 @@ const analyzerPicker = (() => {
       return active
     },
     label(id = active) {
-      return (byId(id) ?? ANALYZERS[0]).name
+      return (byId(id) ?? ANALYZERS.find((a) => a.id === id) ?? OSU_ANALYZER).name
+    },
+    forTrack(track) {
+      options = track?.osuTimingPoints?.length ? [...ANALYZERS, OSU_ANALYZER] : ANALYZERS.slice()
+      rebuildSteps()
+      show(byId(track?.chart?.analyzer)?.id ?? preferred)
     },
     forChart(chart) {
+      options = ANALYZERS.slice()
+      rebuildSteps()
       show(byId(chart?.analyzer)?.id ?? preferred)
     },
     cycle,
@@ -412,9 +432,8 @@ function editSong(track) {
   pauseMusic()
   $('#songName').value = track.name
   $('#analysisTools').hidden = !!track.url
-  $('#applyOsuTiming').hidden = !track.osuTimingPoints?.length
   $('#tempoHint').value = ''
-  analyzerPicker.forChart(track.chart)
+  analyzerPicker.forTrack(track)
   displayChart()
   $('#phase').value = Math.round(track.offset * 1000)
   $('#remove').hidden = !track.id || !!track.url
@@ -715,7 +734,8 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
       usedOsuTiming = false
     if (knownTimes) {
       try {
-        chart = await generateChart(buffer, 0, knownTimes)
+        chart = await generateChart(buffer, 0, knownTimes, 'v2')
+        chart.analyzer = 'v2-osu'
         validateChart(chart, buffer.duration)
         usedOsuTiming = true
       } catch {
@@ -744,9 +764,9 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
       note:
         note ||
         (usedOsuTiming
-          ? 'Imported with osu! beatmap timing. Save to add, or click Reanalyze audio to compare automatic timing.'
+          ? 'Imported with V2 + Osu timing. Switch the beat generator above and reanalyze to compare.'
           : hasOsuTiming
-            ? 'Imported with automatic timing. Click Use osu! timing to compare with the beatmap grid.'
+            ? 'Imported with automatic timing. Pick V2 + Osu above and reanalyze to compare.'
             : ''),
     })
   } catch (err) {
@@ -1075,7 +1095,15 @@ $('#analysisTools').onsubmit = editorAction(async (target) => {
     const decoder = new OfflineAudioContext(1, 1, 22050)
     const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
     if (!active()) return
-    const chart = await generateChart(buffer, hint, undefined, algo)
+    let chart
+    if (algo === 'v2-osu') {
+      const knownTimes = buildOsuBeatTimes(target.osuTimingPoints, buffer.duration)
+      if (!knownTimes) throw Error('No usable osu! timing points found.')
+      chart = await generateChart(buffer, 0, knownTimes, 'v2')
+      chart.analyzer = 'v2-osu'
+    } else {
+      chart = await generateChart(buffer, hint, undefined, algo)
+    }
     if (!active()) return
     validateChart(chart, buffer.duration)
     chart.visuals = customized().visuals
@@ -1088,38 +1116,6 @@ $('#analysisTools').onsubmit = editorAction(async (target) => {
       '). Save replaces the old chart, including custom cues.'
   } catch (error) {
     if (active()) note.textContent = 'Analysis failed. ' + error.message
-  }
-})
-$('#applyOsuTiming').onclick = editorAction(async (target) => {
-  if (target.url || !target.osuTimingPoints?.length) return
-  const algo = analyzerPicker.active
-  const session = draft
-  const active = () => editor.open && draft === session
-  const note = $('#importNote')
-  sample.pause()
-  note.textContent = 'Applying osu! beatmap timing (' + analyzerPicker.label(algo) + ')…'
-  try {
-    const file = target.file ?? (await readStore('audio', target.id))
-    if (!active()) return
-    if (!(file instanceof Blob) || !file.size) throw Error('Audio missing. Reimport the file.')
-    const decoder = new OfflineAudioContext(1, 1, 22050)
-    const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
-    if (!active()) return
-    const knownTimes = buildOsuBeatTimes(target.osuTimingPoints, buffer.duration)
-    if (!knownTimes) throw Error('No usable osu! timing points found.')
-    const chart = await generateChart(buffer, 0, knownTimes, algo)
-    if (!active()) return
-    validateChart(chart, buffer.duration)
-    chart.visuals = customized().visuals
-    draft.duration = buffer.duration
-    draft.chart = chart
-    displayChart()
-    note.textContent =
-      'Previewing osu! beatmap timing (' +
-      analyzerPicker.label(algo) +
-      '). Save to apply, or click Reanalyze audio to compare.'
-  } catch (error) {
-    if (active()) note.textContent = 'osu! timing failed. ' + error.message
   }
 })
 $('#songForm').onsubmit = editorAction(async (target) => {

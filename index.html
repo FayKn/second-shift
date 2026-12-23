@@ -747,8 +747,8 @@
         </form>
         <label class="manage-osu-timing">
           <input type="checkbox" id="useOsuTiming" checked />
-          <span>Use osu! beatmap timing</span>
-          <small>(uncheck for auto beat analysis; you can also switch in Track Timing)</small>
+          <span>Use V2 + Osu timing on import</span>
+          <small>(uncheck to auto-analyze; switch anytime in Track Timing)</small>
         </label>
         <div id="osuResults" role="list" hidden></div>
       </section>
@@ -812,7 +812,6 @@
           <input id="tempoHint" type="number" min="60" max="300" step="any" placeholder="Auto" />
         </label>
         <button type="submit" id="reanalyze">Reanalyze audio</button>
-        <button type="button" id="applyOsuTiming" hidden>Use osu! timing</button>
       </form>
       <audio id="sample" controls></audio>
       <p id="importNote"></p>

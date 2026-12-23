@@ -145,8 +145,15 @@ with sync_playwright() as pw:
 
         page.route("https://osu.direct/**", handle_osu_route)
 
-        # 2. Local .osz import with "Use osu! beatmap timing" checked (default).
+        # 2. Local .osz import with "Use V2 + Osu timing" checked (default).
         count = page.evaluate("builtinCount")
+        # Built-in track only shows 2 algos (V1 Classic / V2 Spectral), not V2 + Osu.
+        page.click("#edit")
+        page.wait_for_selector("#editor[open]")
+        assert page.locator("#algoSteps i").count() == 2
+        page.click("#cancel")
+        page.wait_for_function("!editor.open")
+
         page.click("#manage")
         page.wait_for_selector("#manager[open]")
         assert page.is_checked("#useOsuTiming")
@@ -155,12 +162,17 @@ with sync_playwright() as pw:
         assert page.evaluate("!$('#manager').open")
         assert page.input_value("#songName") == "TAK - PPPP feat. Hatsune Miku"
         assert "150 BPM" in page.inner_text("#summary")
-        assert page.is_visible("#applyOsuTiming")
+        assert page.locator("#algoSteps i").count() == 3
+        assert page.text_content("#algoName") == "V2 + Osu"
 
-        # A/B compare: Reanalyze audio switches away from fixed 150 BPM; Use osu! timing switches back.
+        # A/B compare via algo stepper: switch to V2 Spectral and reanalyze, then back to V2 + Osu.
+        page.click("#prevAlgo")
+        assert page.text_content("#algoName") == "V2 Spectral"
         page.click("#reanalyze")
         page.wait_for_function("!saving && !$('#summary').textContent.startsWith('150 BPM')")
-        page.click("#applyOsuTiming")
+        page.click("#nextAlgo")
+        assert page.text_content("#algoName") == "V2 + Osu"
+        page.click("#reanalyze")
         page.wait_for_function("!saving && $('#summary').textContent.startsWith('150 BPM')")
 
         page.click("#save")
@@ -169,13 +181,14 @@ with sync_playwright() as pw:
             arg=count + 1,
         )
 
-        # Reload and confirm osuTimingPoints persisted so Use osu! timing is still available on edit.
+        # Reload and confirm V2 + Osu stays selected and available as the 3rd option.
         page.reload()
         page.wait_for_function("tracks.length === builtinCount + 1")
         page.click(".row:last-child")
         page.click("#edit")
         page.wait_for_selector("#editor[open]")
-        assert page.is_visible("#applyOsuTiming")
+        assert page.locator("#algoSteps i").count() == 3
+        assert page.text_content("#algoName") == "V2 + Osu"
         page.click("#cancel")
         page.wait_for_function("!editor.open")
 
@@ -197,12 +210,13 @@ with sync_playwright() as pw:
         page.wait_for_function("$('#manageStatus').textContent.toLowerCase().includes('not found')")
         assert page.evaluate("$('#manager').open")
 
-        # Uncheck osu! timing and import the first result -> auto-analyzed instead of fixed 150 BPM.
+        # Uncheck osu! timing and import the first result -> auto-analyzed, with V2 + Osu still available as 3rd option.
         page.uncheck("#useOsuTiming")
         page.locator("#osuResults .osu-row").first.locator(".osu-import").click()
         page.wait_for_selector("#editor[open]", timeout=20000)
         assert not page.inner_text("#summary").startswith("150 BPM")
-        assert page.is_visible("#applyOsuTiming")
+        assert page.locator("#algoSteps i").count() == 3
+        assert page.text_content("#algoName") == "V2 Spectral"
         page.click("#cancel")
         page.wait_for_function("!editor.open")
 
