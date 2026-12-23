@@ -1,0 +1,223 @@
+"""Check osu! beatmap search, URL/ID import, .osz unpacking, and timing toggle."""
+
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from playwright.sync_api import sync_playwright
+
+try:
+    from tempo_fixture import make_fixture
+except ModuleNotFoundError:
+    from tests.tempo_fixture import make_fixture
+
+
+def build_sample_osz(path: Path, wav_path: Path, artist="TAK", title="Sample Track", bpm=150):
+    beat_ms = 60000.0 / bpm
+    osu_text = f"""osu file format v14
+
+[General]
+AudioFilename: audio.wav
+AudioLeadIn: 0
+PreviewTime: 5000
+Mode: 0
+
+[Metadata]
+Title:{title}
+Artist:{artist}
+Creator:Mapper
+
+[TimingPoints]
+40,{beat_ms:.6f},4,2,1,50,1,0
+6000,-100,4,2,1,60,0,0
+12000,-50,4,2,1,70,0,0
+"""
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr(f"{artist} - {title} [Normal].osu", osu_text)
+        archive.write(wav_path, "audio.wav")
+    return path
+
+
+base = Path(__file__).resolve().parents[1]
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(
+        args=["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"]
+    )
+    page = browser.new_page(
+        viewport={"width": 1200, "height": 720},
+        device_scale_factor=0.5,
+    )
+    page.set_default_timeout(12000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto((base / "index.html").as_uri())
+    page.wait_for_function("!!db")
+
+    # 1. Pure parser unit checks.
+    assert page.evaluate(
+        """() => {
+          const r1 = parseOsuRef('https://osu.ppy.sh/beatmapsets/2501921#osu/5504896')
+          const r2 = parseOsuRef('https://osu.ppy.sh/b/5505265')
+          const r3 = parseOsuRef('2501921')
+          const r4 = parseOsuRef('Hatsune Miku')
+          if (r1?.kind !== 'set' || r1.id !== 2501921) return false
+          if (r2?.kind !== 'beatmap' || r2.id !== 5505265) return false
+          if (r3?.kind !== 'set' || r3.id !== 2501921) return false
+          if (r4 !== null) return false
+          const parsed = parseOsuFile(`[General]\\nAudioFilename: song.mp3\\n[Metadata]\\nTitle:Test\\nArtist:Act\\n[TimingPoints]\\n50,400,4,1,0,50,1,0\\n1000,-100,4,1,0,50,0,0\\n15000,300,4,1,0,50,1,0`)
+          if (parsed.audioFilename !== 'song.mp3' || parsed.timingPoints.length !== 2) return false
+          const times = buildOsuBeatTimes(parsed.timingPoints, 30)
+          return times && times.length > 70 && Math.abs(times[0] - 0.05) < 0.001 && Math.abs(times[1] - 0.45) < 0.001
+        }"""
+    )
+
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        wav = make_fixture(root / "fixture.wav")
+        osz_path = build_sample_osz(
+            root / "2501921_sample.osz", wav, artist="TAK", title="PPPP feat. Hatsune Miku", bpm=150
+        )
+        osz_bytes = osz_path.read_bytes()
+
+        # Route osu.direct calls to local deterministic mock responses.
+        def handle_osu_route(route):
+            url = route.request.url
+            if "/api/v2/search" in url:
+                payload = [
+                    {
+                        "id": 2501921,
+                        "artist": "TAK",
+                        "title": "PPPP feat. Hatsune Miku",
+                        "creator": "Andrea",
+                        "status": "ranked",
+                        "bpm": 150,
+                        "beatmaps": [{"id": 5504896, "total_length": 30, "bpm": 150}],
+                        "covers": {},
+                        "preview_url": "",
+                    },
+                    {
+                        "id": 9999999,
+                        "artist": "Missing",
+                        "title": "Not Found Test",
+                        "creator": "Nobody",
+                        "status": "graveyard",
+                        "bpm": 128,
+                        "beatmaps": [{"id": 1, "total_length": 30, "bpm": 128}],
+                        "covers": {},
+                        "preview_url": "",
+                    },
+                ]
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    headers={"access-control-allow-origin": "*"},
+                    body=json.dumps(payload),
+                )
+            elif "/api/v2/b/5505265" in url:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    headers={"access-control-allow-origin": "*"},
+                    body=json.dumps({"id": 5505265, "beatmapset_id": 2501921}),
+                )
+            elif "/api/d/2501921" in url:
+                route.fulfill(
+                    status=200,
+                    content_type="application/octet-stream",
+                    headers={
+                        "access-control-allow-origin": "*",
+                        "content-length": str(len(osz_bytes)),
+                    },
+                    body=osz_bytes,
+                )
+            elif "/api/d/9999999" in url:
+                route.fulfill(
+                    status=404,
+                    content_type="application/json",
+                    headers={"access-control-allow-origin": "*"},
+                    body='{"error":"not found"}',
+                )
+            else:
+                route.abort()
+
+        page.route("https://osu.direct/**", handle_osu_route)
+
+        # 2. Local .osz import with "Use osu! beatmap timing" checked (default).
+        count = page.evaluate("builtinCount")
+        page.click("#manage")
+        page.wait_for_selector("#manager[open]")
+        assert page.is_checked("#useOsuTiming")
+        page.set_input_files("#audioFile", osz_path)
+        page.wait_for_selector("#editor[open]", timeout=20000)
+        assert page.evaluate("!$('#manager').open")
+        assert page.input_value("#songName") == "TAK - PPPP feat. Hatsune Miku"
+        assert "150 BPM" in page.inner_text("#summary")
+        assert page.is_visible("#applyOsuTiming")
+
+        # A/B compare: Reanalyze audio switches away from fixed 150 BPM; Use osu! timing switches back.
+        page.click("#reanalyze")
+        page.wait_for_function("!saving && !$('#summary').textContent.startsWith('150 BPM')")
+        page.click("#applyOsuTiming")
+        page.wait_for_function("!saving && $('#summary').textContent.startsWith('150 BPM')")
+
+        page.click("#save")
+        page.wait_for_function(
+            "c => !editor.open && !saving && tracks.length === c",
+            arg=count + 1,
+        )
+
+        # Reload and confirm osuTimingPoints persisted so Use osu! timing is still available on edit.
+        page.reload()
+        page.wait_for_function("tracks.length === builtinCount + 1")
+        page.click(".row:last-child")
+        page.click("#edit")
+        page.wait_for_selector("#editor[open]")
+        assert page.is_visible("#applyOsuTiming")
+        page.click("#cancel")
+        page.wait_for_function("!editor.open")
+
+        # 3. Search osu! inside Manage, uncheck osu timing, and import from search results.
+        page.click("#manage")
+        page.wait_for_selector("#manager[open]")
+        page.fill("#osuQuery", "Miku")
+        assert "search" in page.text_content("#osuSearchBtn").lower()
+        page.click("#osuSearchBtn")
+        page.wait_for_selector("#osuResults .osu-row")
+        assert page.locator("#osuResults .osu-row").count() == 2
+
+        shots_dir = os.environ.get("OSU_SHOTS_DIR")
+        if shots_dir:
+            page.screenshot(path=str(Path(shots_dir) / "manage-osu-search.png"))
+
+        # Test 404 error handling on the second result without closing Manage.
+        page.locator("#osuResults .osu-row").nth(1).locator(".osu-import").click()
+        page.wait_for_function("$('#manageStatus').textContent.toLowerCase().includes('not found')")
+        assert page.evaluate("$('#manager').open")
+
+        # Uncheck osu! timing and import the first result -> auto-analyzed instead of fixed 150 BPM.
+        page.uncheck("#useOsuTiming")
+        page.locator("#osuResults .osu-row").first.locator(".osu-import").click()
+        page.wait_for_selector("#editor[open]", timeout=20000)
+        assert not page.inner_text("#summary").startswith("150 BPM")
+        assert page.is_visible("#applyOsuTiming")
+        page.click("#cancel")
+        page.wait_for_function("!editor.open")
+
+        # 4. Direct beatmap URL paste (/b/<id>) resolves beatmapset_id and imports directly.
+        page.click("#manage")
+        page.wait_for_selector("#manager[open]")
+        page.check("#useOsuTiming")
+        page.fill("#osuQuery", "https://osu.ppy.sh/b/5505265")
+        assert "import" in page.text_content("#osuSearchBtn").lower()
+        page.click("#osuSearchBtn")
+        page.wait_for_selector("#editor[open]", timeout=20000)
+        assert "150 BPM" in page.inner_text("#summary")
+        page.click("#cancel")
+        page.wait_for_function("!editor.open")
+
+    assert not errors, errors
+    browser.close()
+    print("osu! search, URL/ID import, .osz unpacking, and timing toggle tests passed")

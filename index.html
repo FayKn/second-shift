@@ -667,7 +667,7 @@
         <div id="libraryBar">
           <input type="search" id="search" placeholder="Search title or BPM" aria-label="Search tracks" />
           <button id="manage" aria-haspopup="dialog">Manage</button>
-          <input hidden type="file" id="audioFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" />
+          <input hidden type="file" id="audioFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.osz" />
         </div>
         <div role="status" id="libraryStatus"></div>
         <div id="list"></div>
@@ -733,9 +733,24 @@
           <span class="label">Import</span>
         </div>
         <div class="manage-import-actions">
-          <button type="button" id="import">+ Import audio file</button>
-          <span class="manage-hint">MP3, WAV, OGG, M4A, or FLAC (at least 8 seconds)</span>
+          <button type="button" id="import">+ Import audio / .osz</button>
+          <span class="manage-hint">MP3, WAV, OGG, M4A, FLAC, or .osz (at least 8 seconds)</span>
         </div>
+        <form id="osuForm" class="manage-osu-bar">
+          <input
+            type="search"
+            id="osuQuery"
+            placeholder="Search osu! songs or paste osu.ppy.sh link / ID"
+            aria-label="Search osu! beatmaps or paste link"
+          />
+          <button type="submit" id="osuSearchBtn">Search osu!</button>
+        </form>
+        <label class="manage-osu-timing">
+          <input type="checkbox" id="useOsuTiming" checked />
+          <span>Use osu! beatmap timing</span>
+          <small>(uncheck for auto beat analysis; you can also switch in Track Timing)</small>
+        </label>
+        <div id="osuResults" role="list" hidden></div>
       </section>
       <section id="manageLibrary" aria-label="Imported tracks">
         <div class="manage-toolbar">
@@ -797,6 +812,7 @@
           <input id="tempoHint" type="number" min="60" max="300" step="any" placeholder="Auto" />
         </label>
         <button type="submit" id="reanalyze">Reanalyze audio</button>
+        <button type="button" id="applyOsuTiming" hidden>Use osu! timing</button>
       </form>
       <audio id="sample" controls></audio>
       <p id="importNote"></p>
@@ -883,6 +899,7 @@
     <script src="attacks.js"></script>
     <script src="chart-view.js"></script>
     <script src="beat-audio.js"></script>
+    <script src="osu-import.js"></script>
     <script src="library.js"></script>
     <script src="beat-display.js"></script>
     <script src="weapons.js"></script>

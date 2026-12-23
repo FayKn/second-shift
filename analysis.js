@@ -588,17 +588,21 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
     }
     // Carve out any cues so a skip window never crosses a mapped spawn.
     const margin = 0.25
+    const clampSpanEnd = (t) => Math.min(duration, Math.floor(t * 1000) / 1000)
     const spans = []
     for (const [start, end] of raw) {
       let cur = start
       for (const cue of cues) {
         if (cue.time <= cur) continue
         if (cue.time >= end) break
-        const cutEnd = cue.time - margin
-        if (cutEnd - cur >= 2.5) spans.push([Number(cur.toFixed(3)), Number(cutEnd.toFixed(3))])
+        const cutEnd = clampSpanEnd(cue.time - margin)
+        const s0 = Number(cur.toFixed(3))
+        if (cutEnd - s0 >= 2.5) spans.push([s0, cutEnd])
         cur = cue.time + margin
       }
-      if (end - cur >= 2.5) spans.push([Number(cur.toFixed(3)), Number(end.toFixed(3))])
+      const s0 = Number(cur.toFixed(3))
+      const s1 = clampSpanEnd(end)
+      if (s1 - s0 >= 2.5) spans.push([s0, s1])
     }
     // Also allow skipping a long quiet unmapped intro before the first cue.
     const firstCue = cues[0].time
@@ -606,8 +610,18 @@ function analyzeSong(samples, sampleRate, knownTimes, hint = 0, algo = 'v1') {
       const endFrame = Math.min(count, Math.round(Math.max(0, firstCue - 0.5) * fps))
       let eSum = 0
       for (let i = 0; i < endFrame; i++) eSum += energy[i]
-      if (endFrame > 0 && eSum / endFrame < 0.16 * energyRef)
-        spans.unshift([0, Number(firstCue.toFixed(3))])
+      if (endFrame > 0 && eSum / endFrame < 0.16 * energyRef) {
+        const introEnd = clampSpanEnd(firstCue)
+        while (spans.length && spans[0][0] < introEnd) {
+          if (spans[0][1] <= introEnd) spans.shift()
+          else {
+            spans[0][0] = introEnd
+            if (spans[0][1] - spans[0][0] < 2.5) spans.shift()
+            break
+          }
+        }
+        spans.unshift([0, introEnd])
+      }
     }
     return spans
   }

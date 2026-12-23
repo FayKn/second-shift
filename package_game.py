@@ -17,6 +17,7 @@ files = [
     'game.js',
     'controls.js',
     'library.js',
+    'osu-import.js',
     'beat-audio.js',
     'assets/offline-audio.js',
     'timeline.js',

@@ -323,6 +323,9 @@ function loadLibrary() {
             offset,
             duration: chart.duration,
             bpm: describeChart(chart),
+            ...(Array.isArray(entry.osuTimingPoints) && entry.osuTimingPoints.length
+              ? { osuTimingPoints: entry.osuTimingPoints }
+              : {}),
           }
           if (builtin) Object.assign(tracks[slot], item)
           else {
@@ -409,15 +412,18 @@ function editSong(track) {
   pauseMusic()
   $('#songName').value = track.name
   $('#analysisTools').hidden = !!track.url
+  $('#applyOsuTiming').hidden = !track.osuTimingPoints?.length
   $('#tempoHint').value = ''
   analyzerPicker.forChart(track.chart)
   displayChart()
   $('#phase').value = Math.round(track.offset * 1000)
   $('#remove').hidden = !track.id || !!track.url
   $('#remove').textContent = 'Remove'
-  $('#importNote').textContent = track.url
-    ? 'Click the timeline to seek. Export JSON to edit individual beats and spawns.'
-    : 'Leave the guide blank for automatic timing. Export JSON before replacing custom beats and spawns.'
+  $('#importNote').textContent =
+    track.note ||
+    (track.url
+      ? 'Click the timeline to seek. Export JSON to edit individual beats and spawns.'
+      : 'Leave the guide blank for automatic timing. Export JSON before replacing custom beats and spawns.')
   sample.src = track.url || track.id ? music.src : (previewUrl = URL.createObjectURL(track.file))
   editor.showModal()
 }
@@ -550,6 +556,10 @@ function openManager() {
   confirmMassDelete = false
   $('#manageSearch').value = ''
   $('#manageStatus').textContent = ''
+  $('#osuQuery').value = ''
+  $('#osuSearchBtn').textContent = 'Search osu!'
+  $('#osuResults').replaceChildren()
+  $('#osuResults').hidden = true
   renderManager()
   manager.showModal()
   $('#closeManager').focus()
@@ -558,6 +568,9 @@ manager.oncancel = (e) => {
   if (managing) e.preventDefault()
 }
 manager.onclose = () => {
+  stopOsuPreview()
+  osuSearchController?.abort()
+  osuSearchController = null
   manageSelection.clear()
   confirmMassDelete = false
 }
@@ -624,6 +637,273 @@ $('#deleteSelected').onclick = async () => {
   }
 }
 $('#import').onclick = () => $('#audioFile').click()
+const osuPreview = new Audio()
+let osuPreviewId = null,
+  osuSearchController = null
+const osuTimingPrefKey = 'second-shift.osuTiming.v1'
+try {
+  const savedOsuTiming = localStorage.getItem(osuTimingPrefKey)
+  if (savedOsuTiming === '0') $('#useOsuTiming').checked = false
+} catch {}
+$('#useOsuTiming').onchange = () => {
+  try {
+    localStorage.setItem(osuTimingPrefKey, $('#useOsuTiming').checked ? '1' : '0')
+  } catch {}
+}
+function stopOsuPreview() {
+  osuPreview.pause()
+  osuPreview.removeAttribute('src')
+  osuPreviewId = null
+  for (const btn of $('#osuResults').querySelectorAll('.osu-preview')) {
+    btn.setAttribute('aria-pressed', 'false')
+    btn.textContent = '▶'
+  }
+}
+osuPreview.onended = () => stopOsuPreview()
+osuPreview.onerror = () => {
+  if (osuPreviewId !== null) {
+    stopOsuPreview()
+    $('#manageStatus').textContent = 'Preview unavailable for this beatmap.'
+  }
+}
+function toggleOsuPreview(item, btn) {
+  if (osuPreviewId === item.id && !osuPreview.paused) {
+    stopOsuPreview()
+    return
+  }
+  stopOsuPreview()
+  pauseMusic()
+  osuPreviewId = item.id
+  btn.setAttribute('aria-pressed', 'true')
+  btn.textContent = '■'
+  osuPreview.volume = (Number($('#volume').value) || 71) / 100
+  osuPreview.src = item.preview
+  osuPreview.play().catch(() => {
+    if (osuPreviewId === item.id) stopOsuPreview()
+  })
+}
+function formatBytesMB(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+async function importTrackPayload({ bytes, mime, name, timingPoints = [], note = '' }) {
+  const fromManager = manager.open
+  const setStatus = (msg) => {
+    $('#libraryStatus').textContent = msg
+    if (fromManager || manager.open) $('#manageStatus').textContent = msg
+  }
+  stopOsuPreview()
+  setStatus('Finding the beat…')
+  if (fromManager) {
+    managing = true
+    manager.inert = true
+  }
+  $('#menu').inert = $('#tools').inert = true
+  pauseMusic()
+  try {
+    const decoder = new OfflineAudioContext(1, 1, 22050)
+    // Copy before decode detaches the buffer. IndexedDB must not depend on
+    // the original file continuing to exist after import.
+    const audio = new Blob([bytes], { type: mime || 'audio/mpeg' })
+    const buffer = await decoder.decodeAudioData(bytes)
+    if (buffer.duration < 8) throw new Error('Choose a song at least 8 seconds long.')
+    const hasOsuTiming = Array.isArray(timingPoints) && timingPoints.length > 0
+    const knownTimes =
+      hasOsuTiming && $('#useOsuTiming').checked
+        ? buildOsuBeatTimes(timingPoints, buffer.duration)
+        : undefined
+    let chart,
+      usedOsuTiming = false
+    if (knownTimes) {
+      try {
+        chart = await generateChart(buffer, 0, knownTimes)
+        validateChart(chart, buffer.duration)
+        usedOsuTiming = true
+      } catch {
+        chart = null
+      }
+    }
+    if (!chart) {
+      chart = await generateChart(buffer)
+      validateChart(chart, buffer.duration)
+    }
+    $('#libraryStatus').textContent = ''
+    if (fromManager) {
+      $('#manageStatus').textContent = ''
+      managing = false
+      manager.inert = false
+      manager.close()
+    }
+    editSong({
+      file: audio,
+      decoded: buffer,
+      name: (name || 'Imported song').slice(0, 120),
+      duration: buffer.duration,
+      chart,
+      offset: 0,
+      osuTimingPoints: hasOsuTiming ? timingPoints : undefined,
+      note:
+        note ||
+        (usedOsuTiming
+          ? 'Imported with osu! beatmap timing. Save to add, or click Reanalyze audio to compare automatic timing.'
+          : hasOsuTiming
+            ? 'Imported with automatic timing. Click Use osu! timing to compare with the beatmap grid.'
+            : ''),
+    })
+  } catch (err) {
+    const message =
+      err.name === 'Error' ? err.message : 'Cannot decode file. Try MP3, WAV, or .osz.'
+    setStatus(message)
+  } finally {
+    managing = false
+    manager.inert = false
+    $('#menu').inert = $('#tools').inert = false
+    renderList()
+    if (manager.open) updateManageControls()
+    startPreview()
+  }
+}
+async function importOsuSet(setId, fallbackName = '') {
+  if (managing) return
+  stopOsuPreview()
+  osuSearchController?.abort()
+  managing = true
+  manager.inert = true
+  $('#menu').inert = $('#tools').inert = true
+  pauseMusic()
+  const setStatus = (msg) => {
+    $('#manageStatus').textContent = msg
+    $('#libraryStatus').textContent = msg
+  }
+  try {
+    setStatus('Downloading osu! beatmap…')
+    const archive = await downloadOsuArchive(setId, (loaded, total) => {
+      if (total > 0) {
+        const pct = Math.min(100, Math.round((loaded / total) * 100))
+        setStatus(
+          'Downloading beatmap… ' +
+            pct +
+            '% (' +
+            formatBytesMB(loaded) +
+            ' / ' +
+            formatBytesMB(total) +
+            ')',
+        )
+      } else {
+        setStatus('Downloading beatmap… ' + formatBytesMB(loaded))
+      }
+    })
+    setStatus('Unpacking .osz archive…')
+    const unpacked = await unpackOsz(archive, fallbackName)
+    managing = false
+    manager.inert = false
+    $('#menu').inert = $('#tools').inert = false
+    await importTrackPayload(unpacked)
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      setStatus(err?.message || 'Could not import osu! beatmap.')
+    }
+    managing = false
+    manager.inert = false
+    $('#menu').inert = $('#tools').inert = false
+    if (manager.open) updateManageControls()
+    startPreview()
+  }
+}
+function renderOsuResults(items) {
+  const box = $('#osuResults')
+  box.replaceChildren()
+  box.hidden = false
+  if (!items.length) {
+    const empty = document.createElement('div')
+    empty.className = 'osu-empty'
+    empty.textContent = 'No matching osu! beatmaps found.'
+    box.append(empty)
+    return
+  }
+  for (const item of items) {
+    const row = document.createElement('div')
+    row.className = 'osu-row'
+    row.setAttribute('role', 'listitem')
+    const img = document.createElement('img')
+    img.className = 'osu-cover'
+    img.alt = ''
+    img.loading = 'lazy'
+    img.onerror = () => {
+      img.onerror = null
+      img.removeAttribute('src')
+    }
+    if (item.cover) img.src = item.cover
+    const title = document.createElement('b')
+    title.textContent = item.displayName
+    title.title = item.displayName
+    const meta = document.createElement('small')
+    const parts = []
+    if (item.bpm) parts.push(item.bpm + ' BPM')
+    if (item.duration) parts.push(formatDuration(item.duration))
+    if (item.status) parts.push(item.status.toUpperCase())
+    if (item.creator) parts.push('by ' + item.creator)
+    meta.textContent = parts.join(' · ')
+    const previewBtn = document.createElement('button')
+    previewBtn.type = 'button'
+    previewBtn.className = 'osu-preview'
+    previewBtn.textContent = '▶'
+    previewBtn.title = 'Preview beatmap audio'
+    previewBtn.setAttribute('aria-label', 'Preview ' + item.displayName)
+    previewBtn.setAttribute('aria-pressed', 'false')
+    previewBtn.onclick = () => toggleOsuPreview(item, previewBtn)
+    const importBtn = document.createElement('button')
+    importBtn.type = 'button'
+    importBtn.className = 'osu-import'
+    importBtn.textContent = 'Import'
+    importBtn.setAttribute('aria-label', 'Import ' + item.displayName)
+    importBtn.onclick = () => importOsuSet(item.id, item.displayName)
+    row.append(img, title, meta, previewBtn, importBtn)
+    box.append(row)
+  }
+}
+$('#osuQuery').oninput = () => {
+  const ref = parseOsuRef($('#osuQuery').value)
+  $('#osuSearchBtn').textContent = ref ? 'Import osu!' : 'Search osu!'
+}
+$('#osuForm').onsubmit = async (e) => {
+  e.preventDefault()
+  if (managing) return
+  const q = $('#osuQuery').value.trim()
+  if (!q) return
+  stopOsuPreview()
+  osuSearchController?.abort()
+  const controller = new AbortController()
+  osuSearchController = controller
+  const ref = parseOsuRef(q)
+  if (ref) {
+    $('#osuSearchBtn').disabled = true
+    $('#manageStatus').textContent = 'Resolving osu! beatmap…'
+    try {
+      const setId = await resolveOsuSetId(ref, controller.signal)
+      $('#osuSearchBtn').disabled = false
+      await importOsuSet(setId)
+    } catch (err) {
+      $('#osuSearchBtn').disabled = false
+      if (err?.name !== 'AbortError')
+        $('#manageStatus').textContent = err?.message || 'Could not resolve osu! link.'
+    }
+    return
+  }
+  $('#osuSearchBtn').disabled = true
+  $('#manageStatus').textContent = 'Searching osu! beatmaps…'
+  try {
+    const results = await searchOsuBeatmaps(q, controller.signal)
+    if (osuSearchController !== controller) return
+    $('#manageStatus').textContent = ''
+    renderOsuResults(results)
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      $('#manageStatus').textContent = err?.message || 'osu! search failed.'
+    }
+  } finally {
+    if (osuSearchController === controller) $('#osuSearchBtn').disabled = false
+  }
+}
 async function generateChart(buffer, hint = 0, knownTimes, algo = analyzerPicker.preferred) {
   // Decoding may preserve the original channel count even in a mono context.
   const samples = new Float32Array(buffer.length)
@@ -664,53 +944,26 @@ $('#audioFile').onchange = async (e) => {
   const file = e.target.files[0]
   if (!file) return
   e.target.value = ''
-  const fromManager = manager.open
-  $('#libraryStatus').textContent = 'Finding the beat…'
-  if (fromManager) {
-    managing = true
-    manager.inert = true
-    $('#manageStatus').textContent = 'Finding the beat…'
-  }
-  $('#menu').inert = $('#tools').inert = true
-  pauseMusic()
-  try {
-    const decoder = new OfflineAudioContext(1, 1, 22050)
-    const bytes = await file.arrayBuffer()
-    // Copy before decode detaches the buffer. IndexedDB must not depend on
-    // the original file continuing to exist after import.
-    const audio = new Blob([bytes], { type: file.type })
-    const buffer = await decoder.decodeAudioData(bytes)
-    if (buffer.duration < 8) throw new Error('Choose a song at least 8 seconds long.')
-    const chart = await generateChart(buffer)
-    validateChart(chart, buffer.duration)
-    $('#libraryStatus').textContent = ''
-    if (fromManager) {
-      $('#manageStatus').textContent = ''
-      managing = false
-      manager.inert = false
-      manager.close()
+  const bytes = await file.arrayBuffer()
+  if (/\.osz$/i.test(file.name)) {
+    const fromManager = manager.open
+    if (fromManager) $('#manageStatus').textContent = 'Unpacking .osz archive…'
+    $('#libraryStatus').textContent = 'Unpacking .osz archive…'
+    try {
+      const unpacked = await unpackOsz(bytes, file.name)
+      await importTrackPayload(unpacked)
+    } catch (err) {
+      const message = err?.message || 'Invalid .osz archive.'
+      $('#libraryStatus').textContent = message
+      if (fromManager) $('#manageStatus').textContent = message
     }
-    editSong({
-      file: audio,
-      decoded: buffer,
-      name: file.name.replace(/\.[^.]+$/, ''),
-      duration: buffer.duration,
-      chart,
-      offset: 0,
-    })
-  } catch (err) {
-    const message =
-      err.name === 'Error' ? err.message : 'Cannot decode file. Try MP3 or WAV.'
-    $('#libraryStatus').textContent = message
-    if (fromManager) $('#manageStatus').textContent = message
-  } finally {
-    managing = false
-    manager.inert = false
-    $('#menu').inert = $('#tools').inert = false
-    renderList()
-    if (manager.open) updateManageControls()
-    startPreview()
+    return
   }
+  await importTrackPayload({
+    bytes,
+    mime: file.type,
+    name: file.name.replace(/\.[^.]+$/, ''),
+  })
 }
 function displayChart() {
   const chart = draft.chart
@@ -837,6 +1090,38 @@ $('#analysisTools').onsubmit = editorAction(async (target) => {
     if (active()) note.textContent = 'Analysis failed. ' + error.message
   }
 })
+$('#applyOsuTiming').onclick = editorAction(async (target) => {
+  if (target.url || !target.osuTimingPoints?.length) return
+  const algo = analyzerPicker.active
+  const session = draft
+  const active = () => editor.open && draft === session
+  const note = $('#importNote')
+  sample.pause()
+  note.textContent = 'Applying osu! beatmap timing (' + analyzerPicker.label(algo) + ')…'
+  try {
+    const file = target.file ?? (await readStore('audio', target.id))
+    if (!active()) return
+    if (!(file instanceof Blob) || !file.size) throw Error('Audio missing. Reimport the file.')
+    const decoder = new OfflineAudioContext(1, 1, 22050)
+    const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
+    if (!active()) return
+    const knownTimes = buildOsuBeatTimes(target.osuTimingPoints, buffer.duration)
+    if (!knownTimes) throw Error('No usable osu! timing points found.')
+    const chart = await generateChart(buffer, 0, knownTimes, algo)
+    if (!active()) return
+    validateChart(chart, buffer.duration)
+    chart.visuals = customized().visuals
+    draft.duration = buffer.duration
+    draft.chart = chart
+    displayChart()
+    note.textContent =
+      'Previewing osu! beatmap timing (' +
+      analyzerPicker.label(algo) +
+      '). Save to apply, or click Reanalyze audio to compare.'
+  } catch (error) {
+    if (active()) note.textContent = 'osu! timing failed. ' + error.message
+  }
+})
 $('#songForm').onsubmit = editorAction(async (target) => {
   const position = tracks.indexOf(target)
   const builtin = !!target.url
@@ -850,6 +1135,7 @@ $('#songForm').onsubmit = editorAction(async (target) => {
     slot: builtin ? position : null,
     offset: Number($('#phase').value) / 1000,
     duration: draft.chart.duration,
+    ...(target.osuTimingPoints?.length ? { osuTimingPoints: target.osuTimingPoints } : {}),
   }
   const file = draft.file
   const existing = builtin || !!target.id
