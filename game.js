@@ -662,7 +662,7 @@ renderer.setAnimationLoop((ms) => {
   if (!menu && selected === 0) showTempo(chart, timing?.phase ?? 0)
   if (state === 'play') update(t)
   if (menu) {
-    casting.pose(t, timing)
+    casting.pose(t, preview && sample.paused ? null : timing)
     if (previewWave)
       previewWave.style.setProperty(
         '--played',

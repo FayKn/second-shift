@@ -1,37 +1,3 @@
-// Coordinates and normal packing match art/export_players.py.
-function playerMesh(id) {
-  const [count, packed] = playerModels[id]
-  const raw = atob(packed)
-  const bytes = new Uint8Array(raw.length)
-  for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i)
-  const data = new DataView(bytes.buffer)
-  const positions = new Float32Array(count * 3)
-  const normals = new Int8Array(count * 3)
-  const colors = new Float32Array(count * 3)
-  const color = new T.Color()
-  for (let i = 0; i < count; i++) {
-    const p = i * 12
-    for (let j = 0; j < 3; j++) {
-      positions[i * 3 + j] = data.getInt16(p + 2 * j, true) / 10000
-      normals[i * 3 + j] = data.getInt8(p + 6 + j)
-    }
-    color
-      .setRGB(bytes[p + 9] / 255, bytes[p + 10] / 255, bytes[p + 11] / 255)
-      .convertSRGBToLinear()
-      .toArray(colors, i * 3)
-  }
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.BufferAttribute(positions, 3))
-  geo.setAttribute('normal', new T.BufferAttribute(normals, 3, true))
-  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
-  geo.setIndex(new T.BufferAttribute(new Uint16Array(bytes.buffer, count * 12), 1))
-  const mesh = new T.Mesh(
-    geo,
-    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.69, fog: false }),
-  )
-  mesh.name = id
-  return mesh
-}
 const casting = (() => {
   const ids = Object.keys(playerModels)
   const secrets = ['miku', 'teto']
@@ -70,25 +36,27 @@ const casting = (() => {
   strip.rotation.x = -Math.PI / 2
   // The spotlight projects onto y = 0.085. Keep the contact points
   // fixed and foreshorten hair and hands towards the centre of the pad.
-  const projection = new T.Matrix4().set(
-    1,
-    0.14,
-    0,
-    0,
-    0,
-    0.085 * 0.42,
-    0,
-    0.085,
-    0,
-    -0.14,
-    1,
-    0,
-    0,
-    0.42,
-    0,
-    1,
-  )
+  const projection = (falloff) =>
+    new T.Matrix4().set(
+      1,
+      0.14,
+      0,
+      0,
+      0,
+      0.085 * falloff,
+      0,
+      0.085,
+      0,
+      -0.14,
+      1,
+      0,
+      0,
+      falloff,
+      0,
+      1,
+    )
   const castMaterial = solid(0x8cabc8)
+  let shadowProjection, halfWidth
   const steps = ids.map(() => {
     const tick = document.createElement('i')
     $('#playerSteps').append(tick)
@@ -99,8 +67,7 @@ const casting = (() => {
     if (model?.name === id && model.userData.locked === locked) return
     if (model) {
       hero.remove(model, shade)
-      model.geometry.dispose()
-      model.material.dispose()
+      model.dispose()
     }
     model = playerMesh(id)
     model.userData.locked = locked
@@ -109,8 +76,17 @@ const casting = (() => {
       model.material = solid(0x05070c)
     }
     model.geometry.computeBoundingBox()
-    model.position.y = 0.086 - model.geometry.boundingBox.min.y
-    shade = new T.Mesh(model.geometry, castMaterial)
+    const { min, max } = model.geometry.boundingBox
+    // Reserve room for the ends of the tails at the widest point of their swing.
+    const tails = !!model.skeleton.getBoneByName('Tail0_L')
+    halfWidth = Math.max(-min.x, max.x) + (tails ? 0.13 : 0.03)
+    shadowProjection = projection(tails ? 1.55 : 0.42)
+    model.position.y = 0.086 - min.y
+    shade = new T.SkinnedMesh(model.geometry, castMaterial)
+    shade.bindMode = T.DetachedBindMode
+    shade.bind(model.skeleton, model.bindMatrix)
+    shade.morphTargetInfluences = model.morphTargetInfluences
+    shade.frustumCulled = false
     shade.matrixAutoUpdate = false
     hero.add(model, shade)
     $('#playerName').textContent = locked ? '???' : label(id)
@@ -158,17 +134,22 @@ const casting = (() => {
       const beat = timing ? (1 - (((timing.phase % 1) + 1) % 1)) ** 3 : 0
       turn += (aim - turn) * 0.065
       const narrow = innerWidth <= innerHeight
-      camera.position.set(
-        -0.18 + turn * 0.28,
-        1.22,
-        hero.position.z +
-          (narrow ? Math.max(4.65, 2.85 / camera.aspect) : Math.max(2.86, 3.55 / camera.aspect)),
-      )
+      // Leave space for wide silhouettes between the library and setup
+      // controls. The portrait layout has more horizontal room per player.
+      const span = narrow ? 0.46 : 0.28
+      const fit = halfWidth / (span * Math.tan((camera.fov * Math.PI) / 360))
+      const distance = narrow
+        ? Math.max(4.65, Math.max(2.85, fit) / camera.aspect)
+        : Math.max(2.86, Math.max(3.55, fit) / camera.aspect)
+      camera.position.set(-0.18 + turn * 0.28, 1.22, hero.position.z + distance)
       camera.lookAt(hero.position.x, 0.98, hero.position.z)
       model.rotation.y = 0.2 + 0.07 * Math.sin(0.82 * t) + turn * 0.42
-      model.scale.y = 1 + 0.003 * Math.sin(2 * t) - 0.012 * beat
+      model.animate(t, timing)
       model.updateMatrix()
-      shade.matrix.makeTranslation(0, -0.086, 0).multiply(model.matrix).premultiply(projection)
+      shade.matrix
+        .makeTranslation(0, -0.086, 0)
+        .multiply(model.matrix)
+        .premultiply(shadowProjection)
       shade.matrixWorldNeedsUpdate = true
       rim.color.set(arena.spec.accent).multiplyScalar(0.78 + 0.65 * beat)
       floor.color.set(arena.spec.deck).multiplyScalar(0.83 + 0.11 * beat)

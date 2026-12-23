@@ -21,7 +21,7 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 
 ### Player model
 
-Use the arrows under the live character, scroll over the name or press the left and right arrow keys on the title screen. You can browse past locked silhouettes without changing your pick. Pager starts on shift.
+Use the arrows under the live character, scroll over the name or press the left and right arrow keys on the title screen. You can browse past locked silhouettes without changing your pick. Pager starts on shift. With **Preview** off, each character breathes, shifts weight and blinks. Turn it on to see head nods and hair movement follow the song’s beat, including tempo changes.
 
 Each guest unlocks when you save an import with their name in its filename or title. A matching title automatically brings that guest on stage. Selecting any other track restores your last manual pick. Your choice and unlocks stay in this browser.
 
@@ -148,7 +148,17 @@ Older built-in edits and JSON charts can reuse the same song’s percussion and 
 
 Edit [Second Shift.blend](art/Second%20Shift.blend) in Blender 5.3.1. The characters use named pivots for rigid joints. The game animates them in [models.js](models.js) and [enemies.js](enemies.js). The studio layout is removed on export. The arena is built in [arena.js](arena.js).
 
-Run `blender -b auditions/players.blend --python-exit-code 1 -P art/export_players.py` to pack the five title models and their portraits into `assets/player-models.js`. See [auditions](auditions/README.md) for portrait rendering.
+The five playable characters have separate collections in [art/players.blend](art/players.blend). The original [auditions](auditions/README.md) are separate. In Blender, select a character’s armature and enable overlays to see the bones. Edit the **Blink** custom property on that armature to control both eyes. Hair, faces and pleats use the **Pigment** point color attribute. Edit those gradients in Vertex Paint and solid colors on the Principled BSDF material.
+
+At 24 fps, frame 0 is the bind pose. Set the preview range to 1–192 for the eight-second idle or 201–248 for four beats at 120 BPM. Frames 193 and 249 repeat the starting poses for interpolation. Keep those pairs matched when editing. The game samples the beat animation from the chart’s playhead and runs the blink curve in real time.
+
+To export hand edits, save the Blender file and run the following command from the repository root. The exporter bakes contact shadows and packs the meshes, skin weights, blink shapes and animation into `assets/player-models.js` for offline use. Each vertex needs one or two bone influences. Keep each character within 65,536 vertices after modifiers.
+
+```sh
+blender -b art/players.blend --python-exit-code 1 -P art/export_players.py
+```
+
+To regenerate the source scene from [build_players.py](art/build_players.py) and [player_rig.py](art/player_rig.py), run `blender -b --factory-startup --python-exit-code 1 -P art/build_players.py` before exporting. This **overwrites** [art/players.blend](art/players.blend) and any hand edits in it.
 
 [Overdrive](art/guitar.blend) is an editable collection with its pivot at the grip. [art/guitar.py](art/guitar.py) and [art/kit.py](art/kit.py) generate the hardware. [art/devices.py](art/devices.py) builds the phone, keyboard and printer parts. To regenerate it, run `blender -b --python-exit-code 1 -P art/guitar.py`, then `blender -b --python-exit-code 1 -P art/build.py` to rebuild the studio with that collection. Both steps replace the corresponding Blender files.
 
@@ -177,4 +187,4 @@ blender -b art/night-crew.blend --python-exit-code 1 -P art/export.py
 
 ## Testing and packaging
 
-Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/players.py` to check the player models, unlocks and persistence. Run `python3 tests/flight.py` to check all three weapon accents and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/attacks.js` to check enemy cues against the drum scores and variable-tempo charts. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/players.py` to check the player models, unlocks and persistence. Run `node tests/player-motion.js` to check idle and beat animation, tempo changes, seeking and foot contact. Run `python3 tests/flight.py` to check all three weapon accents and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/attacks.js` to check enemy cues against the drum scores and variable-tempo charts. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).

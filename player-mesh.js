@@ -1,0 +1,165 @@
+// Two bone influences per vertex, plus sparse eyelid displacements.
+// The underlying meshes, weights and poses all come from players.blend.
+function playerBytes(encoded) {
+  const raw = atob(encoded)
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i)
+  return bytes
+}
+
+function playerGeometry({ count, mesh, skin, blink }) {
+  const bytes = playerBytes(mesh)
+  const data = new DataView(bytes.buffer)
+  const binding = playerBytes(skin)
+  const positions = new Float32Array(count * 3)
+  const normals = new Int8Array(count * 3)
+  const colors = new Float32Array(count * 3)
+  const joints = new Uint8Array(count * 4)
+  const weights = new Uint8Array(count * 4)
+  const color = new T.Color()
+  for (let i = 0; i < count; i++) {
+    const p = i * 12
+    for (let j = 0; j < 3; j++) {
+      positions[i * 3 + j] = data.getInt16(p + 2 * j, true) / 10000
+      normals[i * 3 + j] = data.getInt8(p + 6 + j)
+    }
+    color
+      .setRGB(bytes[p + 9] / 255, bytes[p + 10] / 255, bytes[p + 11] / 255)
+      .convertSRGBToLinear()
+      .toArray(colors, i * 3)
+    joints[i * 4] = binding[i * 3]
+    joints[i * 4 + 1] = binding[i * 3 + 1]
+    weights[i * 4] = 255 - binding[i * 3 + 2]
+    weights[i * 4 + 1] = binding[i * 3 + 2]
+  }
+  const closed = new Float32Array(count * 3)
+  const lids = new DataView(playerBytes(blink).buffer)
+  for (let p = 0; p < lids.byteLength; p += 8) {
+    const offset = lids.getUint16(p, true) * 3
+    for (let j = 0; j < 3; j++) closed[offset + j] = lids.getInt16(p + 2 + 2 * j, true) / 10000
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new T.BufferAttribute(normals, 3, true))
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+  geo.setAttribute('skinIndex', new T.BufferAttribute(joints, 4))
+  geo.setAttribute('skinWeight', new T.BufferAttribute(weights, 4, true))
+  geo.morphAttributes.position = [new T.BufferAttribute(closed, 3)]
+  geo.morphTargetsRelative = true
+  geo.setIndex(new T.BufferAttribute(new Uint16Array(bytes.buffer, count * 12), 1))
+  return geo
+}
+
+function playerClip(name, duration, channels) {
+  const tracks = Object.entries(channels).map(([channel, values]) => {
+    const rotation = channel.endsWith('.quaternion')
+    const count = values.length / (rotation ? 4 : 3)
+    const times = Array.from({ length: count }, (_, i) => (duration * i) / (count - 1))
+    return rotation
+      ? new T.QuaternionKeyframeTrack(channel, times, values)
+      : new T.VectorKeyframeTrack(channel, times, values)
+  })
+  return new T.AnimationClip(name, duration, tracks)
+}
+
+function playerMesh(id) {
+  const data = playerModels[id]
+  const geo = playerGeometry(data)
+  // Keep the painted palette consistent across arenas. A soft two-step
+  // key and a cool edge light follow the stage camera as the player turns.
+  const material = new T.ShaderMaterial({
+    vertexColors: true,
+    vertexShader: `
+      #include <common>
+      #include <morphtarget_pars_vertex>
+      #include <skinning_pars_vertex>
+      varying vec3 pigment;
+      varying vec3 surface;
+      varying vec3 view;
+      void main() {
+        #include <beginnormal_vertex>
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <begin_vertex>
+        #include <morphtarget_vertex>
+        #include <skinning_vertex>
+        vec4 p = modelViewMatrix * vec4(transformed, 1.);
+        pigment = color;
+        surface = normalMatrix * objectNormal;
+        view = -p.xyz;
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 pigment;
+      varying vec3 surface;
+      varying vec3 view;
+      void main() {
+        vec3 n = normalize(surface);
+        float light = dot(n, normalize(vec3(-.48, .68, .68)));
+        float facing = max(0., dot(n, normalize(view)));
+        vec3 shade = mix(vec3(.57, .51, .67), vec3(.96, .95, .99), smoothstep(.02, .26, light));
+        shade += .13 * smoothstep(.64, .88, light);
+        float rim = (1. - smoothstep(.12, .48, facing)) * smoothstep(.1, .9, n.y + n.x);
+        vec3 lit = pigment * shade + rim * vec3(.14, .21, .29);
+        lit *= .58 + .42 * smoothstep(.015, .18, facing);
+        gl_FragColor = vec4(lit, 1.);
+        #include <colorspace_fragment>
+      }
+    `,
+  })
+  const mesh = new T.SkinnedMesh(geo, material)
+  mesh.name = id
+  const root = new T.Group()
+  const bones = []
+  for (const [name, parent, position, rotation] of data.bones) {
+    const bone = new T.Bone()
+    bone.name = name
+    bone.position.fromArray(position)
+    bone.quaternion.fromArray(rotation).normalize()
+    const parentBone = parent < 0 ? root : bones[parent]
+    parentBone.add(bone)
+    bones.push(bone)
+  }
+  // Keep the skeleton in model space so the projected shadow can reuse
+  // its joint matrices without inheriting the stage's world transform.
+  root.updateMatrixWorld()
+  mesh.bindMode = T.DetachedBindMode
+  mesh.bind(new T.Skeleton(bones), new T.Matrix4())
+  mesh.frustumCulled = false
+  const mixer = new T.AnimationMixer(root)
+  const idle = mixer.clipAction(playerClip('Idle', data.seconds, data.idle)).play()
+  const beat = mixer.clipAction(playerClip('Beat', 4, data.beat)).play()
+  let previous,
+    strength = 0
+  mesh.animate = (t, timing) => {
+    // Clip time for Beat is measured in beats. Always sample the audio
+    // playhead, even after a seek, a tempo change, or a dropped frame.
+    const target = timing ? 0.86 + 0.12 * (timing.bassLevel ?? 0) : 0
+    strength =
+      previous === undefined
+        ? target
+        : T.MathUtils.damp(strength, target, timing ? 13 : 9, Math.max(0, t - previous))
+    previous = t
+    idle.time = t % data.seconds
+    if (timing) beat.time = T.MathUtils.euclideanModulo(timing.phase, 4)
+    idle.setEffectiveWeight(1 - strength)
+    beat.setEffectiveWeight(strength)
+    mixer.update(0)
+    root.updateMatrixWorld()
+    // Blinks are keyed in seconds and stay independent of music speed.
+    const f = (idle.time / data.seconds) * (data.eyelids.length - 1)
+    const frame = Math.floor(f)
+    mesh.morphTargetInfluences[0] = T.MathUtils.lerp(
+      data.eyelids[frame],
+      data.eyelids[frame + 1],
+      f - frame,
+    )
+  }
+  mesh.dispose = () => {
+    mesh.skeleton.dispose()
+    geo.dispose()
+    mesh.material.dispose()
+  }
+  return mesh
+}

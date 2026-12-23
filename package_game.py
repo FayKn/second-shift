@@ -9,6 +9,7 @@ files = [
     'menu.css',
     'models.js',
     'assets/player-models.js',
+    'player-mesh.js',
     'players.js',
     'courses.js',
     'office.js',
