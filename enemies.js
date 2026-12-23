@@ -37,6 +37,14 @@ cueArrow.setAttribute(
 )
 const cueOutline = solid(ink)
 const trailTransform = new T.Object3D()
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
+const spawnProfile = {
+  Runner: { dist: 0.48, max: 1.05, highGround: 0.2 },
+  Charger: { dist: 0.56, max: 1.15, highGround: 0.3 },
+  Heavy: { dist: 0.44, max: 0.95, highGround: 0.15 },
+  Shooter: { dist: 0.62, max: 1.2, highGround: 0.85 },
+  Drone: { dist: 0.64, max: 1.25, highGround: 0.5 },
+}
 let nextCue = 0,
   waveIndex = 0
 function schedule(now) {
@@ -46,14 +54,20 @@ function schedule(now) {
   while (nextSpawn < chart.cues.length && chart.cues[nextSpawn].time <= time) {
     const cue = chart.cues[nextSpawn++]
     if (!cue.force && cue.time < nextCue) continue
-    // A fast lap can leave the entire wave on the far side of the arena.
-    // Recycle a distant, idle, off-screen enemy so new cues still have a slot.
+    // A fast lap can leave older waves on the far side of the arena.
+    // Recycle a distant, idle, off-screen enemy only after it has had time in play.
     if (actors.length >= level.cap) {
       let distant,
-        far = 30
+        far = Math.max(32, radius * 0.95)
       for (const n of actors) {
         const to = n.obj.position.clone().sub(player)
-        if (n.fire === null && now >= n.rush && to.dot(forward) < 0 && to.length() > far) {
+        if (
+          n.fire === null &&
+          now >= n.rush &&
+          now - n.born >= 4 &&
+          to.dot(forward) < 0 &&
+          to.length() > far
+        ) {
           far = to.length()
           distant = n
         }
@@ -68,40 +82,114 @@ function schedule(now) {
     spawn([cue.time, cue.bearing, cue.depth], now, waveIndex++, member.role, member.id)
   }
 }
+function findSpawn(bearing, depth, serial, name) {
+  const pos = new V()
+  // Keep the opening cue directly ahead for an immediate first-beat sightline.
+  if (serial === 0) {
+    let best = -Infinity
+    for (let j = 0; j < 20; j++) {
+      const a = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.34
+      const approach = forward.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a))
+      const lead = Math.max(0, velocity.dot(approach)) * 0.23
+      const candidate = player.clone().addScaledVector(approach, 9 + depth * 1.6 + lead)
+      candidate.clampLength(0, radius - 1)
+      const dist = candidate.distanceTo(player)
+      if (dist < 6 || pillars.some((p) => candidate.distanceTo(p) < 1.65)) continue
+      const dir = candidate.clone().sub(player).normalize()
+      if (pillars.some((p) => distanceToBody(camera.position, dir, p, 1.05, 2.57, ground(p)) < dist))
+        continue
+      const spacing = actors.reduce(
+        (min, n) => Math.min(min, n.obj.position.distanceTo(candidate)),
+        4,
+      )
+      const quality = spacing - j * 0.42
+      if (quality > best) {
+        pos.copy(candidate)
+        best = quality
+      }
+      if (spacing >= 3) break
+    }
+    return best === -Infinity ? null : pos
+  }
+
+  // Spread subsequent waves across the entire arena disk so enemies claim
+  // terraces, banks, halfpipes and flanks instead of clustering in front of the player.
+  const maxR = Math.max(8, radius - 1.8)
+  const profile = spawnProfile[name] || spawnProfile.Runner
+  const early = serial < 3
+  const maxDist = radius * profile.max
+  const targetDist = early
+    ? clamp(radius * (0.44 + depth * 0.08), 14, 28)
+    : clamp(radius * (profile.dist + depth * 0.1), 14, maxDist)
+  const predicted = player.clone().addScaledVector(velocity, 0.25)
+  const flankSign = serial % 2 ? -1 : 1
+  const zoneAngle = serial * GOLDEN_ANGLE + bearing * 0.45
+  const radialSeed = (serial * 0.61803398875 + depth * 0.29) % 1
+  const zoneR = maxR * Math.sqrt(0.12 + 0.84 * radialSeed)
+  const zone = new V(Math.sin(zoneAngle) * zoneR, 0, -Math.cos(zoneAngle) * zoneR)
+
+  const count = 40
+  const candidates = []
+  for (let j = 0; j < count; j++) {
+    const frac = (j + 0.5) / count
+    const a = zoneAngle + j * GOLDEN_ANGLE
+    const r = maxR * Math.sqrt(0.05 + 0.93 * frac)
+    candidates.push(new V(Math.sin(a) * r, 0, -Math.cos(a) * r))
+  }
+
+  function evaluate(minPlayerDist, minPredDist) {
+    let best = -Infinity
+    const crowdCap = radius * 0.58
+    for (const candidate of candidates) {
+      const dist = candidate.distanceTo(player)
+      if (dist < minPlayerDist || candidate.distanceTo(predicted) < minPredDist) continue
+      if (pillars.some((p) => candidate.distanceTo(p) < 1.65)) continue
+
+      const dir = candidate.clone().sub(player).normalize()
+      const facing = dir.dot(forward)
+      const clearLos = !pillars.some(
+        (p) => distanceToBody(camera.position, dir, p, 1.05, 2.57, ground(p)) < dist,
+      )
+
+      const nearest = actors.reduce(
+        (min, n) => Math.min(min, n.obj.position.distanceTo(candidate)),
+        radius,
+      )
+      let score = Math.min(nearest, crowdCap) * 0.42
+      if (nearest < 7) score -= (7 - nearest) * 1.4
+
+      score -= Math.abs(dist - targetDist) * 0.18
+      if (dist > maxDist) score -= (dist - maxDist) * 0.55
+
+      if (early) {
+        score += facing * 5.5 + dir.dot(side) * flankSign * 3.0
+        if (clearLos) score += 2.2
+      } else {
+        score -= candidate.distanceTo(zone) * 0.14
+        if (clearLos) score += 1.0
+      }
+
+      score += Math.min(5, ground(candidate)) * profile.highGround * 0.45
+
+      if (score > best) {
+        pos.copy(candidate)
+        best = score
+      }
+    }
+    return best
+  }
+
+  let best = evaluate(11, 8.5)
+  if (best === -Infinity) best = evaluate(6, 0)
+  return best === -Infinity ? null : pos
+}
 function spawn(event, now, serial, name = 'Runner', id = null) {
   const [, bearing, depth] = event
+  const chosen = findSpawn(bearing, depth, serial, name)
+  if (!chosen) return
   const obj = group(scene)
-  // Keep early spawns in view. Later waves also close from the flanks.
-  const spread = serial < 4 ? 0.19 : serial % 4 === 0 ? 1.02 : 0.32
-  const angle = serial === 0 ? 0 : -bearing * spread
   const pos = obj.position
-  let best = -Infinity
-  for (let j = 0; j < 20; j++) {
-    const a = angle + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.34
-    const approach = forward.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a))
-    const lead = Math.max(0, velocity.dot(approach)) * 0.23
-    const candidate = player.clone().addScaledVector(approach, 9 + depth * 1.6 + lead)
-    candidate.clampLength(0, radius - 1)
-    const dist = candidate.distanceTo(player)
-    if (dist < 6 || pillars.some((p) => candidate.distanceTo(p) < 1.65)) continue
-    const dir = candidate.clone().sub(player).normalize()
-    if (pillars.some((p) => distanceToBody(camera.position, dir, p, 1.05, 2.57, ground(p)) < dist))
-      continue
-    const spacing = actors.reduce(
-      (min, n) => Math.min(min, n.obj.position.distanceTo(candidate)),
-      4,
-    )
-    const quality = spacing - j * 0.42
-    if (quality > best) {
-      pos.copy(candidate)
-      best = quality
-    }
-    if (spacing >= 3) break
-  }
-  if (best === -Infinity) {
-    obj.removeFromParent()
-    return
-  }
+  pos.copy(chosen)
   const type = id ? crewTypes.get(id) : types[name],
     body = id ? staff.model(id) : type.model.clone()
   const rig = group(obj, 0, ground(pos), 0)

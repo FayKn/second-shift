@@ -69,6 +69,64 @@ pursuit = """()=>{
   resetMotion()
 }"""
 
+spawns = """()=>{
+  const check=(v,m)=>{if(!v)throw Error(m)}
+  const prevLevel=level
+  clearActors()
+  resetMotion()
+  player.set(0,0,3)
+  look(0,0)
+  level=levels[2]
+  index=0
+  nextCue=nextSpawn=waveIndex=0
+  schedule(40)
+  check(actors.length===level.cap,'Full wave should fill cap')
+  const pts=actors.map(n=>n.obj.position.clone())
+  check(Math.abs(pts[0].x)<1e-6 && pts[0].z<player.z,'Opening cue must spawn straight ahead')
+  check(pts[1].x*pts[2].x<0,'Early spawns should split across both flanks')
+  const rest=pts.slice(1)
+  const quads=new Set(rest.map(p=>(p.x>=0?'E':'W')+(p.z>=0?'S':'N')))
+  check(quads.size===4,'Wave should cover all four arena quadrants')
+  const outer=rest.filter(p=>p.length()>=radius*.5).length/rest.length
+  check(outer>=.5,'Wave should populate the outer half of the arena')
+  const avgDist=rest.reduce((s,p)=>s+p.distanceTo(player),0)/rest.length
+  check(avgDist>=radius*.55,'Wave should spread well across the map')
+  for(let i=0;i<pts.length;i++){
+    check(pts[i].length()<=radius-1,'Spawn inside arena rim')
+    check(pillars.every(c=>pts[i].distanceTo(c)>=1.65),'Spawn clear of pillars')
+    for(let j=i+1;j<pts.length;j++) check(pts[i].distanceTo(pts[j])>=5,'Spawns should stay spaced apart')
+  }
+  // Newly spawned distant enemies must not be recycled immediately; aged off-screen ones may be.
+  const farBehind=actors.find(n=>n.obj.position.clone().sub(player).dot(forward)<0)
+  farBehind.obj.position.set(0,0,radius-2)
+  farBehind.born=40
+  player.set(0,0,-radius+2)
+  const nextCueIndex=nextSpawn
+  const cueTime=tracks[index].chart.cues[nextCueIndex].time
+  nextCue=0
+  schedule(Math.max(41,cueTime+timingOffset()+.01))
+  check(actors.includes(farBehind),'Fresh distant spawn should not be recycled early')
+  farBehind.born=0
+  nextCue=0
+  schedule(Math.max(50,tracks[index].chart.cues[nextSpawn].time+timingOffset()+.01))
+  check(!actors.includes(farBehind),'Aged distant off-screen enemy should recycle when at cap')
+  // High-speed rim play stays clear of both current and predicted player positions.
+  clearActors()
+  player.set(radius*.78,0,0)
+  velocity.set(0,0,-40)
+  look(0,0)
+  const pred=player.clone().addScaledVector(velocity,.25)
+  for(let s=1;s<=12;s++){
+    const n=spawn([s,s%2?1:-1,s%3],s,s,['Runner','Charger','Shooter','Drone','Heavy'][s%5])
+    check(n,'Rim spawn succeeded')
+    check(n.obj.position.distanceTo(player)>=11 && n.obj.position.distanceTo(pred)>=8.5,'Clear of fast player path')
+    clearActors()
+  }
+  level=prevLevel
+  player.set(0,0,3)
+  resetMotion()
+}"""
+
 photograph = """id=>{
   renderer.setAnimationLoop(null)
   hero.visible=camera.visible=false
@@ -96,6 +154,7 @@ with sync_playwright() as pw:
         page.reload()
         print(page.evaluate(terrain, i))
         page.evaluate(pursuit)
+        page.evaluate(spawns)
         if '--photos' in sys.argv:
             jpg = page.evaluate(photograph, i)
             Path(f'assets/map{i}.jpg').write_bytes(b64decode(jpg.split(',')[1]))
