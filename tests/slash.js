@@ -191,7 +191,7 @@ function makeHarness() {
 
   vm.runInNewContext(
     fs.readFileSync(path.join(root, 'weapons.js'), 'utf8') +
-      '\n;globalThis.__api = { arsenal, weapon, equip, obstruction, inReach, inSlash, soundWaves, emitWave, emitSlash, animateWaves, shoot, poseWeapon, getSelected: () => selected, SLASH_RANGE, SLASH_ROLL, SLASH_SWING_DURATION };',
+      '\n;globalThis.__api = { arsenal, weapon, equip, obstruction, inReach, inSlash, soundWaves, emitWave, emitSlash, animateWaves, shoot, poseWeapon, getSelected: () => selected, SLASH_RANGE, SLASH_ROLL, SLASH_SWING_DURATION, popups, resetCombo, dropCombo, updateCombo, comboMultiplier, comboRank, getCombo: () => ({ combo, maxCombo, comboUntil, comboWindow, comboScore, weaponStreak, weaponStale, lastHitWasSwitch, lastHitWeapon }) };',
     sandbox,
     { filename: 'weapons.js' },
   )
@@ -238,10 +238,14 @@ function makeHarness() {
     sandbox.beatHits = 0
     sandbox.points = 0
     sandbox.speedScore = 0
+    sandbox.airScore = 0
+    sandbox.grounded = true
+    sandbox.airChain = 0
     sandbox.lastShot = -10
     sandbox.slideUntil = 0
     sandbox.state = 'play'
     for (const g of api.arsenal) g.fired = -10
+    api.resetCombo()
     api.animateWaves(Infinity)
     nowTime = 10
     currentTier = 2
@@ -870,17 +874,160 @@ for (let dt = 0.05; dt <= 1.2; dt += 0.05) {
 }
 assert.equal(h.sandbox.lastShot, 10.15, 'No automatic repeat fire without click')
 
-// All three instruments earn the same per-target reward during a glide.
+// 9. 3x air score booster (hits & kills, with and without air slide) across all weapons and tiers
 for (let id = 0; id < 3; id++) {
   for (let tier = 0; tier <= 2; tier++) {
+    // Grounded baseline
     h.resetState()
     h.setTier(tier)
     api.equip(id)
     h.setCamera(0, 1.6, 3)
-    h.addEnemy('Runner', 0, 0)
-    Object.assign(h.sandbox, { airScore: 0, grounded: false, airChain: 3, slideUntil: 11 })
+    h.addEnemy('Heavy', 0, 0)
     api.shoot()
-    assert.equal(h.sandbox.airScore, 125 * tier)
+    const groundPts = h.sandbox.points
+    assert.equal(h.sandbox.airScore, 0, `grounded hit earns 0 airScore (weapon ${id}, tier ${tier})`)
+
+    // Airborne (without air slide): exact 3x score booster!
+    h.resetState()
+    h.setTier(tier)
+    api.equip(id)
+    h.setCamera(0, 3.2, 3, 0, -0.5)
+    h.addEnemy('Heavy', 0, 0)
+    Object.assign(h.sandbox, { grounded: false, airChain: 0, slideUntil: 0 })
+    api.shoot()
+    assert.equal(
+      h.sandbox.points,
+      groundPts * 3,
+      `airborne hit/kill earns exact 3x score (weapon ${id}, tier ${tier})`,
+    )
+    assert.equal(
+      h.sandbox.airScore,
+      groundPts * 2,
+      `airScore tracks the extra 2x airborne boost (weapon ${id}, tier ${tier})`,
+    )
+    assert.ok(feedbacks[0].includes('AIR ×3'), 'airborne feedback calls out AIR ×3')
+
+    // Airborne during air slide with chain: 3x booster + air-slide chain bonus
+    h.resetState()
+    h.setTier(tier)
+    api.equip(id)
+    h.setCamera(0, 3.2, 3, 0, -0.5)
+    h.addEnemy('Heavy', 0, 0)
+    Object.assign(h.sandbox, { grounded: false, airChain: 3, slideUntil: 11 })
+    api.shoot()
+    const expectedSlideBonus = (50 + 25 * 3) * (tier + 1)
+    assert.equal(
+      h.sandbox.points,
+      groundPts * 3 + expectedSlideBonus,
+      `air slide adds chain bonus on top of 3x air boost (weapon ${id}, tier ${tier})`,
+    )
+    assert.equal(h.sandbox.airScore, groundPts * 2 + expectedSlideBonus)
   }
 }
-console.log('Slash and air scoring regression tests passed')
+
+// 10. Big world-space combat popups above enemy heads (damage, kills, multi-target, cleanup)
+{
+  h.resetState()
+  api.equip(0)
+  h.setCamera(0, 1.6, 3)
+  const heavy = h.addEnemy('Heavy', 0, -2)
+  h.setTier(0) // 1 damage (non-lethal on 6 HP Heavy)
+  api.shoot()
+  assert.equal(api.popups.length, 1, 'non-lethal hit spawns a floating popup')
+  const dmgPop = api.popups[0]
+  assert.equal(dmgPop.killed, false)
+  assert.equal(dmgPop.dmg, 1)
+  assert.equal(dmgPop.points, 100)
+  assert.ok(dmgPop.pos.y > heavy.bottom + heavy.type.h, 'popup floats above enemy head')
+
+  // Airborne lethal kill spawns bigger kill popup with AIR x3 metadata
+  h.setNow(10.5)
+  api.equip(1)
+  h.setTier(2) // 6 damage kills Heavy (5 HP remaining)
+  h.sandbox.grounded = false
+  api.shoot()
+  assert.equal(api.popups.length, 2, 'kill adds a second popup')
+  const killPop = api.popups[1]
+  assert.equal(killPop.killed, true)
+  assert.equal(killPop.airborne, true)
+  assert.equal(killPop.airMult, 3)
+  assert.equal(killPop.switched, true)
+  assert.ok(killPop.duration > dmgPop.duration, 'kill popup lingers longer than normal damage popup')
+  assert.ok(killPop.points > dmgPop.points * 10, 'airborne switch kill popup shows huge score')
+
+  // Multi-target slash spawns an individual popup above each hit enemy
+  h.resetState()
+  api.equip(1)
+  h.setCamera(0, 1.6, 3)
+  h.addEnemy('Runner', -0.8, 0)
+  h.addEnemy('Runner', 0.8, 0)
+  h.setTier(2)
+  api.shoot()
+  assert.equal(api.popups.length, 2, 'multi-target attack spawns one popup per hit enemy')
+  api.animateWaves(Infinity)
+  assert.equal(api.popups.length, 0, 'animateWaves(Infinity) clears popups cleanly')
+}
+
+// 11. Combo system: gradual damage & weapon switching vs clumping & single-weapon spam
+{
+  // Anti-clump: hitting 3 bunched enemies in 1 shot only advances combo by +1
+  h.resetState()
+  api.equip(2)
+  h.setCamera(0, 1.6, 3)
+  h.addEnemy('Runner', 0, -1)
+  h.addEnemy('Runner', 1, -1)
+  h.addEnemy('Runner', -1, -1)
+  h.setTier(2)
+  api.shoot()
+  assert.equal(h.sandbox.kills, 3)
+  assert.equal(api.getCombo().combo, 1, 'clumping 3 enemies into 1 shot only gives +1 combo')
+
+  // Gradual hits with same gun build combo up to streak 3, then hit staleness on 4th consecutive shot
+  h.resetState()
+  api.equip(0)
+  h.setCamera(0, 1.6, 3)
+  const tank = h.addEnemy('Heavy', 0, -2)
+  tank.hp = 20
+  h.setTier(0) // 1 dmg, 100 base pts
+  const shotPts = []
+  for (let i = 0; i < 4; i++) {
+    h.setNow(10 + i * 0.4)
+    const before = h.sandbox.points
+    api.shoot()
+    shotPts.push(h.sandbox.points - before)
+  }
+  assert.deepEqual(
+    shotPts,
+    [100, 120, 140, 120],
+    'combo climbs 1.0x -> 1.2x -> 1.4x, then 4th same-gun shot goes stale (halved combo bonus)',
+  )
+  assert.equal(api.getCombo().combo, 3, '4th consecutive same-gun hit freezes combo climb')
+  assert.equal(api.getCombo().weaponStale, true, '4th consecutive same-gun hit marks weapon stale')
+
+  // Switching to Overdrive clears staleness, jumps combo +2, and awards x1.25 SWITCH bonus!
+  h.setNow(11.6)
+  api.equip(1)
+  const beforeSwitch = h.sandbox.points
+  api.shoot()
+  const switchGain = h.sandbox.points - beforeSwitch
+  const cAfterSwitch = api.getCombo()
+  assert.equal(cAfterSwitch.combo, 5, 'weapon switch adds +2 combo (3 -> 5)')
+  assert.equal(cAfterSwitch.weaponStale, false, 'weapon switch clears staleness')
+  assert.equal(cAfterSwitch.lastHitWasSwitch, true, 'weapon switch sets switch flag')
+  // Combo 5 => 1.8x * 1.25 switch = 2.25x on 100 base = 225 pts
+  assert.equal(switchGain, 225, 'weapon switch applies full combo multiplier + 1.25x switch boost')
+
+  // Timer expiry drops active combo but preserves maxCombo
+  api.updateCombo(cAfterSwitch.comboUntil + 0.05)
+  assert.equal(api.getCombo().combo, 0, 'combo expires after combo window elapses')
+  assert.equal(api.getCombo().maxCombo, 5, 'maxCombo persists after combo decay')
+
+  // Taking damage (dropCombo) resets active combo immediately
+  h.setNow(20)
+  api.shoot()
+  assert.equal(api.getCombo().combo, 1)
+  api.dropCombo()
+  assert.equal(api.getCombo().combo, 0, 'dropCombo resets active combo on damage')
+}
+
+console.log('Slash, air 3x boost, combo, and popup regression tests passed')

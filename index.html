@@ -239,6 +239,232 @@
       #game.hurt {
         box-shadow: inset 0 0 16vh #ff163dbb;
       }
+      #game.airkill {
+        box-shadow: inset 0 0 12vh #00f0ff77;
+      }
+      #popups {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        pointer-events: none;
+      }
+      #hud {
+        align-items: flex-start;
+        z-index: 2;
+      }
+      #scoreBox {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      #score {
+        display: inline-block;
+        font-size: 5.2vh;
+        line-height: 0.95;
+        letter-spacing: 0.02em;
+        transform-origin: left center;
+        transition: transform 0.08s ease-out, color 0.12s ease-out;
+      }
+      #score.bump {
+        transform: scale(1.16) skewX(-6deg);
+        color: var(--red);
+      }
+      #score.air-bump {
+        transform: scale(1.24) skewX(-8deg);
+        color: #009fb8;
+      }
+      #scorePop {
+        font: 2.5vh fast;
+        color: var(--red);
+        letter-spacing: 0.04em;
+        min-height: 2.8vh;
+        transform: skewX(-9deg);
+        opacity: 0;
+        transition: opacity 0.16s ease-out, transform 0.14s ease-out;
+      }
+      #scorePop.show {
+        opacity: 1;
+        transform: skewX(-9deg) translateY(0);
+      }
+      #scorePop.air {
+        color: #008ca3;
+      }
+      #comboBox {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        text-align: right;
+        gap: 0.45vh;
+        min-width: 18vh;
+      }
+      #comboRow {
+        display: flex;
+        align-items: baseline;
+        gap: 0.9vh;
+        transform-origin: right center;
+        transition: transform 0.09s ease-out;
+      }
+      #comboRow.bump {
+        transform: scale(1.18) skewX(-6deg);
+      }
+      #combo {
+        font-size: 4.8vh;
+        line-height: 0.92;
+        color: #101827;
+      }
+      #combo.hot {
+        color: var(--red);
+      }
+      #comboMult {
+        display: inline-block;
+        background: #101827;
+        color: #14ebdd;
+        font: 2.7vh fast;
+        padding: 0.25vh 1.05vh;
+        transform: skewX(-10deg);
+        text-shadow: none;
+      }
+      #comboMult.hot {
+        background: var(--red);
+        color: #fff6c2;
+      }
+      #comboMult.stale {
+        background: #4b5563;
+        color: #ffd08a;
+      }
+      #comboMult:empty {
+        display: none;
+      }
+      #comboMeter {
+        width: 19vh;
+        height: 0.72vh;
+        background: #10182733;
+        transform: skewX(-12deg);
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+      #comboMeter.active {
+        opacity: 1;
+      }
+      #comboFill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #14ebdd, var(--red));
+        transform-origin: left center;
+      }
+      #comboFill.low {
+        background: var(--red);
+      }
+      #comboFill.stale {
+        background: #ff9b14;
+      }
+      #comboTag {
+        font: 2.1vh fast;
+        letter-spacing: 0.06em;
+        padding: 0.2vh 0.9vh;
+        background: #101827;
+        color: #14ebdd;
+        transform: skewX(-10deg);
+        text-shadow: none;
+      }
+      #comboTag.switch {
+        background: #0098ad;
+        color: #ffffff;
+      }
+      #comboTag.stale {
+        background: #ff9b14;
+        color: #101827;
+      }
+      #comboTag:empty {
+        display: none;
+      }
+      #kills {
+        font: 2.55vh fast;
+        color: #101827cc;
+        letter-spacing: 0.06em;
+      }
+      #airBadge {
+        position: absolute;
+        bottom: 16.2vh;
+        left: 50%;
+        transform: translateX(-50%) skewX(-10deg) scale(0.88);
+        font: 2.85vh fast;
+        letter-spacing: 0.08em;
+        padding: 0.35vh 1.65vh;
+        background: linear-gradient(90deg, #0b2239, #007d96);
+        color: #7dfcff;
+        border: 2px solid #14f7ff;
+        box-shadow: 0 0 18px #14f7ff66;
+        opacity: 0;
+        transition: opacity 0.1s ease-out, transform 0.1s ease-out;
+        z-index: 2;
+      }
+      #airBadge.active {
+        opacity: 1;
+        transform: translateX(-50%) skewX(-10deg) scale(1);
+      }
+      #airBadge.pop {
+        transform: translateX(-50%) skewX(-10deg) scale(1.24);
+        background: linear-gradient(90deg, #ed1639, #ff9b14);
+        border-color: #fff3b0;
+        color: #ffffff;
+        box-shadow: 0 0 24px #ff3055aa;
+      }
+      #hitmark {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 34px;
+        height: 34px;
+        transform: translate(-50%, -50%) scale(0.75);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 3;
+        transition: opacity 0.08s ease-out, transform 0.09s ease-out;
+      }
+      #hitmark::before,
+      #hitmark::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 0;
+        width: 100%;
+        height: 3px;
+        margin-top: -1.5px;
+        background: linear-gradient(
+          90deg,
+          var(--hm, #101827) 0 32%,
+          transparent 32% 68%,
+          var(--hm, #101827) 68% 100%
+        );
+        box-shadow: 0 0 4px #ffffffcc;
+      }
+      #hitmark::before {
+        transform: rotate(45deg);
+      }
+      #hitmark::after {
+        transform: rotate(-45deg);
+      }
+      #hitmark.show {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.06);
+        --hm: #101827;
+      }
+      #hitmark.kill {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.42);
+        --hm: #ed1639;
+      }
+      #hitmark.air {
+        --hm: #00d8f0;
+      }
+      #hitmark.kill.air {
+        transform: translate(-50%, -50%) scale(1.6);
+        --hm: #ff9b14;
+      }
       #beats {
         z-index: 0;
         inset: auto auto 5vh 4vw;
@@ -693,15 +919,30 @@
       </div>
     </dialog>
     <div id="game" hidden>
+      <canvas id="popups" aria-hidden="true"></canvas>
+      <div id="airBadge">▲ AIR ×3 SCORE</div>
       <div id="speed"></div>
       <canvas id="beats" width="840" height="204" aria-label="Upcoming beats and tempo"></canvas>
       <div id="loadoutHud"><span id="equipped"></span><i id="recovery"></i></div>
       <div id="health"></div>
       <div id="dash"></div>
       <div id="mode"></div>
-      <div id="hud"><span id="score"></span><span id="time"></span><span id="combo"></span></div>
+      <div id="hud">
+        <div id="scoreBox">
+          <span id="score"></span>
+          <span id="scorePop"></span>
+        </div>
+        <span id="time"></span>
+        <div id="comboBox">
+          <div id="comboRow"><span id="combo"></span><span id="comboMult"></span></div>
+          <div id="comboMeter"><div id="comboFill"></div></div>
+          <div id="comboTag"></div>
+          <span id="kills"></span>
+        </div>
+      </div>
       <div id="bar"></div>
       <div id="feedback"></div>
+      <div id="hitmark"></div>
       <div id="cross"></div>
     </div>
     <div id="overlay" hidden>
@@ -711,9 +952,8 @@
       <div id="rules">
         WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • 1–3 weapons<br />
         Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
-        Slide → dash within 0.2 s → jump → tap Shift again in the air. Carve with WASD.<br />
-        Dash or jump on beat to chain up to six moves. Slide again after a jump.
-        On-beat hits during air slides earn bonus points.
+        Airborne hits &amp; kills earn a <strong>3× AIR SCORE BOOSTER</strong>. Chain air slides for extra points.<br />
+        Keep landing steady hits to climb your combo multiplier (up to 4×). Switch weapons for <strong>+25% SWITCH</strong> bonuses &amp; faster combos!
       </div>
       <div id="settings">
         <label>Sensitivity<input id="sens" type="range" min="25" max="220" value="100" /></label>

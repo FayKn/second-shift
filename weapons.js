@@ -315,10 +315,64 @@ function emitSlash(origin, orientation, color, range, now, dir, tier) {
   return entry
 }
 
+const AIR_SCORE_BOOST = 3
+const SWITCH_BONUS = 1.25
+const STALE_STREAK = 4
+const popups = []
+let combo = 0,
+  maxCombo = 0,
+  comboUntil = 0,
+  comboWindow = 3.4,
+  comboScore = 0,
+  lastHitWeapon = -1,
+  weaponStreak = 0,
+  lastHitWasSwitch = false,
+  weaponStale = false
+
+function comboMultiplier(c = combo) {
+  return Math.round((1 + Math.min(3, Math.max(0, c - 1) * 0.2)) * 10) / 10
+}
+function comboRank(c = combo) {
+  if (c >= 20) return 'OVERCLOCK'
+  if (c >= 14) return 'REDLINE'
+  if (c >= 9) return 'GROOVE'
+  if (c >= 5) return 'FLOW'
+  if (c >= 2) return 'CHAIN'
+  return ''
+}
+function resetCombo() {
+  combo = maxCombo = comboUntil = comboScore = weaponStreak = 0
+  lastHitWeapon = -1
+  lastHitWasSwitch = weaponStale = false
+}
+function dropCombo() {
+  combo = comboUntil = weaponStreak = 0
+  lastHitWeapon = -1
+  lastHitWasSwitch = weaponStale = false
+}
+function updateCombo(now) {
+  if (combo > 0 && now > comboUntil) dropCombo()
+}
+function clearPopups() {
+  popups.length = 0
+}
+function spawnPopup(entry) {
+  const spread = (Math.random() - 0.5) * 0.85
+  popups.push({
+    ...entry,
+    vx: spread,
+    vy: entry.killed ? 1.85 : 1.35,
+    tilt: -0.14 + (Math.random() - 0.5) * 0.08,
+    duration: entry.killed ? (entry.airborne ? 1.18 : 1.05) : 0.78,
+  })
+  if (popups.length > 36) popups.shift()
+}
+
 function animateWaves(now) {
   if (now === Infinity) {
     nextSlashDir = 1
     activeSlashDir = 1
+    clearPopups()
   }
   for (let i = soundWaves.length - 1; i >= 0; i--) {
     const entry = soundWaves[i]
@@ -405,28 +459,113 @@ function shoot() {
     }
   }
   if (!hits.length) return
-  const base = [100, 200, 350][tier] * hits.length
-  let bonus = 0
+  updateCombo(now)
+  const switched = combo > 0 && lastHitWeapon !== -1 && lastHitWeapon !== selected
+  if (switched) {
+    weaponStreak = 1
+    weaponStale = false
+    lastHitWasSwitch = true
+    combo += 2
+  } else if (combo > 0 && lastHitWeapon === selected) {
+    weaponStreak++
+    lastHitWasSwitch = false
+    weaponStale = weaponStreak >= STALE_STREAK
+    if (!weaponStale) combo++
+  } else {
+    weaponStreak = 1
+    weaponStale = false
+    lastHitWasSwitch = false
+    combo = 1
+  }
+  lastHitWeapon = selected
+  if (combo > maxCombo) maxCombo = combo
+
+  const airborne = !grounded
+  const airSliding = airborne && now < slideUntil
+  const airMult = airborne ? AIR_SCORE_BOOST : 1
+  const rawComboMult = comboMultiplier(combo)
+  const activeComboMult = weaponStale ? 1 + (rawComboMult - 1) * 0.5 : rawComboMult
+  const switchMult = lastHitWasSwitch ? SWITCH_BONUS : 1
+  const styleMult = activeComboMult * switchMult
+  const hitBase = [100, 200, 350][tier]
+
+  let totalPoints = 0,
+    totalSpeed = 0,
+    totalAir = 0,
+    totalCombo = 0,
+    killCount = 0
   for (const [target, power] of hits) {
-    target.hp -= power * (tier + 1)
+    const dmg = power * (tier + 1)
+    target.hp -= dmg
     target.hitAt = now
-    if (target.hp <= 0) {
-      bonus += Math.max(0, Math.round(200 * (1 - (now - target.born) / 3)))
+    const killed = target.hp <= 0
+    const killBase = killed ? 150 : 0
+    const speed = killed ? Math.max(0, Math.round(200 * (1 - (now - target.born) / 3))) : 0
+    const rawTarget = hitBase + killBase + speed
+    const styledTarget = Math.round(rawTarget * styleMult)
+    const slideBonus = airSliding ? (50 + 25 * airChain) * (tier + 1) : 0
+    const targetPoints = styledTarget * airMult + slideBonus
+    const targetAir = targetPoints - styledTarget
+    const targetCombo = styledTarget - rawTarget
+
+    totalPoints += targetPoints
+    totalSpeed += speed
+    totalAir += targetAir
+    totalCombo += targetCombo
+
+    const headY = target.bottom + target.type.h + (target.name === 'Drone' ? 0.48 : 0.56)
+    spawnPopup({
+      pos: new V(target.obj.position.x, headY, target.obj.position.z),
+      points: targetPoints,
+      dmg,
+      killed,
+      tier,
+      airborne,
+      airMult,
+      switched: lastHitWasSwitch,
+      stale: weaponStale,
+      combo,
+      color: target.type.color || '#ff3150',
+      born: now,
+    })
+
+    if (killed) {
       kills++
-      shatter(target, now)
+      killCount++
+      shatter(target, now, airborne)
       remove(target)
     }
   }
+  comboWindow =
+    Math.max(2.4, 3.4 - Math.max(0, combo - 8) * 0.06) + (killCount > 0 ? 0.35 : 0)
+  comboUntil = now + comboWindow
+
   if (tier) beatHits++
-  const airBonus = !grounded && now < slideUntil ? (50 + 25 * airChain) * tier * hits.length : 0
-  points += base + bonus + airBonus
-  speedScore += bonus
-  airScore += airBonus
+  points += totalPoints
+  speedScore += totalSpeed
+  airScore += totalAir
+  comboScore += totalCombo
   sound([275, 590, 950][tier])
-  let msg = ['HIT', 'CLOSE  ×2 DMG', 'PERFECT  ×3 DMG'][tier] + '  +' + base
+  if (typeof onCombatHit === 'function') {
+    onCombatHit({
+      now,
+      tier,
+      hits: hits.length,
+      kills: killCount,
+      points: totalPoints,
+      airborne,
+      switched: lastHitWasSwitch,
+      stale: weaponStale,
+      combo,
+      styleMult,
+    })
+  }
+  let msg = ['HIT', 'CLOSE  ×2 DMG', 'PERFECT  ×3 DMG'][tier] + '  +' + totalPoints
+  if (airborne) msg += '   /   AIR ×3'
+  if (lastHitWasSwitch) msg += '   /   SWITCH ×1.25'
+  if (combo >= 2) msg += '   /   ' + combo + ' COMBO'
   if (hits.length > 1) msg += '   /   ' + hits.length + ' TARGETS'
-  if (bonus) msg += '   /   SPEED +' + bonus
-  if (airBonus) msg += '   /   AIR +' + airBonus
+  if (totalSpeed) msg += '   /   SPEED +' + totalSpeed
   feedback(msg)
 }
 function smoothStep(x) {

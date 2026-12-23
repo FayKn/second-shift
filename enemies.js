@@ -258,8 +258,10 @@ function hurt(n, now, text) {
   invulnerable = now + 0.72
   health--
   hurtUntil = now + 0.32
+  const lostCombo = typeof combo === 'number' && combo >= 2
+  if (typeof dropCombo === 'function') dropCombo()
   velocity.addScaledVector(player.clone().sub(n).setY(0).normalize(), 6)
-  feedback(text + '   −1 HP')
+  feedback(text + '   −1 HP' + (lostCombo ? '   /   COMBO LOST' : ''))
   sound(85)
 }
 function launch(n, now) {
@@ -609,6 +611,8 @@ function advance(n, dt, now, timing = playhead(now)) {
   if (n.swipe?.visible) fitRingToFloor(n.swipe, pos, obj.rotation.y, n.bottom)
   if (charger && charging) warnCharge(n)
   const stride = speed ? Math.cos(phase * Math.PI) * n.turn * 0.74 : 0
+  const hitPop = n.hitAt >= 0 ? Math.max(0, 1 - (now - n.hitAt) / 0.14) : 0
+  n.rig.scale.set(1 + 0.12 * hitPop, 1 - 0.07 * hitPop, 1 + 0.12 * hitPop)
   const flinch = -Math.max(0, 0.15 - (now - n.hitAt)) * 2.6
   if (id) {
     const wind = 1 - clamp(remaining / 0.65, 0, 1)
