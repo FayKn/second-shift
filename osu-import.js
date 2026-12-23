@@ -49,6 +49,8 @@ function normalizeOsuSet(entry) {
     status: String(entry.status || '').toLowerCase(),
     bpm: bpm ? Math.round(bpm) : 0,
     duration,
+    playCount: Math.max(0, Number(entry.play_count) || 0),
+    favouriteCount: Math.max(0, Number(entry.favourite_count) || 0),
     cover,
     preview,
   }
@@ -69,16 +71,48 @@ async function fetchOsuJson(path, signal) {
   return response.json()
 }
 
-async function searchOsuBeatmaps(query, signal) {
-  const ref = parseOsuRef(query)
+const OSU_STATUS_CODES = {
+  leaderboard: '1,2,3,4',
+  ranked: '1,2',
+  qualified: '3',
+  loved: '4',
+  pending: '0',
+  wip: '-1',
+  graveyard: '-2',
+}
+const OSU_SORT_FIELDS = new Set([
+  'play_count',
+  'favourite_count',
+  'ranked_date',
+  'bpm',
+  'title',
+  'artist',
+  'last_updated',
+  'submitted_date',
+])
+
+async function searchOsuBeatmaps(query, optionsOrSignal, maybeSignal) {
+  const isSignal = optionsOrSignal instanceof AbortSignal
+  const signal = isSignal ? optionsOrSignal : maybeSignal
+  const opts = isSignal || !optionsOrSignal ? {} : optionsOrSignal
+  const trimmed = String(query || '').trim()
+  const ref = parseOsuRef(trimmed)
   if (ref) {
     const setId =
-      ref.kind === 'beatmap' ? Number((await fetchOsuJson('/api/v2/b/' + ref.id, signal))?.beatmapset_id) : ref.id
+      ref.kind === 'beatmap'
+        ? Number((await fetchOsuJson('/api/v2/b/' + ref.id, signal))?.beatmapset_id)
+        : ref.id
     if (!Number.isFinite(setId) || setId <= 0) throw new Error('Beatmap not found on osu.direct.')
     const set = normalizeOsuSet(await fetchOsuJson('/api/v2/s/' + setId, signal))
     return set ? [set] : []
   }
-  const params = new URLSearchParams({ q: query.trim(), amount: '20' })
+  const params = new URLSearchParams({ amount: '20' })
+  if (trimmed) params.set('q', trimmed)
+  const statusKey = opts.status || 'leaderboard'
+  if (OSU_STATUS_CODES[statusKey]) params.set('status', OSU_STATUS_CODES[statusKey])
+  const sortField = OSU_SORT_FIELDS.has(opts.sort) ? opts.sort : 'play_count'
+  const sortDir = opts.dir === 'asc' ? 'asc' : 'desc'
+  params.set('sort', sortField + ':' + sortDir)
   const data = await fetchOsuJson('/api/v2/search?' + params.toString(), signal)
   const items = Array.isArray(data) ? data : Array.isArray(data?.beatmapsets) ? data.beatmapsets : []
   return items.map(normalizeOsuSet).filter(Boolean)

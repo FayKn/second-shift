@@ -656,7 +656,7 @@
         height: 4.7vh;
       }
     </style>
-    <link rel="stylesheet" href="menu.css?v=20261223c" />
+    <link rel="stylesheet" href="menu.css?v=20261223d" />
     <link rel="stylesheet" href="crew.css" />
   </head>
   <body>
@@ -816,6 +816,32 @@
           </div>
           <button type="submit" id="osuSearchBtn">Search osu!</button>
         </form>
+        <div class="osu-filters" aria-label="Search filters">
+          <div class="osu-filter-row" id="osuStatusFilter" role="group" aria-label="Beatmap status">
+            <span class="osu-filter-label">Status</span>
+            <div class="osu-pills">
+              <button type="button" class="osu-pill" data-status="any" aria-pressed="false">Any</button>
+              <button type="button" class="osu-pill" data-status="leaderboard" aria-pressed="true">Has Leaderboard</button>
+              <button type="button" class="osu-pill" data-status="ranked" aria-pressed="false">Ranked</button>
+              <button type="button" class="osu-pill" data-status="qualified" aria-pressed="false">Qualified</button>
+              <button type="button" class="osu-pill" data-status="loved" aria-pressed="false">Loved</button>
+              <button type="button" class="osu-pill" data-status="pending" aria-pressed="false">Pending</button>
+              <button type="button" class="osu-pill" data-status="wip" aria-pressed="false">WIP</button>
+              <button type="button" class="osu-pill" data-status="graveyard" aria-pressed="false">Graveyard</button>
+            </div>
+          </div>
+          <div class="osu-filter-row" id="osuSortFilter" role="group" aria-label="Sort results">
+            <span class="osu-filter-label">Sort</span>
+            <div class="osu-pills">
+              <button type="button" class="osu-pill" data-sort="play_count" data-default-dir="desc" aria-pressed="true">Plays <i>↓</i></button>
+              <button type="button" class="osu-pill" data-sort="favourite_count" data-default-dir="desc" aria-pressed="false">Favourites <i></i></button>
+              <button type="button" class="osu-pill" data-sort="ranked_date" data-default-dir="desc" aria-pressed="false">Ranked <i></i></button>
+              <button type="button" class="osu-pill" data-sort="bpm" data-default-dir="desc" aria-pressed="false">BPM <i></i></button>
+              <button type="button" class="osu-pill" data-sort="title" data-default-dir="asc" aria-pressed="false">Title <i></i></button>
+              <button type="button" class="osu-pill" data-sort="artist" data-default-dir="asc" aria-pressed="false">Artist <i></i></button>
+            </div>
+          </div>
+        </div>
         <div class="osu-options-row">
           <label class="manage-osu-timing">
             <input type="checkbox" id="useOsuTiming" checked />
@@ -827,14 +853,15 @@
         <div id="osuIntro" class="osu-intro">
           <div class="osu-intro-lead">
             <strong>Find a beatmap in seconds</strong>
-            <span>Preview audio right here, then hit Import to unpack and play on beat.</span>
+            <span>Defaults to leaderboard maps sorted by plays. Preview audio here, then hit Import.</span>
           </div>
           <div class="osu-chips" aria-label="Quick searches">
             <span class="osu-chips-label">Try:</span>
+            <button type="button" class="osu-chip" data-query="PPPP">PPPP</button>
             <button type="button" class="osu-chip" data-query="Bad Apple">Bad Apple</button>
             <button type="button" class="osu-chip" data-query="Hatsune Miku">Hatsune Miku</button>
             <button type="button" class="osu-chip" data-query="Camellia">Camellia</button>
-            <button type="button" class="osu-chip" data-query="Pendulum">Pendulum</button>
+            <button type="button" class="osu-chip" data-query="">Top played</button>
           </div>
           <p class="osu-intro-foot">
             Have local files? Use <b>+ Import audio / .osz</b> top-right for MP3, WAV, OGG, M4A, FLAC, or .osz (8s+).
@@ -974,8 +1001,8 @@
     <script src="attacks.js"></script>
     <script src="chart-view.js"></script>
     <script src="beat-audio.js"></script>
-    <script src="osu-import.js?v=20261223c"></script>
-    <script src="library.js?v=20261223c"></script>
+    <script src="osu-import.js?v=20261223d"></script>
+    <script src="library.js?v=20261223d"></script>
     <script src="beat-display.js"></script>
     <script src="weapons.js"></script>
     <script src="game.js"></script>

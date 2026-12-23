@@ -873,13 +873,70 @@ h1 {
   white-space: nowrap;
   clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
 }
+.osu-filters {
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+  padding: 9px 12px;
+  background: #f5fcff;
+  border: 1px solid #c5dbe2;
+  flex-shrink: 0;
+}
+.osu-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.osu-filter-label {
+  width: 48px;
+  flex-shrink: 0;
+  font: 800 10.5px/1 Arial;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #526d84;
+}
+.osu-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.osu-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  background: #fff;
+  border: 1px solid #c4dbe3;
+  color: #3a556c;
+  font: 700 11.5px/1 Arial;
+  white-space: nowrap;
+  transition: background-color 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+.osu-pill:hover {
+  border-color: #101827;
+  color: #101827;
+  filter: none;
+}
+.osu-pill[aria-pressed='true'] {
+  background: #101827;
+  border-color: #101827;
+  color: #fff;
+}
+.osu-pill i {
+  font-style: normal;
+  color: #14ebdd;
+}
+.osu-pill i:empty {
+  display: none;
+}
 .osu-options-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 14px;
-  margin: 10px 0 12px;
+  margin: 8px 0 10px;
   flex-shrink: 0;
 }
 .manage-osu-timing {
@@ -1066,6 +1123,9 @@ h1 {
   background: #dfecff;
   color: #1851a3;
 }
+.osu-stat-plays {
+  color: #101827;
+}
 .osu-creator {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1114,12 +1174,27 @@ h1 {
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 .osu-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   background: #ffffffc9;
   border: 1px dashed #b4ced9;
   padding: 26px 16px;
   text-align: center;
   font: 600 14px/1.5 Arial;
   color: #436179;
+}
+.osu-empty-widen {
+  background: #101827;
+  color: #fff;
+  padding: 8px 16px;
+  font: 18px/1 fast;
+  text-transform: uppercase;
+}
+.osu-empty-widen:hover {
+  background: var(--red);
+  filter: none;
 }
 .manage-toolbar {
   display: flex;

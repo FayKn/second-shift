@@ -83,9 +83,12 @@ with sync_playwright() as pw:
         osz_bytes = osz_path.read_bytes()
 
         # Route osu.direct calls to local deterministic mock responses.
+        seen_search_urls = []
+
         def handle_osu_route(route):
             url = route.request.url
             if "/api/v2/search" in url:
+                seen_search_urls.append(url)
                 payload = [
                     {
                         "id": 2501921,
@@ -94,6 +97,8 @@ with sync_playwright() as pw:
                         "creator": "Andrea",
                         "status": "ranked",
                         "bpm": 150,
+                        "play_count": 510627,
+                        "favourite_count": 1671,
                         "beatmaps": [{"id": 5504896, "total_length": 30, "bpm": 150}],
                         "covers": {},
                         "preview_url": "",
@@ -105,6 +110,8 @@ with sync_playwright() as pw:
                         "creator": "Nobody",
                         "status": "graveyard",
                         "bpm": 128,
+                        "play_count": 42,
+                        "favourite_count": 3,
                         "beatmaps": [{"id": 1, "total_length": 30, "bpm": 128}],
                         "covers": {},
                         "preview_url": "",
@@ -212,6 +219,25 @@ with sync_playwright() as pw:
         assert page.evaluate("window.__noReloadToken === 'still-here'")
         assert page.locator("#osuResults .osu-row").count() == 2
         assert not page.is_visible("#osuIntro")
+        assert "status=1%2C2%2C3%2C4" in seen_search_urls[-1]
+        assert "sort=play_count%3Adesc" in seen_search_urls[-1]
+        assert "510.6K" in page.locator("#osuResults .osu-row").first.inner_text()
+
+        # Clicking active Plays sort flips direction; clicking Any removes status filter.
+        prev_calls = len(seen_search_urls)
+        page.locator("#osuSortFilter .osu-pill[data-sort='play_count']").click()
+        page.wait_for_timeout(150)
+        assert len(seen_search_urls) > prev_calls
+        assert "sort=play_count%3Aasc" in seen_search_urls[-1]
+        prev_calls = len(seen_search_urls)
+        page.locator("#osuStatusFilter .osu-pill[data-status='any']").click()
+        page.wait_for_timeout(150)
+        assert len(seen_search_urls) > prev_calls
+        assert "status=" not in seen_search_urls[-1]
+        # Restore defaults (Has Leaderboard + Plays desc).
+        page.locator("#osuStatusFilter .osu-pill[data-status='leaderboard']").click()
+        page.locator("#osuSortFilter .osu-pill[data-sort='play_count']").click()
+        page.wait_for_timeout(150)
 
         if shots_dir:
             page.screenshot(path=str(Path(shots_dir) / "manage-osu-search.png"))

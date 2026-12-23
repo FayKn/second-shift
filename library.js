@@ -636,6 +636,8 @@ function openManager(initialTab = 'songs') {
   $('#osuResults').hidden = true
   $('#osuResultCount').hidden = true
   $('#osuIntro').hidden = false
+  osuHasSearched = false
+  syncOsuFilterUI()
   setManageTab(initialTab)
   renderManager()
   manager.showModal()
@@ -718,7 +720,28 @@ $('#deleteSelected').onclick = async () => {
 $('#import').onclick = () => $('#audioFile').click()
 const osuPreview = new Audio()
 let osuPreviewId = null,
-  osuSearchController = null
+  osuSearchController = null,
+  osuStatusFilter = 'leaderboard',
+  osuSortField = 'play_count',
+  osuSortDir = 'desc',
+  osuHasSearched = false
+function formatCompactCount(n) {
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M'
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e5 ? 1 : 2).replace(/\.?0+$/, '') + 'K'
+  return String(Math.round(n))
+}
+function syncOsuFilterUI() {
+  for (const btn of $('#osuStatusFilter').querySelectorAll('.osu-pill')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.status === osuStatusFilter))
+  }
+  for (const btn of $('#osuSortFilter').querySelectorAll('.osu-pill')) {
+    const active = btn.dataset.sort === osuSortField
+    btn.setAttribute('aria-pressed', String(active))
+    const arrow = btn.querySelector('i')
+    if (arrow) arrow.textContent = active ? (osuSortDir === 'asc' ? '↑' : '↓') : ''
+  }
+}
 const osuTimingPrefKey = 'second-shift.osuTiming.v1'
 try {
   const savedOsuTiming = localStorage.getItem(osuTimingPrefKey)
@@ -905,7 +928,24 @@ function renderOsuResults(items) {
   if (!items.length) {
     const empty = document.createElement('div')
     empty.className = 'osu-empty'
-    empty.textContent = 'No matching osu! beatmaps found. Try another title, artist, or paste an osu.ppy.sh link.'
+    const msg = document.createElement('span')
+    msg.textContent =
+      osuStatusFilter !== 'any'
+        ? 'No matching beatmaps with this status filter.'
+        : 'No matching osu! beatmaps found. Try another title, artist, or paste an osu.ppy.sh link.'
+    empty.append(msg)
+    if (osuStatusFilter !== 'any') {
+      const widen = document.createElement('button')
+      widen.type = 'button'
+      widen.className = 'osu-empty-widen'
+      widen.textContent = 'Search all statuses (Any)'
+      widen.onclick = () => {
+        osuStatusFilter = 'any'
+        syncOsuFilterUI()
+        runOsuSearch(true)
+      }
+      empty.append(widen)
+    }
     box.append(empty)
     return
   }
@@ -935,6 +975,13 @@ function renderOsuResults(items) {
       badge.className = 'osu-status status-' + item.status.replace(/[^a-z]/g, '')
       badge.textContent = item.status
       meta.append(badge)
+    }
+    if (item.playCount) {
+      const playsEl = document.createElement('span')
+      playsEl.className = 'osu-stat-plays'
+      const fav = item.favouriteCount ? ' · ♥ ' + formatCompactCount(item.favouriteCount) : ''
+      playsEl.textContent = '▶ ' + formatCompactCount(item.playCount) + fav
+      meta.append(playsEl)
     }
     const stats = []
     if (item.bpm) stats.push(item.bpm + ' BPM')
@@ -976,10 +1023,10 @@ function updateOsuButtonLabel() {
   $('#osuSearchBtn').textContent = ref ? 'Import osu!' : 'Search osu!'
 }
 $('#osuQuery').oninput = updateOsuButtonLabel
-async function runOsuSearch() {
+async function runOsuSearch(allowEmpty = false) {
   if (managing) return
   const q = $('#osuQuery').value.trim()
-  if (!q) return
+  if (!q && !allowEmpty) return
   stopOsuPreview()
   osuSearchController?.abort()
   const controller = new AbortController()
@@ -999,10 +1046,15 @@ async function runOsuSearch() {
     }
     return
   }
+  osuHasSearched = true
   $('#osuSearchBtn').disabled = true
   setManageStatus('Searching osu! beatmaps…')
   try {
-    const results = await searchOsuBeatmaps(q, controller.signal)
+    const results = await searchOsuBeatmaps(
+      q,
+      { status: osuStatusFilter, sort: osuSortField, dir: osuSortDir },
+      controller.signal,
+    )
     if (osuSearchController !== controller) return
     setManageStatus('')
     renderOsuResults(results)
@@ -1016,15 +1068,38 @@ async function runOsuSearch() {
 }
 $('#osuForm').addEventListener('submit', (e) => {
   e.preventDefault()
-  runOsuSearch()
+  runOsuSearch(true)
 })
+for (const btn of $('#osuStatusFilter').querySelectorAll('.osu-pill')) {
+  btn.onclick = () => {
+    if (managing) return
+    osuStatusFilter = btn.dataset.status || 'leaderboard'
+    syncOsuFilterUI()
+    if (osuHasSearched || $('#osuQuery').value.trim()) runOsuSearch(true)
+  }
+}
+for (const btn of $('#osuSortFilter').querySelectorAll('.osu-pill')) {
+  btn.onclick = () => {
+    if (managing) return
+    const nextSort = btn.dataset.sort || 'play_count'
+    if (osuSortField === nextSort) {
+      osuSortDir = osuSortDir === 'desc' ? 'asc' : 'desc'
+    } else {
+      osuSortField = nextSort
+      osuSortDir = btn.dataset.defaultDir || 'desc'
+    }
+    syncOsuFilterUI()
+    if (osuHasSearched || $('#osuQuery').value.trim()) runOsuSearch(true)
+  }
+}
 for (const chip of document.querySelectorAll('.osu-chip')) {
   chip.onclick = () => {
     $('#osuQuery').value = chip.dataset.query || ''
     updateOsuButtonLabel()
-    runOsuSearch()
+    runOsuSearch(true)
   }
 }
+syncOsuFilterUI()
 async function generateChart(buffer, hint = 0, knownTimes, algo = analyzerPicker.preferred) {
   // Decoding may preserve the original channel count even in a mono context.
   const samples = new Float32Array(buffer.length)
