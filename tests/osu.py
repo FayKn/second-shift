@@ -2,6 +2,8 @@
 
 import json
 import os
+import struct
+import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -14,8 +16,26 @@ except ModuleNotFoundError:
     from tests.tempo_fixture import make_fixture
 
 
-def build_sample_osz(path: Path, wav_path: Path, artist="TAK", title="Sample Track", bpm=150):
+def make_solid_png(r: int, g: int, b: int, width: int = 16, height: int = 16) -> bytes:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    raw = b"".join(b"\x00" + bytes([r, g, b]) * width for _ in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def build_sample_osz(
+    path: Path, wav_path: Path, artist="TAK", title="Sample Track", bpm=150, bg_rgb=(34, 197, 94)
+):
     beat_ms = 60000.0 / bpm
+    bg_event = '0,0,"bg.png",0,0\n' if bg_rgb else ""
     osu_text = f"""osu file format v14
 
 [General]
@@ -29,6 +49,9 @@ Title:{title}
 Artist:{artist}
 Creator:Mapper
 
+[Events]
+//Background and Video events
+{bg_event}
 [TimingPoints]
 40,{beat_ms:.6f},4,2,1,50,1,0
 6000,-100,4,2,1,60,0,0
@@ -37,6 +60,8 @@ Creator:Mapper
     with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr(f"{artist} - {title} [Normal].osu", osu_text)
         archive.write(wav_path, "audio.wav")
+        if bg_rgb:
+            archive.writestr("bg.png", make_solid_png(*bg_rgb))
     return path
 
 
@@ -67,8 +92,19 @@ with sync_playwright() as pw:
           if (r2?.kind !== 'beatmap' || r2.id !== 5505265) return false
           if (r3?.kind !== 'set' || r3.id !== 2501921) return false
           if (r4 !== null) return false
-          const parsed = parseOsuFile(`[General]\\nAudioFilename: song.mp3\\n[Metadata]\\nTitle:Test\\nArtist:Act\\n[TimingPoints]\\n50,400,4,1,0,50,1,0\\n1000,-100,4,1,0,50,0,0\\n15000,300,4,1,0,50,1,0`)
-          if (parsed.audioFilename !== 'song.mp3' || parsed.timingPoints.length !== 2) return false
+          const parsed = parseOsuFile(`[General]\\nAudioFilename: song.mp3\\n[Metadata]\\nTitle:Test\\nArtist:Act\\n[Events]\\n0,0,"cover.jpg",0,0\\n[TimingPoints]\\n50,400,4,1,0,50,1,0\\n1000,-100,4,1,0,50,0,0\\n15000,300,4,1,0,50,1,0`)
+          if (parsed.audioFilename !== 'song.mp3' || parsed.backgroundFilename !== 'cover.jpg' || parsed.timingPoints.length !== 2) return false
+          // Primary color extractor returns vibrant hex for colored pixels and null for grayscale.
+          const greenPixels = new Uint8ClampedArray(64 * 4)
+          const grayPixels = new Uint8ClampedArray(64 * 4)
+          for (let i = 0; i < 64; i++) {
+            greenPixels[i * 4] = 34; greenPixels[i * 4 + 1] = 197; greenPixels[i * 4 + 2] = 94; greenPixels[i * 4 + 3] = 255
+            grayPixels[i * 4] = 128; grayPixels[i * 4 + 1] = 128; grayPixels[i * 4 + 2] = 128; grayPixels[i * 4 + 3] = 255
+          }
+          const picked = pickPrimaryThemeColor(greenPixels)
+          if (!/^#[0-9a-f]{6}$/.test(picked || '')) return false
+          if (parseInt(picked.slice(3, 5), 16) <= parseInt(picked.slice(1, 3), 16)) return false
+          if (pickPrimaryThemeColor(grayPixels) !== null) return false
           const times = buildOsuBeatTimes(parsed.timingPoints, 30)
           return times && times.length > 70 && Math.abs(times[0] - 0.05) < 0.001 && Math.abs(times[1] - 0.45) < 0.001
         }"""
@@ -173,6 +209,9 @@ with sync_playwright() as pw:
         assert "150 BPM" in page.inner_text("#summary")
         assert page.locator("#algoSteps i").count() == 3
         assert page.text_content("#algoName") == "V2 + Osu"
+        accent = page.input_value("#accent")
+        r, g, b = int(accent[1:3], 16), int(accent[3:5], 16), int(accent[5:7], 16)
+        assert g > r and g > b, f"Expected green theme accent from bg.png, got {accent}"
 
         # A/B compare via algo stepper: switch to V2 Spectral and reanalyze, then back to V2 + Osu.
         page.click("#prevAlgo")
@@ -198,6 +237,7 @@ with sync_playwright() as pw:
         page.wait_for_selector("#editor[open]")
         assert page.locator("#algoSteps i").count() == 3
         assert page.text_content("#algoName") == "V2 + Osu"
+        assert page.input_value("#accent") == accent
         page.click("#cancel")
         page.wait_for_function("!editor.open")
 

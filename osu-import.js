@@ -233,6 +233,7 @@ function parseOsuFile(text) {
   const general = {}
   const metadata = {}
   const timingPoints = []
+  let backgroundFilename = ''
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim()
     if (!line || line.startsWith('//')) continue
@@ -247,6 +248,12 @@ function parseOsuFile(text) {
       const val = line.slice(sep + 1).trim()
       if (section === 'General') general[key] = val
       else metadata[key] = val
+    } else if (section === 'Events' && !backgroundFilename) {
+      const parts = line.split(',')
+      if (parts.length >= 3 && (parts[0] === '0' || parts[0].toLowerCase() === 'background')) {
+        const candidate = parts[2].trim().replace(/^"|"$/g, '')
+        if (/\.(jpe?g|png|webp|bmp)$/i.test(candidate)) backgroundFilename = candidate
+      }
     } else if (section === 'TimingPoints') {
       const parts = line.split(',')
       if (parts.length < 2) continue
@@ -270,6 +277,7 @@ function parseOsuFile(text) {
   }
   return {
     audioFilename: general.AudioFilename || '',
+    backgroundFilename,
     title: metadata.Title || metadata.TitleUnicode || '',
     artist: metadata.Artist || metadata.ArtistUnicode || '',
     timingPoints: deduped,
@@ -333,6 +341,14 @@ function audioMimeForName(name) {
   return 'audio/mpeg'
 }
 
+function imageMimeForName(name) {
+  const ext = name.split('.').pop()?.toLowerCase()
+  if (ext === 'png') return 'image/png'
+  if (ext === 'webp') return 'image/webp'
+  if (ext === 'bmp') return 'image/bmp'
+  return 'image/jpeg'
+}
+
 async function unpackOsz(buffer, fallbackName = '') {
   const zip = readZipDirectory(buffer)
   const osuEntries = zip.entries.filter((e) => e.name.toLowerCase().endsWith('.osu'))
@@ -340,9 +356,21 @@ async function unpackOsz(buffer, fallbackName = '') {
   for (const osuEntry of osuEntries) {
     const raw = await extractZipEntry(zip, osuEntry)
     const info = parseOsuFile(new TextDecoder('utf-8').decode(raw))
-    if (!parsed || (info.timingPoints.length && !parsed.timingPoints.length)) {
-      parsed = info
-      if (info.audioFilename && info.timingPoints.length) break
+    if (
+      !parsed ||
+      (info.timingPoints.length && !parsed.timingPoints.length) ||
+      (info.backgroundFilename && !parsed.backgroundFilename)
+    ) {
+      parsed = parsed
+        ? {
+            audioFilename: parsed.audioFilename || info.audioFilename,
+            backgroundFilename: parsed.backgroundFilename || info.backgroundFilename,
+            title: parsed.title || info.title,
+            artist: parsed.artist || info.artist,
+            timingPoints: parsed.timingPoints.length ? parsed.timingPoints : info.timingPoints,
+          }
+        : info
+      if (parsed.audioFilename && parsed.timingPoints.length && parsed.backgroundFilename) break
     }
   }
 
@@ -367,7 +395,34 @@ async function unpackOsz(buffer, fallbackName = '') {
   }
   if (!audioEntry) throw new Error('No audio track found inside this .osz archive.')
 
+  const imageExt = /\.(jpe?g|png|webp|bmp)$/i
+  let coverEntry = null
+  if (parsed?.backgroundFilename) {
+    const wanted = parsed.backgroundFilename.replace(/\\/g, '/').toLowerCase()
+    const base = wanted.split('/').pop()
+    coverEntry =
+      zip.entries.find((e) => e.name.toLowerCase() === wanted) ||
+      zip.entries.find((e) => e.name.toLowerCase().split('/').pop() === base)
+  }
+  if (!coverEntry) {
+    const skinNoise = /(?:^|\/)(?:sb\/|skin\/)|hitcircle|slider|spinner|cursor|score|approach|followpoint|combo|ranking|pause|fail|section|menu|play-skip|inputoverlay/i
+    coverEntry = zip.entries
+      .filter((e) => imageExt.test(e.name) && !skinNoise.test(e.name))
+      .sort((a, b) => b.uncompressedSize - a.uncompressedSize)[0]
+  }
+
   const audioBytes = await extractZipEntry(zip, audioEntry)
+  let coverBytes = null,
+    coverMime = ''
+  if (coverEntry) {
+    try {
+      const rawCover = await extractZipEntry(zip, coverEntry)
+      coverBytes = rawCover.buffer.slice(rawCover.byteOffset, rawCover.byteOffset + rawCover.byteLength)
+      coverMime = imageMimeForName(coverEntry.name)
+    } catch {
+      coverBytes = null
+    }
+  }
   const name =
     parsed?.artist && parsed?.title
       ? parsed.artist + ' - ' + parsed.title
@@ -380,5 +435,244 @@ async function unpackOsz(buffer, fallbackName = '') {
     mime: audioMimeForName(audioEntry.name),
     bytes: audioBytes.buffer.slice(audioBytes.byteOffset, audioBytes.byteOffset + audioBytes.byteLength),
     timingPoints: parsed?.timingPoints || [],
+    ...(coverBytes ? { coverBytes, coverMime } : {}),
   }
+}
+
+// Extract embedded album art from an MP3 ID3v2.3 / ID3v2.4 APIC frame, if present.
+function extractMp3Cover(buffer) {
+  const bytes = new Uint8Array(buffer)
+  if (bytes.length < 20 || bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return null
+  const version = bytes[3]
+  if (version !== 3 && version !== 4) return null
+  const flags = bytes[5]
+  if (flags & 0x80) return null // skip unsynchronised tags
+  const tagSize =
+    ((bytes[6] & 0x7f) << 21) |
+    ((bytes[7] & 0x7f) << 14) |
+    ((bytes[8] & 0x7f) << 7) |
+    (bytes[9] & 0x7f)
+  const tagEnd = Math.min(bytes.length, 10 + tagSize)
+  let pos = 10
+  if (flags & 0x40) {
+    if (pos + 4 > tagEnd) return null
+    const extSize =
+      version === 4
+        ? ((bytes[pos] & 0x7f) << 21) |
+          ((bytes[pos + 1] & 0x7f) << 14) |
+          ((bytes[pos + 2] & 0x7f) << 7) |
+          (bytes[pos + 3] & 0x7f)
+        : ((bytes[pos] << 24) >>> 0) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3]
+    pos += version === 4 ? extSize : 4 + extSize
+  }
+  const latin1 = new TextDecoder('latin1')
+  while (pos + 10 <= tagEnd) {
+    if (bytes[pos] === 0) break
+    const frameId = latin1.decode(bytes.subarray(pos, pos + 4))
+    const frameSize =
+      version === 4
+        ? ((bytes[pos + 4] & 0x7f) << 21) |
+          ((bytes[pos + 5] & 0x7f) << 14) |
+          ((bytes[pos + 6] & 0x7f) << 7) |
+          (bytes[pos + 7] & 0x7f)
+        : ((bytes[pos + 4] << 24) >>> 0) |
+          (bytes[pos + 5] << 16) |
+          (bytes[pos + 6] << 8) |
+          bytes[pos + 7]
+    const frameStart = pos + 10
+    const frameEnd = frameStart + frameSize
+    if (frameSize <= 0 || frameEnd > tagEnd) break
+    if (frameId === 'APIC') {
+      const encoding = bytes[frameStart]
+      let p = frameStart + 1
+      let mimeEnd = p
+      while (mimeEnd < frameEnd && bytes[mimeEnd] !== 0) mimeEnd++
+      const rawMime = latin1.decode(bytes.subarray(p, mimeEnd)).trim().toLowerCase()
+      p = mimeEnd + 2 // skip NUL + picture type byte
+      if (encoding === 1 || encoding === 2) {
+        while (p + 1 < frameEnd && !(bytes[p] === 0 && bytes[p + 1] === 0)) p += 2
+        p += 2
+      } else {
+        while (p < frameEnd && bytes[p] !== 0) p++
+        p += 1
+      }
+      if (p < frameEnd && frameEnd - p >= 16) {
+        const mime = rawMime.startsWith('image/')
+          ? rawMime
+          : rawMime === 'png'
+            ? 'image/png'
+            : 'image/jpeg'
+        return { coverBytes: bytes.slice(p, frameEnd).buffer, coverMime: mime }
+      }
+    }
+    pos = frameEnd
+  }
+  return null
+}
+
+function rgbToHsl(r, g, b) {
+  r /= 255
+  g /= 255
+  b /= 255
+  const max = Math.max(r, g, b),
+    min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  const d = max - min
+  if (d === 0) return [0, 0, l]
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60
+  else if (max === g) h = ((b - r) / d + 2) * 60
+  else h = ((r - g) / d + 4) * 60
+  return [h, s, l]
+}
+
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360
+  const c = (1 - Math.abs(2 * l - 1)) * s
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = l - c / 2
+  let r = 0,
+    g = 0,
+    b = 0
+  if (h < 60) [r, g, b] = [c, x, 0]
+  else if (h < 120) [r, g, b] = [x, c, 0]
+  else if (h < 180) [r, g, b] = [0, c, x]
+  else if (h < 240) [r, g, b] = [0, x, c]
+  else if (h < 300) [r, g, b] = [x, 0, c]
+  else [r, g, b] = [c, 0, x]
+  const hex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')
+  return '#' + hex(r) + hex(g) + hex(b)
+}
+
+// Pick a vibrant, arena-ready primary accent color from RGBA pixel data.
+function pickPrimaryThemeColor(rgba) {
+  if (!rgba?.length) return null
+  const BINS = 24
+  const binWeight = new Float64Array(BINS)
+  const binR = new Float64Array(BINS)
+  const binG = new Float64Array(BINS)
+  const binB = new Float64Array(BINS)
+  let totalChromatic = 0,
+    opaqueCount = 0
+
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue
+    opaqueCount++
+    const r = rgba[i],
+      g = rgba[i + 1],
+      b = rgba[i + 2]
+    const [h, s, l] = rgbToHsl(r, g, b)
+    if (s < 0.14 || l < 0.08 || l > 0.92) continue
+    const lFactor = Math.max(0.15, 1 - Math.abs(l - 0.52) * 1.25)
+    const w = (0.25 + s * s) * lFactor
+    const bin = Math.floor(((h % 360) / 360) * BINS) % BINS
+    binWeight[bin] += w
+    binR[bin] += r * w
+    binG[bin] += g * w
+    binB[bin] += b * w
+    totalChromatic++
+  }
+
+  // Monochrome / nearly grayscale images fall back to the audio analyzer's accent.
+  if (!opaqueCount || totalChromatic < Math.max(12, opaqueCount * 0.03)) return null
+
+  let bestBin = 0,
+    bestScore = -1
+  for (let b = 0; b < BINS; b++) {
+    const prev = (b + BINS - 1) % BINS
+    const next = (b + 1) % BINS
+    const score = binWeight[b] + 0.35 * (binWeight[prev] + binWeight[next])
+    if (score > bestScore) {
+      bestScore = score
+      bestBin = b
+    }
+  }
+  if (bestScore <= 0) return null
+
+  // Blend the winning bin with immediate neighbors (weighted lightly) for a smooth hue.
+  let sumW = 0,
+    sumR = 0,
+    sumG = 0,
+    sumB = 0
+  for (const [offset, mult] of [
+    [-1, 0.3],
+    [0, 1],
+    [1, 0.3],
+  ]) {
+    const idx = (bestBin + BINS + offset) % BINS
+    const w = binWeight[idx] * mult
+    if (w <= 0) continue
+    sumW += w
+    sumR += binR[idx] * mult
+    sumG += binG[idx] * mult
+    sumB += binB[idx] * mult
+  }
+  if (sumW <= 0) return null
+
+  const [h, s, l] = rgbToHsl(sumR / sumW, sumG / sumW, sumB / sumW)
+  const tunedS = Math.max(0.58, Math.min(0.92, s * 1.12))
+  const tunedL = Math.max(0.44, Math.min(0.6, l * 0.8 + 0.1))
+  return hslToHex(h, tunedS, tunedL)
+}
+
+async function extractThemeColorFromSource(source) {
+  if (!source) return null
+  const size = 48
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+
+  const drawAndPick = (img) => {
+    ctx.clearRect(0, 0, size, size)
+    ctx.drawImage(img, 0, 0, size, size)
+    const { data } = ctx.getImageData(0, 0, size, size)
+    return pickPrimaryThemeColor(data)
+  }
+
+  if (source.coverBytes) {
+    const blob = new Blob([source.coverBytes], { type: source.coverMime || 'image/jpeg' })
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(blob)
+        try {
+          return drawAndPick(bitmap)
+        } finally {
+          bitmap.close?.()
+        }
+      } catch {}
+    }
+    const url = URL.createObjectURL(blob)
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image()
+        el.onload = () => resolve(el)
+        el.onerror = reject
+        el.src = url
+      })
+      return drawAndPick(img)
+    } catch {
+      return null
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+
+  if (source.coverUrl) {
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image()
+        el.crossOrigin = 'anonymous'
+        el.onload = () => resolve(el)
+        el.onerror = reject
+        el.src = source.coverUrl
+      })
+      return drawAndPick(img)
+    } catch {
+      return null
+    }
+  }
+  return null
 }

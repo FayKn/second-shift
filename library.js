@@ -791,7 +791,16 @@ function toggleOsuPreview(item, btn, row) {
 function formatBytesMB(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
 }
-async function importTrackPayload({ bytes, mime, name, timingPoints = [], note = '' }) {
+async function importTrackPayload({
+  bytes,
+  mime,
+  name,
+  timingPoints = [],
+  note = '',
+  coverBytes = null,
+  coverMime = '',
+  coverUrl = '',
+}) {
   const fromManager = manager.open
   const setStatus = (msg, opts) => {
     $('#libraryStatus').textContent = msg
@@ -810,6 +819,9 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
     // Copy before decode detaches the buffer. IndexedDB must not depend on
     // the original file continuing to exist after import.
     const audio = new Blob([bytes], { type: mime || 'audio/mpeg' })
+    const coverPromise = extractThemeColorFromSource(
+      coverBytes ? { coverBytes, coverMime } : coverUrl ? { coverUrl } : null,
+    ).catch(() => null)
     const buffer = await decoder.decodeAudioData(bytes)
     if (buffer.duration < 8) throw new Error('Choose a song at least 8 seconds long.')
     const hasOsuTiming = Array.isArray(timingPoints) && timingPoints.length > 0
@@ -832,6 +844,10 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
     if (!chart) {
       chart = await generateChart(buffer)
       validateChart(chart, buffer.duration)
+    }
+    const themeAccent = await coverPromise
+    if (themeAccent) {
+      chart.visuals = { ...chart.visuals, accent: themeAccent }
     }
     $('#libraryStatus').textContent = ''
     if (fromManager) {
@@ -869,7 +885,7 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
     startPreview()
   }
 }
-async function importOsuSet(setId, fallbackName = '') {
+async function importOsuSet(setId, fallbackName = '', coverUrl = '') {
   if (managing) return
   stopOsuPreview()
   osuSearchController?.abort()
@@ -905,7 +921,7 @@ async function importOsuSet(setId, fallbackName = '') {
     managing = false
     manager.inert = false
     $('#menu').inert = $('#tools').inert = false
-    await importTrackPayload(unpacked)
+    await importTrackPayload({ ...unpacked, coverUrl: unpacked.coverBytes ? '' : coverUrl })
   } catch (err) {
     if (err?.name !== 'AbortError') {
       setStatus(err?.message || 'Could not import osu! beatmap.', { error: true })
@@ -1012,7 +1028,7 @@ function renderOsuResults(items) {
     importBtn.className = 'osu-import'
     importBtn.textContent = 'Import'
     importBtn.setAttribute('aria-label', 'Import ' + item.displayName)
-    importBtn.onclick = () => importOsuSet(item.id, item.displayName)
+    importBtn.onclick = () => importOsuSet(item.id, item.displayName, item.cover)
     actions.append(previewBtn, importBtn)
     row.append(coverWrap, title, meta, actions)
     box.append(row)
@@ -1155,10 +1171,12 @@ $('#audioFile').onchange = async (e) => {
     }
     return
   }
+  const embeddedCover = extractMp3Cover(bytes)
   await importTrackPayload({
     bytes,
     mime: file.type,
     name: file.name.replace(/\.[^.]+$/, ''),
+    ...(embeddedCover || {}),
   })
 }
 function displayChart() {
