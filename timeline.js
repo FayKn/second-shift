@@ -69,7 +69,7 @@ function timelineAt(chart, time) {
   }
 }
 function timingOffset() {
-  return tracks[index].offset + Number($('#offset').value) / 1000
+  return (tracks[index]?.offset ?? 0) + Number($('#offset').value) / 1000
 }
 function playhead(t) {
   return timelineAt(tracks[index].chart, t - timingOffset())

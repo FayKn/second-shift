@@ -5,10 +5,59 @@ const path = require('node:path')
 const vm = require('node:vm')
 
 const scene = { tracks: [], types: { Runner: {} } }
-for (const name of ['timeline', 'attacks', 'assets/0', 'assets/1', 'assets/2']) {
+for (const name of ['timeline', 'attacks']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', name + '.js'), 'utf8'), scene)
 }
 const { tracks, timelineAt, attackTime, validateChart } = scene
+for (const [name, bpm] of [
+  ['Fixture 200', 200],
+  ['Fixture 230', 230],
+  ['Fixture 270', 270],
+]) {
+  const step = 60 / bpm
+  const count = 140
+  const duration = Number((count * step).toFixed(4))
+  const beats = Array.from({ length: count }, (_, i) => ({
+    time: Number((i * step).toFixed(4)),
+    energy: i >= 96 && i < 120 ? 0.35 : 0.85,
+    bass: i >= 96 && i < 120 ? 0.1 : i % 2 === 0 ? 0.9 : 0.4,
+    treble: 0.7,
+    density: 0.65,
+    onset: 0.8,
+    section: i >= 96 && i < 120 ? 'break' : 'drop',
+  }))
+  const envLen = Math.ceil(duration * 50)
+  const hit = Array(envLen).fill(0)
+  const level = Array(envLen).fill(0.2)
+  const kick = []
+  const snare = []
+  const hat = []
+  for (let i = 0; i < count; i++) {
+    const inBreak = i >= 96 && i < 120
+    const t = beats[i].time
+    if (!inBreak && i % 2 === 0) {
+      kick.push([t, 0.95])
+      const idx = Math.min(envLen - 1, Math.round(t * 50))
+      hit[idx] = 0.9
+      level[idx] = 0.9
+    }
+    if (i % 2 === 1) snare.push([t, 0.9])
+    const ht = Number((t + step * 0.5).toFixed(4))
+    if (ht < duration) hat.push([ht, 0.75])
+  }
+  tracks.push({
+    name,
+    chart: {
+      version: 1,
+      duration,
+      beats,
+      bassEnvelope: { hit, level },
+      percussion: { kick, snare, hat },
+      cues: [{ time: beats[4].time, type: 'Runner', bearing: 0, depth: 0 }],
+      visuals: { accent: '#ff3460', lift: 1, pulse: 1 },
+    },
+  })
+}
 for (const { chart, name } of tracks) {
   const { beats, percussion } = chart
   const grid = beats.map((b) => b.time)

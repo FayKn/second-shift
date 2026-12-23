@@ -8,6 +8,7 @@ tracks.forEach((t, i) => {
 let db,
   currentUrl,
   draft,
+  libraryLoaded = false,
   sourceToken = 0
 function storage() {
   return new Promise((resolve, reject) => {
@@ -85,6 +86,7 @@ function renderList() {
   const list = $('#list'),
     q = $('#search').value.toLowerCase().trim()
   list.replaceChildren()
+  $('#search').disabled = !tracks.length
   tracks.forEach((track, i) => {
     const { name, bpm, chart } = track
     if (!name.toLowerCase().includes(q) && !String(bpm).includes(q)) return
@@ -127,35 +129,42 @@ function renderList() {
     list.append(row)
   })
   $('#trackCount').textContent = String(list.children.length).padStart(2, '0')
-  if (!list.children.length) list.textContent = 'No matching tracks'
-  $('#play').title = tracks[index].name
-  $('#play').disabled = !list.querySelector('.selected') || !music.getAttribute('src')
+  if (!tracks.length) {
+    if (libraryLoaded) {
+      const empty = document.createElement('div')
+      empty.className = 'list-empty'
+      const title = document.createElement('strong')
+      title.textContent = 'No songs yet'
+      const copy = document.createElement('p')
+      copy.textContent = 'Add a song or two from osu! or import your own audio files.'
+      const cta = document.createElement('button')
+      cta.type = 'button'
+      cta.id = 'emptyAddSongs'
+      cta.className = 'list-empty-cta'
+      cta.innerHTML = 'Wanna add new songs? <span>→</span>'
+      cta.onclick = () => openManager('import')
+      empty.append(title, copy, cta)
+      list.append(empty)
+    }
+  } else if (!list.children.length) {
+    const none = document.createElement('div')
+    none.className = 'list-no-match'
+    none.textContent = 'No matching tracks'
+    list.append(none)
+  }
+  const current = tracks[index]
+  $('#play').title = current ? current.name : 'Add a song to play'
+  $('#play').disabled = !current || !list.querySelector('.selected') || !music.getAttribute('src')
 }
 // Decode only the selected song. A late decode cannot replace a newer track.
 let beatBuffer
-let offlineReady
 const replayUnavailable = 'Beat replay unavailable for this recording.'
-function localRecordings() {
-  return (offlineReady ??= new Promise((resolve, reject) => {
-    const script = document.createElement('script')
-    script.src = 'assets/offline-audio.js'
-    script.onload = () => resolve(offlineAudio)
-    script.onerror = (error) => {
-      offlineReady = null
-      reject(error)
-    }
-    document.head.append(script)
-  }))
-}
 async function prepareBeats(song, i, blob, token) {
   try {
     let bytes
     if (blob) bytes = await blob.arrayBuffer()
-    else if (location.protocol === 'file:') {
-      const songs = await localRecordings()
-      if (token !== sourceToken) return
-      bytes = Uint8Array.from(atob(songs[i]), (c) => c.charCodeAt(0)).buffer
-    } else bytes = await (await fetch(song.url)).arrayBuffer()
+    else if (song.url) bytes = await (await fetch(song.url)).arrayBuffer()
+    else return
     if (token !== sourceToken) return
     const decoder = new OfflineAudioContext(1, 1, 22050)
     const buffer = await decoder.decodeAudioData(bytes)
@@ -170,6 +179,24 @@ async function prepareBeats(song, i, blob, token) {
 async function select(i, decoded = null) {
   if ($('#libraryStatus').textContent === replayUnavailable) $('#libraryStatus').textContent = ''
   const song = tracks[i]
+  if (!song) {
+    ++sourceToken
+    index = -1
+    casting.forSong(null)
+    beatBuffer = null
+    pauseMusic()
+    music.removeAttribute('src')
+    if (currentUrl) {
+      URL.revokeObjectURL(currentUrl)
+      currentUrl = null
+    }
+    previewBlocked = false
+    $('#listen').disabled = true
+    listen.textContent = '▷ Preview'
+    listen.setAttribute('aria-pressed', 'false')
+    renderList()
+    return
+  }
   const sameRecording = song === tracks[index] && beatBuffer
   const token = ++sourceToken
   index = i
@@ -218,7 +245,9 @@ function startPreview() {
   )
     return
   previewBlocked = false
-  const { chart } = tracks[index]
+  const song = tracks[index]
+  if (!song) return
+  const { chart } = song
   const drop = chart.beats.find((b) => b.section === 'drop' && b.time > 5)
   const start = drop ? Math.max(0, drop.time + timingOffset()) : 0
   // Avoid looping a tiny tail if the only drop is near the end.
@@ -289,7 +318,7 @@ async function enrichImport(song, buffer) {
   }
 }
 function loadLibrary() {
-  select(0)
+  select(tracks.length ? 0 : -1)
   storage()
     .then(async (connection) => {
       db = connection
@@ -337,11 +366,15 @@ function loadLibrary() {
           continue
         }
       }
-      renderList()
+      libraryLoaded = true
+      if (tracks.length && (index < 0 || index >= tracks.length)) select(0)
+      else renderList()
       if (manager.open) renderManager()
     })
     .catch(() => {
       db = null
+      libraryLoaded = true
+      renderList()
     })
 }
 
@@ -562,12 +595,9 @@ function updateManageControls() {
   } else if (totalSelected) {
     summary.textContent = totalSelected + ' of ' + all.length + ' imported tracks selected'
   } else {
-    summary.textContent =
-      all.length +
-      (all.length === 1 ? ' imported track' : ' imported tracks') +
-      ' · ' +
-      builtinCount +
-      ' built-in kept'
+    summary.textContent = all.length
+      ? all.length + (all.length === 1 ? ' track in library' : ' tracks in library')
+      : 'No tracks in library'
   }
 }
 function renderManager() {
@@ -583,7 +613,7 @@ function renderManager() {
     empty.hidden = false
     $('#emptyToImport').hidden = false
     emptyText.textContent =
-      'No imported tracks yet. Built-in tracks (' + builtinCount + ') stay in the library.'
+      'No songs in your library yet. Switch to Add songs to grab tracks from osu! or your files.'
   } else if (!visible.length) {
     list.hidden = true
     empty.hidden = false
@@ -701,12 +731,13 @@ $('#deleteSelected').onclick = async () => {
     confirmMassDelete = false
     const count = targets.length
     setManageStatus('Removed ' + count + (count === 1 ? ' track.' : ' tracks.'))
+    if (!tracks.length) $('#search').value = ''
     const activePos = tracks.indexOf(activeTrack)
     if (activePos !== -1) {
       index = activePos
       renderList()
     } else {
-      select(Math.max(0, Math.min(previousIndex, tracks.length - 1)))
+      select(tracks.length ? Math.max(0, Math.min(previousIndex, tracks.length - 1)) : -1)
     }
   } catch {
     confirmMassDelete = false
@@ -1372,5 +1403,5 @@ $('#remove').onclick = editorAction(async (target) => {
   tracks.splice(position, 1)
   editor.close()
   $('#search').value = ''
-  select(0)
+  select(tracks.length ? Math.min(position, tracks.length - 1) : -1)
 })

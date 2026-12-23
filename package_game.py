@@ -20,7 +20,6 @@ files = [
     'library.js',
     'osu-import.js',
     'beat-audio.js',
-    'assets/offline-audio.js',
     'timeline.js',
     'attacks.js',
     'analysis.js',
@@ -41,7 +40,6 @@ files = [
     'crew.css',
     'night-crew.html',
 ]
-files += [f'assets/{i}.{ext}' for i in range(4) for ext in ('js', 'mp3')]
 files += [f'assets/map{i}.jpg' for i in range(3)]
 with ZipFile(root / 'second-shift.zip', 'w', compression=ZIP_DEFLATED) as archive:
     for name in files:

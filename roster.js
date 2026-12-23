@@ -48,12 +48,48 @@ $('#hire').onclick = () => {
   crewLabel()
   crewPicker.close()
 }
+let idleCrewChart
+function fallbackCrewChart() {
+  if (idleCrewChart) return idleCrewChart
+  const step = 0.5,
+    duration = 8
+  const beats = Array.from({ length: 16 }, (_, i) => ({
+    time: i * step,
+    energy: 0.75,
+    bass: i % 2 === 0 ? 0.85 : 0.35,
+    treble: i % 2 ? 0.75 : 0.4,
+    density: 0.65,
+    onset: 0.8,
+    section: 'drop',
+  }))
+  const hit = Array(duration * 50).fill(0)
+  const level = Array(duration * 50).fill(0.3)
+  for (let i = 0; i < 16; i += 2) {
+    hit[i * 25] = 0.85
+    level[i * 25] = 0.85
+  }
+  return (idleCrewChart = {
+    version: 1,
+    duration,
+    beats,
+    percussion: {
+      kick: beats.filter((_, i) => i % 2 === 0).map((b) => [b.time, 1]),
+      snare: beats.filter((_, i) => i % 2 === 1).map((b) => [b.time, 0.9]),
+      hat: beats.map((b) => [b.time + step * 0.5, 0.75]),
+    },
+    bassEnvelope: { hit, level },
+    cues: [],
+    visuals: { accent: '#ed1639', lift: 1, pulse: 1 },
+  })
+}
 function previewCrew(ms) {
   if (!crewPicker.open || !crewBoard) return false
   if (ms - lastFrame >= 1000 / 30) {
     lastFrame = ms
-    const chart = tracks[index].chart
-    const time = music.paused ? (ms / 1000) % chart.duration : songTime() - timingOffset()
+    const active = tracks[index]?.chart
+    const chart = active || fallbackCrewChart()
+    const time =
+      !active || music.paused ? (ms / 1000) % chart.duration : songTime() - timingOffset()
     crewBoard.draw(chart, time)
   }
   return true

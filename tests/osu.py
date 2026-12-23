@@ -188,18 +188,21 @@ with sync_playwright() as pw:
 
         page.route("https://osu.direct/**", handle_osu_route)
 
-        # 2. Local .osz import with "Use V2 + Osu timing" checked (default).
+        # 2. From empty library, click empty CTA -> Add songs tab; check plain WAV has 2 algos and .osz has 3.
         count = page.evaluate("builtinCount")
-        # Built-in track only shows 2 algos (V1 Classic / V2 Spectral), not V2 + Osu.
-        page.click("#edit")
-        page.wait_for_selector("#editor[open]")
+        assert count == 0
+        page.click("#emptyAddSongs")
+        page.wait_for_selector("#manager[open]")
+        page.wait_for_selector("#managePanelImport:not([hidden])")
+        assert page.is_checked("#useOsuTiming")
+        page.set_input_files("#audioFile", wav)
+        page.wait_for_selector("#editor[open]", timeout=20000)
         assert page.locator("#algoSteps i").count() == 2
         page.click("#cancel")
         page.wait_for_function("!editor.open")
 
-        page.click("#manage")
+        page.click("#emptyAddSongs")
         page.wait_for_selector("#manager[open]")
-        page.click("#tabNewTracks")
         page.wait_for_selector("#managePanelImport:not([hidden])")
         assert page.is_checked("#useOsuTiming")
         page.set_input_files("#audioFile", osz_path)

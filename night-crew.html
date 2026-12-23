@@ -27,7 +27,6 @@
 <body>
   <main>
     <div class="audition">
-      <button id="listen" aria-pressed="false">Play Angel Reactor</button>
       <button id="motion">Pause motion</button>
       <span class="hr-beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <label><input id="tempo" type="range" min="90" max="270" step="5" value="200" aria-label="Preview tempo"><output id="rate">200 BPM</output></label>
@@ -35,75 +34,75 @@
     <p class="hr-help">Drag a model to turn it. Click to pick your crew. Use the same numbers under <b>Enemy lineup</b> in the game.</p>
     <div class="hr-board"></div>
   </main>
-  <audio loop preload="none" src="assets/0.mp3"></audio>
-  <script>const tracks=[]</script>
   <script src="three.min.js"></script>
   <script src="assets/staff-models.js"></script>
   <script src="staff.js"></script>
   <script src="crew-board.js"></script>
   <script src="timeline.js"></script>
   <script src="attacks.js"></script>
-  <script src="assets/0.js"></script>
   <script>
-    const audio = document.querySelector('audio')
-    const listen = document.getElementById('listen')
     const motion = document.getElementById('motion')
     const rate = document.getElementById('rate')
     const slider = document.getElementById('tempo')
     const lights = document.querySelectorAll('.hr-beat i')
     const board = makeCrewBoard(document.querySelector('.hr-board'))
-    const chart = tracks[0].chart
-    const length = chart.duration
-    let time = 38.4, last = performance.now(), speed=1
-    let frozen=matchMedia('(prefers-reduced-motion: reduce)').matches
-    let audible=false
-    audio.volume=.55
-    function labels(){
-      listen.setAttribute('aria-pressed',String(audible))
-      listen.textContent=audible?'Mute Angel Reactor':'Play Angel Reactor'
-      motion.textContent=frozen?'Resume motion':'Pause motion'
+    const step = 0.3
+    const beats = Array.from({ length: 16 }, (_, i) => ({
+      time: Number((i * step).toFixed(4)),
+      energy: 0.85,
+      bass: i % 2 === 0 ? 0.9 : 0.35,
+      treble: i % 2 ? 0.8 : 0.45,
+      density: 0.7,
+      onset: 0.85,
+      section: 'drop',
+    }))
+    const length = 16 * step
+    const envLen = Math.ceil(length * 50)
+    const hit = Array(envLen).fill(0)
+    const level = Array(envLen).fill(0.35)
+    for (let i = 0; i < 16; i += 2) {
+      const idx = Math.min(envLen - 1, Math.round(i * step * 50))
+      hit[idx] = 0.9
+      level[idx] = 0.9
     }
-    async function play(){
-      try {
-        audio.playbackRate=speed
-        audio.currentTime=time
-        await audio.play()
-      } catch {
-        if(!audible||frozen)return
-        audible=false
-        listen.textContent='Audio unavailable'
-      }
+    const chart = {
+      version: 1,
+      duration: length,
+      beats,
+      percussion: {
+        kick: beats.filter((_, i) => i % 2 === 0).map((b) => [b.time, 1]),
+        snare: beats.filter((_, i) => i % 2 === 1).map((b) => [b.time, 0.95]),
+        hat: beats.map((b) => [Number((b.time + step * 0.5).toFixed(4)), 0.8]),
+      },
+      bassEnvelope: { hit, level },
+      cues: [],
+      visuals: { accent: '#ed1639', lift: 1, pulse: 1 },
     }
-    listen.onclick=()=>{
-      audible=!audible
-      if(audible){ frozen=false; play() }
-      else audio.pause()
+    let time = 0, last = performance.now(), speed = 1
+    let frozen = matchMedia('(prefers-reduced-motion: reduce)').matches
+    function labels() {
+      motion.textContent = frozen ? 'Resume motion' : 'Pause motion'
+    }
+    motion.onclick = () => {
+      frozen = !frozen
       labels()
     }
-    motion.onclick=()=>{
-      frozen=!frozen
-      if(frozen)audio.pause()
-      else if(audible)play()
-      labels()
-    }
-    slider.oninput=()=>{
-      speed=Number(slider.value)/200
-      audio.playbackRate=speed
-      rate.textContent=slider.value+' BPM'
+    slider.oninput = () => {
+      speed = Number(slider.value) / 200
+      rate.textContent = slider.value + ' BPM'
     }
     function frame(ms) {
-      if(ms-last>=1000/30){
-        if(!frozen)time=(!audio.paused && audio.readyState>=2)?Math.min(audio.currentTime,length):(time+speed*(ms-last)/1000)%length
-        last=ms
-        const chartTime = time - 0.025
-        const timing=timelineAt(chart,chartTime)
-        lights.forEach((v,i)=>v.classList.toggle('on',i===Math.floor(timing.phase)%4))
-        board.draw(chart,chartTime)
+      if (ms - last >= 1000 / 30) {
+        if (!frozen) time = (time + (speed * (ms - last)) / 1000) % length
+        last = ms
+        const timing = timelineAt(chart, time)
+        lights.forEach((v, i) => v.classList.toggle('on', i === Math.floor(timing.phase) % 4))
+        board.draw(chart, time)
       }
       requestAnimationFrame(frame)
     }
     labels()
-    board.draw(chart,time - 0.025)
+    board.draw(chart, time)
     requestAnimationFrame(frame)
   </script>
 </body>

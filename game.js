@@ -1,5 +1,5 @@
 let state = 'menu',
-  index = 0,
+  index = -1,
   points,
   displayScore = 0,
   kills,
@@ -268,6 +268,7 @@ function clearActors() {
   animateWaves(Infinity)
 }
 function start() {
+  if (!tracks[index]) return
   casting.forSong(tracks[index])
   ac ??= new AudioContext()
   ac.resume()
@@ -784,17 +785,17 @@ renderer.setAnimationLoop((ms) => {
     now = songTime(),
     t = menu ? ms * 0.001 : now
   const preview = pulseEditor()
-  const chart = preview ? draft.chart : tracks[index].chart
-  const timing = preview ?? (menu && music.paused ? null : playhead(now))
-  if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart.visuals)
-  if (!menu && selected === 0) showTempo(chart, timing?.phase ?? 0)
+  const chart = preview ? draft.chart : tracks[index]?.chart
+  const timing = preview ?? (menu && music.paused ? null : chart ? playhead(now) : null)
+  if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart?.visuals)
+  if (!menu && selected === 0 && chart) showTempo(chart, timing?.phase ?? 0)
   if (state === 'play') update(t)
   if (menu) {
     casting.pose(t, preview && sample.paused ? null : timing)
-    if (previewWave)
+    if (previewWave && chart)
       previewWave.style.setProperty(
         '--played',
-        ((100 * now) / tracks[index].chart.duration).toFixed(2) + '%',
+        ((100 * now) / chart.duration).toFixed(2) + '%',
       )
   }
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))

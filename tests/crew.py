@@ -6,6 +6,31 @@ from playwright.sync_api import sync_playwright
 
 crew = """() => {
   const check=(v,m)=>{if(!v)throw Error(m)}
+  if (!tracks.length) {
+    for (const [name, bpm] of [['Test 200', 200], ['Test 230', 230], ['Test 270', 270]]) {
+      const step = 60 / bpm, count = 160, duration = Number((count * step).toFixed(4))
+      const beats = Array.from({length: count}, (_, i) => ({
+        time: Number((i * step).toFixed(4)), energy: .85, bass: i % 2 === 0 ? .9 : .35,
+        treble: .7, density: .7, onset: .85, section: 'drop'
+      }))
+      const envLen = Math.ceil(duration * 50), hit = Array(envLen).fill(0), level = Array(envLen).fill(.25)
+      const kick = [], snare = [], hat = [], cues = []
+      const roles = ['Runner', 'Charger', 'Shooter', 'Drone', 'Heavy']
+      for (let i = 0; i < count; i++) {
+        const t = beats[i].time
+        if (i % 2 === 0) { kick.push([t, 1]); const idx = Math.min(envLen - 1, Math.round(t * 50)); hit[idx] = .9; level[idx] = .9 }
+        else snare.push([t, .95])
+        const ht = Number((t + step * .5).toFixed(4))
+        if (ht < duration) hat.push([ht, .8])
+        if (i >= 4 && i % 2 === 0) cues.push({time: t, type: roles[(i / 2) % 5], bearing: 0, depth: 1})
+      }
+      tracks.push({ name, bpm: String(bpm), offset: 0, duration, chart: {
+        version: 1, duration, beats, cues, percussion: {kick, snare, hat}, bassEnvelope: {hit, level},
+        visuals: {accent: '#ed1639', lift: 1, pulse: 1}
+      }})
+    }
+    index = 0
+  }
   const song=tracks[0].chart, b=i=>song.beats[i].time+timingOffset()
   look(0,0)
   player.set(0,0,3)
@@ -291,16 +316,12 @@ with sync_playwright() as pw:
           }
           return true
         }""")
-        page.click('#listen')
-        page.wait_for_function('!audio.paused && audio.currentTime>0 && audio.readyState>=2')
         page.locator('#tempo').fill('140')
-        assert page.evaluate('Math.abs(audio.playbackRate-.7)<.001')
+        assert page.evaluate('Math.abs(speed-.7)<.001')
         page.click('#motion')
-        assert page.evaluate('frozen && audio.paused')
+        assert page.evaluate('frozen')
         page.click('#motion')
-        page.wait_for_function('!audio.paused')
-        page.click('#listen')
-        assert page.evaluate('!audible && audio.paused')
-        print('Standalone crew picker and audio playback passed')
+        assert page.evaluate('!frozen')
+        print('Standalone crew picker passed')
     assert not errors, errors
     browser.close()

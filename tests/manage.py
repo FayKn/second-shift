@@ -54,45 +54,60 @@ with sync_playwright() as pw:
     assert page.locator("#libraryBar #edit").count() == 0
     assert page.locator("#libraryBar #import").count() == 0
 
-    # Only the selected row renders the wrench edit button.
+    # Fresh library starts completely empty with a direct CTA to the Add songs tab.
+    assert page.evaluate("builtinCount === 0 && tracks.length === 0 && index === -1")
+    assert page.text_content("#trackCount") == "00"
+    assert page.is_disabled("#play")
+    assert page.is_disabled("#listen")
+    assert page.is_disabled("#search")
+    assert page.locator("#list .row").count() == 0
+    assert page.is_visible("#emptyAddSongs")
+    assert "wanna add new songs" in page.text_content("#emptyAddSongs").lower()
+
+    # Clicking the empty-library button opens Manage directly on the Add songs tab.
+    page.click("#emptyAddSongs")
+    page.wait_for_selector("#manager[open]")
+    assert page.is_visible("#managePanelImport")
+    assert not page.is_visible("#managePanelSongs")
+    assert page.is_visible("#osuIntro")
+    assert page.evaluate("document.activeElement === $('#osuQuery')")
+    page.click("#tabManageSongs")
+    page.wait_for_selector("#managePanelSongs:not([hidden])")
+    assert page.is_visible("#manageEmpty")
+    assert page.is_visible("#emptyToImport")
+    assert "built-in" not in page.text_content("#manageEmptyText").lower()
+    assert page.is_disabled("#selectAllTracks")
+    assert page.is_disabled("#deleteSelected")
+    page.click("#emptyToImport")
+    page.wait_for_selector("#managePanelImport:not([hidden])")
+    page.click("#closeManager")
+    page.wait_for_function("!$('#manager').open")
+
+    # Import three tracks via Manage modal.
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        fixture = make_fixture(root / "track-a.wav")
+        import_via_manager(page, fixture, "Alpha Run", 1)
+        import_via_manager(page, fixture.rename(root / "track-b.wav"), "Beta Drive", 2)
+        import_via_manager(page, (root / "track-b.wav").rename(root / "track-c.wav"), "Gamma Pulse", 3)
+
+    # Empty CTA disappears once songs exist; only the selected row renders the wrench button.
+    assert page.locator("#emptyAddSongs").count() == 0
+    assert not page.is_disabled("#search")
+    assert not page.is_disabled("#play")
     assert page.locator(".row .row-edit").count() == 1
     assert page.locator(".row.selected #edit.row-edit svg").count() == 1
     page.click(".row:nth-child(2)")
     assert page.locator(".row:nth-child(2).selected #edit.row-edit").count() == 1
     assert page.locator(".row:nth-child(1) .row-edit").count() == 0
-
-    # Clicking the wrench opens the exact same editor modal for the selected track.
     page.click("#edit")
     page.wait_for_selector("#editor[open]")
-    assert page.input_value("#songName") == page.evaluate("tracks[1].name")
+    assert page.input_value("#songName") == "Beta Drive"
     page.click("#cancel")
     page.wait_for_function("!editor.open")
 
-    # Empty state in Manage when there are no imported tracks, including CTA to New tracks tab.
-    page.click("#manage")
-    page.wait_for_selector("#manager[open]")
-    assert page.is_visible("#manageEmpty")
-    assert page.is_visible("#emptyToImport")
-    assert page.is_disabled("#selectAllTracks")
-    assert page.is_disabled("#deleteSelected")
-    page.click("#emptyToImport")
-    page.wait_for_selector("#managePanelImport:not([hidden])")
-    assert page.is_visible("#osuIntro")
-    page.click("#tabManageSongs")
-    page.wait_for_selector("#managePanelSongs:not([hidden])")
-    page.click("#closeManager")
-    page.wait_for_function("!$('#manager').open")
-
-    # Import three tracks via Manage modal.
-    count = page.evaluate("builtinCount")
-    with TemporaryDirectory() as folder:
-        root = Path(folder)
-        fixture = make_fixture(root / "track-a.wav")
-        import_via_manager(page, fixture, "Alpha Run", count + 1)
-        import_via_manager(page, fixture.rename(root / "track-b.wav"), "Beta Drive", count + 2)
-        import_via_manager(page, (root / "track-b.wav").rename(root / "track-c.wav"), "Gamma Pulse", count + 3)
-
-    # Active track is Gamma Pulse (last imported). Open Manage and verify checkbox list.
+    # Select Gamma Pulse (row 3) and open Manage to verify checkbox list.
+    page.click(".row:nth-child(3)")
     assert page.evaluate("tracks[index].name === 'Gamma Pulse'")
     shots_dir = os.environ.get("MANAGE_SHOTS_DIR")
     if shots_dir:
@@ -124,31 +139,34 @@ with sync_playwright() as pw:
     assert "delete 1 track" in page.text_content("#deleteSelected").lower()
     page.click("#deleteSelected")
     page.click("#deleteSelected")
-    page.wait_for_function("tracks.length === builtinCount + 2")
+    page.wait_for_function("tracks.length === 2")
     assert page.locator("#manageList .manage-row").count() == 2
     # Currently selected track (Gamma Pulse) stayed selected and shifted index cleanly.
     assert page.evaluate("tracks[index].name === 'Gamma Pulse'")
 
-    # Now select all remaining imported tracks (including active Gamma Pulse) and bulk delete.
+    # Now select all remaining tracks (including active Gamma Pulse) and bulk delete.
     page.click("#selectAllTracks")
     assert "delete 2 tracks" in page.text_content("#deleteSelected").lower()
     page.click("#deleteSelected")
     assert "confirm delete (2)" in page.text_content("#deleteSelected").lower()
     page.click("#deleteSelected")
-    page.wait_for_function("tracks.length === builtinCount")
+    page.wait_for_function("tracks.length === 0")
     assert page.is_visible("#manageEmpty")
-    assert page.evaluate("index >= 0 && index < tracks.length")
+    assert page.evaluate("index === -1")
     assert page.evaluate(
         "async () => (await readStore('songs')).length === 0 && (await readStore('audio')).length === 0"
     )
     page.click("#closeManager")
     page.wait_for_function("!$('#manager').open")
+    assert page.is_visible("#emptyAddSongs")
+    assert page.is_disabled("#play")
+    assert page.is_disabled("#listen")
 
-    # Verify deletion persists across reload and wrench still works.
+    # Verify empty state persists across reload.
     page.reload()
     page.wait_for_function("!!db")
-    assert page.evaluate("tracks.length === builtinCount")
-    assert page.locator(".row.selected #edit.row-edit").count() == 1
+    assert page.evaluate("tracks.length === 0 && index === -1")
+    assert page.is_visible("#emptyAddSongs")
 
     assert not errors, errors
     browser.close()

@@ -128,7 +128,7 @@ const casting = (() => {
     },
     forSong(song) {
       // An automatic guest or locked preview never changes the saved choice.
-      show(guests(song.name).find((id) => unlocked.has(id)) ?? preferred)
+      show((song ? guests(song.name) : []).find((id) => unlocked.has(id)) ?? preferred)
     },
     pose(t, timing) {
       const beat = timing ? (1 - (((timing.phase % 1) + 1) % 1)) ** 3 : 0
