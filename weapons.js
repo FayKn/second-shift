@@ -51,6 +51,10 @@ let _legLastTime = undefined
 let _legPrevSliding = false
 let _legSlideHoldUntil = -10
 let _weaponSlideRoll = 0
+let _weaponAirY = 0
+let _weaponAirBank = 0
+let _weaponLandDip = 0
+let _weaponPrevAir = false
 let _weaponLastTime = undefined
 function activeCharacterId() {
   if (typeof casting !== 'undefined' && typeof casting.current === 'function') {
@@ -760,21 +764,31 @@ function posePlayerLegs(t, timing = null) {
   const sliding = t < slideUntil
   const airNow = typeof grounded !== 'undefined' && !grounded
 
+  const airJumpTime = typeof lastAirJump === 'number' ? lastAirJump : -10
+  const airJumpAge = t - airJumpTime
+  const slideStartedNum = typeof slideStarted === 'number' ? slideStarted : -1
+  const airJumpActive =
+    airJumpAge >= 0 && airJumpAge < 0.28 && !(sliding && slideStartedNum > airJumpTime)
+  const airJumpEnv = airJumpActive
+    ? smoothStep(clamp(airJumpAge / 0.065, 0, 1)) *
+      (1 - smoothStep(clamp((airJumpAge - 0.18) / 0.1, 0, 1)))
+    : 0
+
   // If a slide gets jump-cancelled right after starting, only carry a smooth follow-through
   // when the leg has already entered frame; skip micro-blips (< 65ms ground slide-dash-jumps)
   // so quick slide-jump-dashes never flash a leg in the corner.
   if (_legPrevSliding && !sliding && airNow && _legSlideBlend > 0.28) {
-    _legSlideHoldUntil = Math.max(_legSlideHoldUntil, t + 0.16)
+    const holdSpan = airJumpActive ? 0.06 : 0.16
+    _legSlideHoldUntil = Math.max(_legSlideHoldUntil, t + holdSpan)
   }
   _legPrevSliding = sliding
 
-  const slideAge =
-    typeof slideStarted === 'number' && slideStarted >= 0 ? Math.max(0, t - slideStarted) : 1
+  const slideAge = slideStartedNum >= 0 ? Math.max(0, t - slideStartedNum) : 1
   const legWantSlide =
     (sliding && (airNow || slideAge >= 0.065 || _legSlideBlend > 0.18)) || t < _legSlideHoldUntil
 
   // Smooth asymmetric damping: crisp rise once committed, silky ease-out so it never snaps.
-  const rate = legWantSlide ? 11.5 : 7.5
+  const rate = legWantSlide ? 11.5 : airJumpActive ? 9.5 : 7.5
   _legSlideBlend += ((legWantSlide ? 1 : 0) - _legSlideBlend) * (1 - Math.exp(-dt * rate))
   if (!legWantSlide && _legSlideBlend < 0.004) _legSlideBlend = 0
   _legAirBlend += ((airNow ? 1 : 0) - _legAirBlend) * (1 - Math.exp(-dt * 10))
@@ -800,6 +814,9 @@ function posePlayerLegs(t, timing = null) {
     air: _legAirBlend,
     roll: rollNow,
     beat: beatPulse,
+    speed: speedNow,
+    time: t,
+    airJump: airJumpEnv,
   })
 }
 function poseWeapon(t, menu, timing = null) {
@@ -809,6 +826,10 @@ function poseWeapon(t, menu, timing = null) {
   if (hidden) {
     _weaponLastTime = undefined
     _weaponSlideRoll = 0
+    _weaponAirY = 0
+    _weaponAirBank = 0
+    _weaponLandDip = 0
+    _weaponPrevAir = false
     return
   }
   const gun = arsenal[selected],
@@ -855,16 +876,46 @@ function poseWeapon(t, menu, timing = null) {
     _lastRecoveryScale = recVal
     recovery.style.transform = 'scaleX(' + recVal + ')'
   }
-  const targetRoll = state === 'play' && t < slideUntil ? 0.42 : 0
+  const slidingNow = state === 'play' && t < slideUntil
+  const targetRoll = slidingNow ? 0.42 : 0
+  const airNow = typeof grounded !== 'undefined' && !grounded
+  const vVert = typeof vertical === 'number' ? vertical : 0
+  const targetAirY = airNow ? clamp(-vVert * 0.0022, -0.024, 0.017) : 0
+  const yawNow = typeof yaw === 'number' ? yaw : 0
+  const rightX = typeof side !== 'undefined' ? side.x : Math.cos(yawNow)
+  const rightZ = typeof side !== 'undefined' ? side.z : -Math.sin(yawNow)
+  const latSpeed = typeof velocity !== 'undefined' ? velocity.x * rightX + velocity.z * rightZ : 0
+  const velBank = clamp(latSpeed / 22, -1, 1)
+  const rollBank = typeof cameraRoll === 'number' ? clamp(-cameraRoll / 0.065, -1, 1) : 0
+  const targetAirBank = airNow
+    ? slidingNow
+      ? clamp(rollBank * 0.85 + velBank * 0.35, -1, 1)
+      : velBank
+    : 0
+
   const wDt = _weaponLastTime === undefined ? 0 : t - _weaponLastTime
   _weaponLastTime = t
   if (wDt <= 0 || wDt > 0.25) {
     _weaponSlideRoll = targetRoll
+    _weaponAirY = targetAirY
+    _weaponAirBank = targetAirBank
+    _weaponLandDip = 0
   } else {
+    if (_weaponPrevAir && !airNow) _weaponLandDip = Math.min(_weaponLandDip, -0.011)
     const rollRate = targetRoll > _weaponSlideRoll ? 12 : 8.5
     _weaponSlideRoll += (targetRoll - _weaponSlideRoll) * (1 - Math.exp(-wDt * rollRate))
+    _weaponAirY += (targetAirY - _weaponAirY) * (1 - Math.exp(-wDt * (airNow ? 9 : 13)))
+    _weaponAirBank += (targetAirBank - _weaponAirBank) * (1 - Math.exp(-wDt * (airNow ? 8 : 11)))
+    _weaponLandDip *= Math.exp(-wDt * 14)
+    if (Math.abs(_weaponAirY) < 1e-4 && targetAirY === 0) _weaponAirY = 0
+    if (Math.abs(_weaponAirBank) < 1e-4 && targetAirBank === 0) _weaponAirBank = 0
+    if (Math.abs(_weaponLandDip) < 1e-4) _weaponLandDip = 0
   }
+  _weaponPrevAir = airNow
   const roll = _weaponSlideRoll
+  const driftScale = 1 - 0.55 * flourishEnv
+  const airY = (_weaponAirY + _weaponLandDip) * driftScale
+  const airBank = _weaponAirBank * driftScale
   if (guitar) {
     const duration = Math.min(SLASH_SWING_DURATION, (gun.recovery ?? gun.delay) + 0.04)
     const u = elapsed >= 0 && elapsed < duration ? elapsed / duration : 1
@@ -882,13 +933,14 @@ function poseWeapon(t, menu, timing = null) {
         strike = 1 - smoothStep((u - 0.44) / 0.56)
       }
     }
+    const slashAtten = u < 1 ? 0.35 : 1
     const gx = Math.min(0.38, 0.2 * camera.aspect)
-    let px = gx,
-      py = -0.44 + 0.004 * Math.sin(t * 3.8),
+    let px = gx - 0.016 * airBank * slashAtten,
+      py = -0.44 + 0.004 * Math.sin(t * 3.8) + airY * 1.15 * slashAtten,
       pz = -0.57
-    let rx = -0.32,
-      ry = -0.36,
-      rz = -0.22 - roll * 0.85 + 0.015 * Math.sin(t * 2.2)
+    let rx = -0.32 + airY * 1.9 * slashAtten,
+      ry = -0.36 + 0.032 * airBank * slashAtten,
+      rz = -0.22 - roll * 0.85 - 0.085 * airBank * slashAtten + 0.015 * Math.sin(t * 2.2)
     if (u < 1) {
       if (activeSlashDir > 0) {
         // Forehand diagonal smash: high-right to low-left.
@@ -928,6 +980,8 @@ function poseWeapon(t, menu, timing = null) {
         guitar: true,
         flourish: flourishEnv,
         flourishPhase: fPhase >= 0 ? fPhase : 0,
+        airY: airY * slashAtten,
+        airBank: airBank * slashAtten,
       })
     }
     return
@@ -936,12 +990,12 @@ function poseWeapon(t, menu, timing = null) {
   const triggerPull =
     elapsed >= 0 && elapsed < 0.14 ? Math.sin(Math.PI * clamp(elapsed / 0.14, 0, 1)) : 0
   const x = Math.min(0.24, 0.125 * camera.aspect)
-  let px = x,
-    py = (sub ? -0.225 : -0.166) + 0.003 * Math.sin(t * 4) + 0.02 * recoil,
+  let px = x - 0.014 * airBank,
+    py = (sub ? -0.225 : -0.166) + 0.003 * Math.sin(t * 4) + 0.02 * recoil + airY,
     pz = -0.405 + 0.04 * recoil
-  let rx = 0.14 + recoil * 0.24,
-    ry = 0.24,
-    rz = -0.12 - roll
+  let rx = 0.14 + recoil * 0.24 + airY * 2.1,
+    ry = 0.24 + 0.028 * airBank,
+    rz = -0.12 - roll - 0.09 * airBank
   if (fPhase >= 0) {
     const wave = Math.sin(fPhase * Math.PI * 2)
     if (sub) {
@@ -973,6 +1027,8 @@ function poseWeapon(t, menu, timing = null) {
       guitar: false,
       flourish: flourishEnv,
       flourishPhase: fPhase >= 0 ? fPhase : 0,
+      airY,
+      airBank,
     })
   }
 }

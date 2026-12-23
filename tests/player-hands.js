@@ -132,6 +132,40 @@ for (const charId of characters) {
     slideBoot.z < standBoot.z - 0.55,
     `${charId} slide pose must kick left boot boldly forward (-Z), got stand=${standBoot.z} slide=${slideBoot.z}`,
   )
+  // High-speed air glide keeps boot slightly lower, adds subtle wind-flutter above 25 m/s,
+  // and Beat Air Jump drives a crisp downward push-off tuck.
+  const slowGlideA = new T.Vector3()
+  const slowGlideB = new T.Vector3()
+  legs.pose({ slide: 1, air: 1, speed: 20, time: 1.0 })
+  legs.getVertexPosition(leftBootVert, slowGlideA)
+  legs.pose({ slide: 1, air: 1, speed: 20, time: 1.04 })
+  legs.getVertexPosition(leftBootVert, slowGlideB)
+  assert.ok(
+    slowGlideA.distanceTo(slowGlideB) < 1e-6,
+    `${charId} air glide below 25 m/s should have zero wind flutter`,
+  )
+  assert.ok(
+    slowGlideA.y < slideBoot.y - 0.04,
+    `${charId} air glide should tuck boot slightly lower than ground slide`,
+  )
+  const fastGlideA = new T.Vector3()
+  const fastGlideB = new T.Vector3()
+  legs.pose({ slide: 1, air: 1, speed: 40, time: 1.0 })
+  legs.getVertexPosition(leftBootVert, fastGlideA)
+  legs.pose({ slide: 1, air: 1, speed: 40, time: 1.04 })
+  legs.getVertexPosition(leftBootVert, fastGlideB)
+  const flutterDist = fastGlideA.distanceTo(fastGlideB)
+  assert.ok(
+    flutterDist > 0.002 && flutterDist < 0.05,
+    `${charId} high-speed air glide should add subtle boot wind flutter (got ${flutterDist.toFixed(4)})`,
+  )
+  const airJumpBoot = new T.Vector3()
+  legs.pose({ slide: 1, air: 1, speed: 36, time: 1.0, airJump: 1 })
+  legs.getVertexPosition(leftBootVert, airJumpBoot)
+  assert.ok(
+    airJumpBoot.y < slowGlideA.y - 0.14,
+    `${charId} Beat Air Jump must push extended boot cleanly downward (glide=${slowGlideA.y.toFixed(3)}, jump=${airJumpBoot.y.toFixed(3)})`,
+  )
   legs.dispose()
 }
 
@@ -239,6 +273,8 @@ Object.assign(sandbox, {
   ground: () => 0,
   actors: [],
   grounded: true,
+  vertical: 0,
+  lastAirJump: -10,
   airChain: 0,
   airScore: 0,
   beatReady: (now) => now + 0.32,
@@ -335,8 +371,72 @@ visibleHands = api.weaponHands.children.filter((c) => c.visible)
 assert.equal(visibleHands.length, 1)
 assert.equal(visibleHands[0].name, 'miku_Sub')
 
+// Weightless airborne weapon/hand drift & air-strafe banking.
+api.equip(0)
+sandbox.grounded = true
+sandbox.vertical = 0
+sandbox.velocity.set(0, 0, 0)
+sandbox.cameraRoll = 0
+sandbox.slideUntil = 0
+sandbox.slideStarted = -1
+sandbox.lastAirJump = -10
+api.poseWeapon(12.0, false, { phase: 0.25 })
+const restY = api.weapon.position.y
+const restRx = api.weapon.rotation.x
+const restRz = api.weapon.rotation.z
+
+// Launch upward: weapon lags slightly downward and pitches nose-down.
+sandbox.grounded = false
+sandbox.vertical = 9.5
+for (let i = 1; i <= 12; i++) api.poseWeapon(12.0 + i * 0.02, false, { phase: 0.25 })
+const riseY = api.weapon.position.y
+const riseRx = api.weapon.rotation.x
+assert.ok(riseY < restY - 0.01, `Upward launch should dip weapon slightly (rest=${restY}, rise=${riseY})`)
+assert.ok(riseRx < restRx - 0.02, 'Upward launch should pitch weapon slightly nose-down')
+
+// Descent + right air-strafe: weapon floats gently up (still well clear of reticle) and banks right.
+sandbox.vertical = -9.5
+sandbox.velocity.set(22, 0, -25)
+for (let i = 1; i <= 16; i++) api.poseWeapon(12.24 + i * 0.02, false, { phase: 0.25 })
+const fallY = api.weapon.position.y
+const fallRx = api.weapon.rotation.x
+const rightBankRz = api.weapon.rotation.z
+assert.ok(fallY > restY + 0.008 && fallY < -0.13, `Descent should float weapon gently without crowding center (fallY=${fallY})`)
+assert.ok(fallRx > restRx + 0.015, 'Descent should float weapon pitch slightly up')
+assert.ok(rightBankRz < restRz - 0.04, 'Right air-strafe should bank weapon right (-Z roll)')
+
+// Left air-strafe banks opposite direction.
+sandbox.velocity.set(-22, 0, -25)
+for (let i = 1; i <= 18; i++) api.poseWeapon(12.56 + i * 0.02, false, { phase: 0.25 })
+assert.ok(api.weapon.rotation.z > restRz + 0.04, 'Left air-strafe should bank weapon left (+Z roll)')
+
+// End-to-end air glide -> Beat Air Jump push-off tuck settles legs cleanly below frame.
+sandbox.slideStarted = 13.0
+sandbox.slideUntil = 14.2
+sandbox.velocity.set(0, 0, -38)
+sandbox.vertical = -1.5
+for (let i = 0; i <= 15; i++) api.poseWeapon(13.0 + i * 0.02, false, { phase: 0.25 })
+assert.equal(api.playerLegsGroup.visible, true, 'Air glide keeps boot visible in lower-left corner')
+const activeLegsObj = api.playerLegsGroup.children.find((c) => c.visible)
+const kneeLBone = activeLegsObj.skeleton.getBoneByName('Knee_L')
+const glideKneeY = new TS.Vector3().setFromMatrixPosition(kneeLBone.matrixWorld).y
+
+// Trigger Beat Air Jump at t=13.32
+sandbox.lastAirJump = 13.32
+sandbox.slideUntil = 0
+sandbox.vertical = 7.2
+for (let i = 1; i <= 4; i++) api.poseWeapon(13.32 + i * 0.016, false, { phase: 0.3 })
+const pushKneeY = new TS.Vector3().setFromMatrixPosition(kneeLBone.matrixWorld).y
+assert.ok(
+  pushKneeY < glideKneeY - 0.05,
+  `Beat Air Jump should push-off tuck legs downward (glide=${glideKneeY.toFixed(3)}, push=${pushKneeY.toFixed(3)})`,
+)
+// After follow-through, legs retract cleanly out of view.
+for (let i = 5; i <= 45; i++) api.poseWeapon(13.32 + i * 0.02, false, { phase: 0.3 })
+assert.equal(api.playerLegsGroup.visible, false, 'Legs should tuck cleanly out of view after Beat Air Jump')
+
 // Menu hides weapon (and therefore weaponHands)
-api.poseWeapon(10.4, true, null)
+api.poseWeapon(14.5, true, null)
 assert.equal(api.weapon.visible, false)
 
 console.log('All five character first-person hand rigs, trigger animations, and weapon viewmodel integration passed')

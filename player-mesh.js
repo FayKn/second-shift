@@ -273,6 +273,8 @@ function playerHandMesh(characterId, weaponModel) {
     guitar = false,
     flourish = 0,
     flourishPhase = 0,
+    airY = 0,
+    airBank = 0,
   } = {}) => {
     const flair =
       characterId === 'miku' ? 1.35 : characterId === 'teto' ? 1.25 : 1.0
@@ -282,13 +284,16 @@ function playerHandMesh(characterId, weaponModel) {
       const kickR =
         (guitar ? 0.045 : 0.032) * recoil +
         0.012 * beat +
+        0.65 * airY +
         (flourish ? 0.085 * flourish * Math.sin(flourishPhase * Math.PI * 2) * flair : 0)
       if (kickR && recoilAxisR) {
         _handTmpQuat.setFromAxisAngle(recoilAxisR, kickR)
         armR.quaternion.multiply(_handTmpQuat)
       }
-      if (flourish && rollAxisR) {
-        const rollR = (guitar ? 0.14 : 0.11) * flourish * Math.sin(flourishPhase * Math.PI) * flair
+      const rollR =
+        -0.028 * airBank +
+        (flourish ? (guitar ? 0.14 : 0.11) * flourish * Math.sin(flourishPhase * Math.PI) * flair : 0)
+      if (rollR && rollAxisR) {
         _handTmpQuat.setFromAxisAngle(rollAxisR, rollR)
         armR.quaternion.multiply(_handTmpQuat)
       }
@@ -299,13 +304,16 @@ function playerHandMesh(characterId, weaponModel) {
       const kickL =
         (guitar ? -0.04 : 0.025) * recoil -
         0.01 * beat +
+        0.55 * airY +
         (flourish ? -0.095 * flourish * Math.sin(flourishPhase * Math.PI * 3) * flair : 0)
       if (kickL && recoilAxisL) {
         _handTmpQuat.setFromAxisAngle(recoilAxisL, kickL)
         armL.quaternion.multiply(_handTmpQuat)
       }
-      if (flourish && rollAxisL) {
-        const rollL = -0.14 * flourish * Math.sin(flourishPhase * Math.PI) * flair
+      const rollL =
+        -0.028 * airBank +
+        (flourish ? -0.14 * flourish * Math.sin(flourishPhase * Math.PI) * flair : 0)
+      if (rollL && rollAxisL) {
         _handTmpQuat.setFromAxisAngle(rollAxisL, rollL)
         armL.quaternion.multiply(_handTmpQuat)
       }
@@ -386,11 +394,30 @@ function playerLegsMesh(characterId) {
     if (rz && axes.z) bone.quaternion.multiply(_handTmpQuat.setFromAxisAngle(axes.z, rz))
   }
 
-  mesh.pose = ({ slide = 0, stride = 0, strideAmp = 0, air = 0, roll = 0, beat = 0 } = {}) => {
+  mesh.pose = ({
+    slide = 0,
+    stride = 0,
+    strideAmp = 0,
+    air = 0,
+    roll = 0,
+    beat = 0,
+    speed = 0,
+    time = 0,
+    airJump = 0,
+  } = {}) => {
     const rawS = Math.min(1, Math.max(0, slide))
     // Smooth S-curve so the leg glides cleanly up from below the bottom edge and back down.
     const s = rawS * rawS * (3 - 2 * rawS)
-    const a = Math.min(1, Math.max(0, air)) * (1 - s)
+    const airClamped = Math.min(1, Math.max(0, air))
+    const a = airClamped * (1 - s)
+    const airSlide = s * airClamped
+    const aj = Math.min(1, Math.max(0, airJump)) * s
+    // Subtle high-speed wind buffeting on the extended boot above 25 m/s during air glides.
+    const wind =
+      airSlide > 0.01 && speed > 25 ? Math.min(1, (speed - 25) / 20) * airSlide * (1 - aj * 0.7) : 0
+    const flutterA = wind ? Math.sin(time * 38) * 0.65 + Math.sin(time * 61 + 1.3) * 0.35 : 0
+    const flutterB = wind ? Math.cos(time * 47 + 0.7) * 0.6 + Math.sin(time * 73) * 0.4 : 0
+
     const walkSwing = Math.sin(stride) * strideAmp * (1 - s) * (1 - a * 0.7)
     const liftL = Math.max(0, Math.cos(stride)) * strideAmp * (1 - s) * (1 - a)
     const liftR = Math.max(0, -Math.cos(stride)) * strideAmp * (1 - s) * (1 - a)
@@ -399,23 +426,36 @@ function playerLegsMesh(characterId) {
       hips.position.copy(hips.userData.restPos)
       // Tuck smoothly below the viewport edge during entry/exit so the boot never pops in mid-frame.
       const tuck = Math.sin(Math.PI * rawS) * 0.16
-      hips.position.y += -0.40 * s - tuck + 0.02 * Math.abs(walkSwing)
-      hips.position.z += 0.14 * (1 - s) - 0.12 * s
-      hips.position.x += -0.04 * s
-      applyRot(hips, hipsAx, 0.06 * s, 0.12 * s, roll * 1.4 * s)
+      hips.position.y +=
+        -0.4 * s -
+        0.045 * airSlide -
+        0.1 * aj -
+        tuck +
+        0.02 * Math.abs(walkSwing) +
+        0.005 * wind * flutterA
+      hips.position.z += 0.14 * (1 - s) - 0.12 * s + 0.08 * aj
+      hips.position.x += -0.04 * s - 0.02 * airSlide
+      applyRot(hips, hipsAx, 0.06 * s - 0.08 * aj, 0.12 * s, roll * 1.4 * s)
     }
 
-    // Left leg kicks boldly forward into the open lower-left foreground during slides.
-    const lHipX = walkSwing * 0.58 + 0.42 * a + (1.52 + 0.03 * beat) * s
-    const lHipZ = -0.10 * s
-    const lKneeX = -0.14 - liftL * 0.72 - 0.62 * a - 0.04 * s
+    // Left leg kicks boldly forward into the open lower-left foreground during slides,
+    // stays tucked low with wind flutter in fast air glides, and pushes off downward on Beat Air Jump.
+    const lHipX =
+      walkSwing * 0.58 +
+      0.42 * a +
+      (1.52 + 0.03 * beat) * s -
+      0.07 * airSlide -
+      0.54 * aj +
+      0.022 * wind * flutterA
+    const lHipZ = -0.1 * s - 0.04 * airSlide - 0.06 * aj + 0.018 * wind * flutterB
+    const lKneeX = -0.14 - liftL * 0.72 - 0.62 * a - 0.04 * s - 0.46 * aj + 0.036 * wind * flutterB
     applyRot(thighL, thighLAx, lHipX, 0.08 * s, lHipZ)
     applyRot(kneeL, kneeLAx, lKneeX, 0, 0)
 
     // Right leg counter-strides while running, and tucks underneath during slides.
-    const rHipX = -walkSwing * 0.58 + 0.24 * a + 0.56 * s
+    const rHipX = -walkSwing * 0.58 + 0.24 * a + 0.56 * s - 0.22 * aj
     const rHipZ = 0.24 * s
-    const rKneeX = -0.14 - liftR * 0.72 - 0.48 * a - 1.24 * s
+    const rKneeX = -0.14 - liftR * 0.72 - 0.48 * a - 1.24 * s - 0.2 * aj
     applyRot(thighR, thighRAx, rHipX, -0.14 * s, rHipZ)
     applyRot(kneeR, kneeRAx, rKneeX, 0, 0)
 

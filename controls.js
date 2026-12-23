@@ -72,6 +72,7 @@ let locked = false,
   invulnerable = 0
 const velocity = new V()
 let lastLanding = -1,
+  lastAirJump = -10,
   airChain = 0,
   airSlideSpent = false,
   airSlideReady = 0,
@@ -82,6 +83,7 @@ function resetMotion() {
   mouseFiring = false
   airDash = airSlideSpent = false
   jumpQueued = slideStarted = lastLanding = -1
+  lastAirJump = -10
   lastGround = airChain = 0
   velocity.set(0, 0, 0)
   height =
@@ -449,6 +451,7 @@ function jump(now) {
   const tier = grade(now)
   if (!tier && !infAir) return false
   airChain++
+  lastAirJump = now
   const maxed = !infAir && airChain >= maxAirChain
   jumpQueued = lastGround = -1
   const speed = velocity.length()
