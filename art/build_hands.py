@@ -24,6 +24,7 @@ from kit import xyz
 
 CHARACTERS = ("Pager", "Cache", "Standby", "Miku", "Teto")
 WEAPONS = ("Pistol", "Guitar", "Sub")
+ALL_RIGS = (*WEAPONS, "Legs")
 
 
 def make_hand_basis(finger_dir, palm_dir):
@@ -486,22 +487,20 @@ def sub_left_hand(k, parent, scale=1.12):
     return wrist
 
 
-def build_guitar_rig(k, right_p, left_p, scale=1.62):
-    """Two-handed power grip on Overdrive's maple neck & fretboard (thumbs up, anatomically true)."""
+def build_guitar_rig(k, right_p, left_p, scale=1.34):
+    """Two-handed power grip on Overdrive's +30% larger maple neck & fretboard."""
     nail = teal if k.name == "Miku" else None
 
-    # --- RIGHT HAND (radial = -1): upper neck around y = 0.20, thumb up toward body ---
+    # --- RIGHT HAND (radial = -1): upper neck around y = 0.21, thumb up toward body ---
     radial_r = -1
-    origin_r = (0.062, 0.192, 0.026)
-    # Wrist on right-near side of neck; fingers wrap around right edge to far side (-Z) and curl left-near
-    # around the neck; thumb wraps right across the front fretboard (+Z)!
-    basis_r = make_hand_basis((-0.36, 0.02, -0.93), (-0.93, 0.0, 0.36))
+    origin_r = (0.058, 0.210, 0.022)
+    basis_r = make_hand_basis((-0.34, 0.02, -0.94), (-0.94, 0.0, 0.34))
     build_palm(k, right_p, origin_r, basis_r, scale, radial=radial_r)
     r_specs = [
-        ((radial_r * 0.032, 0.086, -0.002), [(0.036, 0.94), (0.028, 1.06), (0.022, 0.92)], [0.0116, 0.0104, 0.0091, 0.0074], 0.05),
-        ((radial_r * 0.010, 0.089, -0.003), [(0.038, 0.96), (0.029, 1.08), (0.023, 0.94)], [0.0120, 0.0108, 0.0094, 0.0076], 0.01),
-        ((radial_r * -0.012, 0.085, -0.003), [(0.036, 0.98), (0.027, 1.08), (0.021, 0.94)], [0.0114, 0.0102, 0.0089, 0.0072], -0.03),
-        ((radial_r * -0.032, 0.077, -0.002), [(0.030, 1.00), (0.023, 1.06), (0.019, 0.92)], [0.0102, 0.0091, 0.0080, 0.0066], -0.08),
+        ((radial_r * 0.032, 0.086, -0.002), [(0.038, 0.88), (0.030, 1.00), (0.023, 0.88)], [0.0118, 0.0106, 0.0093, 0.0076], 0.05),
+        ((radial_r * 0.010, 0.089, -0.003), [(0.040, 0.90), (0.031, 1.02), (0.024, 0.90)], [0.0122, 0.0110, 0.0096, 0.0078], 0.01),
+        ((radial_r * -0.012, 0.085, -0.003), [(0.038, 0.92), (0.029, 1.02), (0.022, 0.90)], [0.0116, 0.0104, 0.0091, 0.0074], -0.03),
+        ((radial_r * -0.032, 0.077, -0.002), [(0.032, 0.94), (0.025, 1.00), (0.020, 0.88)], [0.0104, 0.0093, 0.0082, 0.0068], -0.08),
     ]
     for idx, (root_l, segs, radii, splay) in enumerate(r_specs):
         build_finger(
@@ -518,7 +517,6 @@ def build_guitar_rig(k, right_p, left_p, scale=1.62):
             nail_color=nail,
             tag="Trigger_R" if idx == 0 else None,
         )
-    # Right thumb pressing boldly across the front fretboard (+Z)
     build_thumb(
         k,
         right_p,
@@ -527,27 +525,27 @@ def build_guitar_rig(k, right_p, left_p, scale=1.62):
         scale,
         radial=radial_r,
         root_local=(radial_r * 0.030, 0.036, -0.015),
-        segs=[(0.036, 0.56), (0.030, 0.48), (0.024, 0.34)],
-        radii=[0.0155, 0.0132, 0.0112, 0.0088],
+        segs=[(0.038, 0.56), (0.032, 0.48), (0.025, 0.34)],
+        radii=[0.0158, 0.0135, 0.0114, 0.0090],
         yaw_in=0.52,
         pitch_palm=0.68,
         nail_color=nail,
     )
     wrist_r = Vector(origin_r)
-    elbow_r = Vector((0.38, -0.18, 0.38))
-    shoulder_r = Vector((0.68, -0.46, 0.80))
+    elbow_r = Vector((0.34, -0.14, 0.35))
+    shoulder_r = Vector((0.60, -0.40, 0.72))
     build_forearm_and_sleeve(k, right_p, wrist_r, elbow_r, shoulder_r, (0.25, 0.65, 0.72), scale, side=1)
 
-    # --- LEFT HAND (radial = +1): lower neck around y = -0.02, thumb up toward body ---
+    # --- LEFT HAND (radial = +1): lower neck around y = 0.02, thumb up toward body ---
     radial_l = 1
-    origin_l = (-0.062, -0.024, 0.026)
-    basis_l = make_hand_basis((0.36, 0.02, -0.93), (0.93, 0.0, 0.36))
+    origin_l = (-0.058, 0.022, 0.022)
+    basis_l = make_hand_basis((0.34, 0.02, -0.94), (0.94, 0.0, 0.34))
     build_palm(k, left_p, origin_l, basis_l, scale, radial=radial_l)
     l_specs = [
-        ((radial_l * 0.032, 0.086, -0.002), [(0.036, 0.94), (0.028, 1.06), (0.022, 0.92)], [0.0116, 0.0104, 0.0091, 0.0074], 0.05),
-        ((radial_l * 0.010, 0.089, -0.003), [(0.038, 0.96), (0.029, 1.08), (0.023, 0.94)], [0.0120, 0.0108, 0.0094, 0.0076], 0.01),
-        ((radial_l * -0.012, 0.085, -0.003), [(0.036, 0.98), (0.027, 1.08), (0.021, 0.94)], [0.0114, 0.0102, 0.0089, 0.0072], -0.03),
-        ((radial_l * -0.032, 0.077, -0.002), [(0.030, 1.00), (0.023, 1.06), (0.019, 0.92)], [0.0102, 0.0091, 0.0080, 0.0066], -0.08),
+        ((radial_l * 0.032, 0.086, -0.002), [(0.038, 0.88), (0.030, 1.00), (0.023, 0.88)], [0.0118, 0.0106, 0.0093, 0.0076], 0.05),
+        ((radial_l * 0.010, 0.089, -0.003), [(0.040, 0.90), (0.031, 1.02), (0.024, 0.90)], [0.0122, 0.0110, 0.0096, 0.0078], 0.01),
+        ((radial_l * -0.012, 0.085, -0.003), [(0.038, 0.92), (0.029, 1.02), (0.022, 0.90)], [0.0116, 0.0104, 0.0091, 0.0074], -0.03),
+        ((radial_l * -0.032, 0.077, -0.002), [(0.032, 0.94), (0.025, 1.00), (0.020, 0.88)], [0.0104, 0.0093, 0.0082, 0.0068], -0.08),
     ]
     for root_l, segs, radii, splay in l_specs:
         build_finger(k, left_p, origin_l, basis_l, scale, radial=radial_l, root_local=root_l, segs=segs, radii=radii, splay_rad=splay, nail_color=nail)
@@ -559,19 +557,299 @@ def build_guitar_rig(k, right_p, left_p, scale=1.62):
         scale,
         radial=radial_l,
         root_local=(radial_l * 0.030, 0.036, -0.015),
-        segs=[(0.036, 0.56), (0.030, 0.48), (0.024, 0.34)],
-        radii=[0.0155, 0.0132, 0.0112, 0.0088],
+        segs=[(0.038, 0.56), (0.032, 0.48), (0.025, 0.34)],
+        radii=[0.0158, 0.0135, 0.0114, 0.0090],
         yaw_in=0.52,
         pitch_palm=0.68,
         nail_color=nail,
     )
     wrist_l = Vector(origin_l)
-    elbow_l = Vector((-0.38, -0.36, 0.40))
-    shoulder_l = Vector((-0.68, -0.64, 0.84))
+    elbow_l = Vector((-0.34, -0.30, 0.36))
+    shoulder_l = Vector((-0.60, -0.56, 0.74))
     build_forearm_and_sleeve(k, left_p, wrist_l, elbow_l, shoulder_l, (-0.25, 0.65, 0.72), scale, side=-1)
 
     knuckle_r = Vector(frame_point(origin_r, basis_r, (radial_r * 0.032 * scale, 0.086 * scale, -0.002 * scale)))
     return wrist_r, knuckle_r, wrist_l
+
+
+def build_legs_rig(k):
+    """Build character-accurate first-person legs & boots facing -Z (forward) with a 5-bone rig."""
+    name = k.name
+    skirt = name in ("Miku", "Teto", "Cache")
+    singer = name in ("Miku", "Teto")
+    hips_p = k.pivot(k.root, "Hips")
+
+    # Closed pelvis/hem cap so looking straight down shows clean clothing, never hollow leg tops.
+    k.section(
+        hips_p,
+        k.pants,
+        [
+            (0.90, 0.195, 0.138),
+            (0.96, 0.186, 0.132),
+            (1.02, 0.172, 0.124),
+        ],
+        n=20,
+        steps=2,
+        name="Pelvis",
+    )
+
+    ankle = 0.102
+    knee_y = 0.53
+    hip_y = 0.95
+
+    for side_sign, side_tag in ((1, "R"), (-1, "L")):
+        leg_p = k.pivot(k.root, "Leg_" + side_tag)
+        x_hip = side_sign * 0.108
+        x_foot = side_sign * 0.118
+
+        def leg_row(y, r, d=1.0, *, xh=x_hip, xf=x_foot):
+            t = max(0.0, min(1.0, (y - ankle) / (hip_y - ankle)))
+            xx = xf + (xh - xf) * t
+            # Slight natural knee bend forward (-Z)
+            zz = -0.018 * sin(t * pi)
+            return (y, r, r * d, xx, zz)
+
+        if skirt:
+            top = {"Miku": 0.736, "Teto": 0.681, "Cache": 0.638}[name]
+            r = 0.075 if name == "Miku" else 0.069
+            k.section(
+                leg_p,
+                k.skin,
+                [
+                    leg_row(top - 0.01, r - 0.002),
+                    leg_row(0.79, 0.080),
+                    leg_row(0.89, 0.090),
+                    leg_row(0.98, 0.086),
+                ],
+                n=20,
+                steps=2,
+                name="Thigh_" + side_tag,
+            )
+            stock_col = "252739" if name == "Miku" else "2c2137" if name == "Teto" else ink
+            k.section(
+                leg_p,
+                stock_col,
+                [
+                    leg_row(ankle - 0.02, 0.043),
+                    leg_row(ankle + 0.05, 0.038, 1.12),
+                    leg_row(0.35, 0.056, 1.15),
+                    leg_row(0.49, 0.050, 1.09),
+                    leg_row(0.54, 0.052, 1.09),
+                    leg_row(0.60, 0.058, 1.08),
+                    leg_row(top, r, 1.04),
+                ],
+                n=20,
+                steps=2,
+                name="Stocking_" + side_tag,
+            )
+            welt_col = k.accent if name != "Cache" else "764056"
+            k.section(
+                leg_p,
+                welt_col,
+                [leg_row(top - 0.015, r + 0.002, 1.04), leg_row(top + 0.004, r + 0.002, 1.04)],
+                n=20,
+                steps=1,
+                name="Welt_" + side_tag,
+            )
+            if name == "Miku":
+                for j in range(4):
+                    y = top - 0.036 - j * 0.022
+                    _, _, _, xx, zz = leg_row(y, 0)
+                    rad = r - 0.002 - j * 0.003
+                    k.path(
+                        leg_p,
+                        "121528",
+                        [(xx + side_sign * rad * sin(a), y, zz - rad * 1.015 * cos(a)) for a in (0.25, 0.72, 1.2, 1.65)],
+                        0.005,
+                        n=8,
+                        steps=2,
+                    )
+                _, _, _, kx, kz = leg_row(0.53, 0)
+                k.box(leg_p, teal, kx + side_sign * 0.02, 0.53, kz - 0.055, 0.010, 0.024, 0.006)
+        else:
+            k.section(
+                leg_p,
+                k.pants,
+                [
+                    leg_row(0.125, 0.062),
+                    leg_row(0.20, 0.066),
+                    leg_row(0.38, 0.074),
+                    leg_row(0.53, 0.076),
+                    leg_row(0.71, 0.086),
+                    leg_row(0.90, 0.094),
+                    leg_row(0.99, 0.096),
+                ],
+                n=20,
+                steps=2,
+                name="Trouser_" + side_tag,
+            )
+            turn_col = "474465" if name == "Pager" else "985444"
+            k.section(
+                leg_p,
+                turn_col,
+                [leg_row(0.135, 0.068), leg_row(0.192, 0.070)],
+                n=20,
+                steps=1,
+                name="TurnUp_" + side_tag,
+            )
+            _, _, _, px, pz = leg_row(0.70, 0)
+            k.box(
+                leg_p,
+                "363359" if name == "Pager" else "985444",
+                px + side_sign * 0.072,
+                0.695,
+                pz - 0.024,
+                0.058,
+                0.145,
+                0.118,
+                b=0.012,
+            )
+            k.box(
+                leg_p,
+                k.accent,
+                px + side_sign * 0.080,
+                0.742,
+                pz - 0.064,
+                0.036,
+                0.020,
+                0.076,
+            )
+
+        # Boot / sneaker facing -Z (toe forward!)
+        shoe = k.pivot(leg_p, "Shoe_" + side_tag, (x_foot, ankle, 0.0))
+        leather = "181828" if skirt else milk
+        k.section(
+            shoe,
+            leather,
+            [
+                (-0.086, 0.055, 0.120, 0, -0.056),
+                (-0.068, 0.061, 0.128, 0, -0.057),
+                (-0.048, 0.060, 0.120, 0, -0.053),
+                (-0.030, 0.056, 0.090, 0, -0.026),
+                (0.002, 0.048, 0.060, 0, -0.004),
+                (0.038, 0.044, 0.051, 0, 0),
+            ],
+            n=20,
+            steps=2,
+            name="Boot_" + side_tag,
+        )
+        k.section(
+            shoe,
+            k.accent if skirt else ink,
+            [
+                (-0.102, 0.055, 0.123, 0, -0.058),
+                (-0.094, 0.061, 0.130, 0, -0.058),
+                (-0.080, 0.060, 0.129, 0, -0.058),
+            ],
+            n=20,
+            steps=1,
+            name="Outsole_" + side_tag,
+        )
+        if singer:
+            k.box(shoe, k.accent, 0, -0.088, 0.041, 0.074, 0.028, 0.058)
+            k.section(
+                leg_p,
+                "19172d",
+                [leg_row(ankle + 0.005, 0.047, 1.16), leg_row(ankle + 0.080, 0.046, 1.16)],
+                n=18,
+                steps=1,
+                name="Shaft_" + side_tag,
+            )
+            if name == "Miku":
+                k.path(
+                    leg_p,
+                    teal,
+                    [
+                        (x_foot, ankle + 0.078, -0.052),
+                        (x_foot, ankle + 0.018, -0.056),
+                        (x_foot, ankle - 0.010, -0.078),
+                    ],
+                    0.0045,
+                    n=8,
+                    steps=2,
+                )
+                k.box(leg_p, "afd6e0", x_foot, ankle + 0.062, -0.058, 0.014, 0.022, 0.006)
+        else:
+            k.section(shoe, k.accent, [(0.032, 0.050, 0.055), (0.064, 0.051, 0.056)], n=18, steps=1)
+            for j in range(3):
+                k.box(shoe, "adb1c6", 0, -0.014 - j * 0.012, -0.078 - j * 0.024, 0.062, 0.009, 0.012)
+
+    # 5-bone Armature: Hips -> Thigh_R -> Knee_R, Thigh_L -> Knee_L
+    bpy.context.view_layer.update()
+    rig_data = bpy.data.armatures.new(k.name + "_Legs skeleton")
+    rig = k.attach(k.root, k.name + "_Legs rig", rig_data, (0, 0, 0))
+    rig.data.display_type = "STICK"
+    rig.show_in_front = True
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    def add_bone(bname, parent_name, head_game, tail_game):
+        eb = rig.data.edit_bones.new(bname)
+        eb.head = xyz(head_game)
+        eb.tail = xyz(tail_game)
+        if parent_name:
+            eb.parent = rig.data.edit_bones[parent_name]
+
+    add_bone("Hips", None, (0, hip_y, 0), (0, hip_y + 0.12, 0))
+    add_bone("Thigh_R", "Hips", (0.108, hip_y, 0), (0.113, knee_y, -0.018))
+    add_bone("Knee_R", "Thigh_R", (0.113, knee_y, -0.018), (0.118, ankle, 0))
+    add_bone("Thigh_L", "Hips", (-0.108, hip_y, 0), (-0.113, knee_y, -0.018))
+    add_bone("Knee_L", "Thigh_L", (-0.113, knee_y, -0.018), (-0.118, ankle, 0))
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    to_local = k.root.matrix_world.inverted()
+    axes = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+
+    def apply_weights(obj, pairs):
+        groups = defaultdict(list)
+        for vi, (a, b, f) in enumerate(pairs):
+            w = round(min(1.0, max(0.0, f)) * 255)
+            if w < 255:
+                groups[a, 255 - w].append(vi)
+            if w > 0:
+                groups[b, w].append(vi)
+        for (bname, amt), idxs in groups.items():
+            vg = obj.vertex_groups.get(bname) or obj.vertex_groups.new(name=bname)
+            vg.add(idxs, amt / 255, "REPLACE")
+        obj.modifiers.new("Legs rig", "ARMATURE").object = rig
+
+    for obj in list(k.collection.objects):
+        if obj.type != "MESH" or obj.get("reference"):
+            continue
+        side_tag = None
+        p = obj.parent
+        while p:
+            pv = p.get("pivot")
+            if pv == "Leg_R":
+                side_tag = "R"
+                break
+            if pv == "Leg_L":
+                side_tag = "L"
+                break
+            p = p.parent
+        verts = obj.data.vertices
+        if not side_tag:
+            apply_weights(obj, [("Hips", "Hips", 0.0)] * len(verts))
+            continue
+        thigh_b = "Thigh_" + side_tag
+        knee_b = "Knee_" + side_tag
+        mat_game = axes @ to_local @ obj.matrix_world
+        pairs = []
+        for v in verts:
+            y = (mat_game @ v.co).y
+            if y >= hip_y - 0.02:
+                t = min(1.0, max(0.0, (y - (hip_y - 0.02)) / 0.08))
+                pairs.append((thigh_b, "Hips", t * t * (3.0 - 2.0 * t)))
+            elif y >= knee_y + 0.06:
+                pairs.append((thigh_b, thigh_b, 0.0))
+            elif y <= knee_y - 0.06:
+                pairs.append((knee_b, knee_b, 0.0))
+            else:
+                t = (knee_y + 0.06 - y) / 0.12
+                pairs.append((thigh_b, knee_b, t * t * (3.0 - 2.0 * t)))
+        apply_weights(obj, pairs)
+
+    return rig
 
 
 def rig_viewmodel(k, rig_name, wrist_r, knuckle_r, wrist_l, trigger_dir):
@@ -679,32 +957,35 @@ def publish():
     counts = {}
     first_row_roots = {}
     for ci, char_name in enumerate(CHARACTERS):
-        for wi, weapon_name in enumerate(WEAPONS):
-            label = f"{char_name}_{weapon_name}"
+        for wi, rig_kind in enumerate(ALL_RIGS):
+            label = f"{char_name}_{rig_kind}"
             k = Figure(sc, label, ci, *cast[char_name])
             k.name = char_name
             k.root["hand_character"] = char_name.lower()
-            k.root["hand_weapon"] = weapon_name
-            k.root.location = xyz((wi * 1.6 - 1.6, 0, -ci * 1.5))
-            if ci == 0:
-                first_row_roots[weapon_name] = k.root
+            k.root["hand_weapon"] = rig_kind
+            k.root.location = xyz((wi * 1.6 - 2.4, 0, -ci * 1.5))
+            if ci == 0 and rig_kind in WEAPONS:
+                first_row_roots[rig_kind] = k.root
 
-            right_p = k.pivot(k.root, "Right")
-            left_p = k.pivot(k.root, "Left")
-
-            if weapon_name == "Pistol":
-                wrist_r, knuckle_r = pistol_right_hand(k, right_p, scale=0.96)
-                wrist_l = pistol_left_hand(k, left_p, scale=0.96)
-                trigger_dir = (-0.28, 0.10, -0.95)
-            elif weapon_name == "Sub":
-                wrist_r, knuckle_r = pistol_right_hand(k, right_p, scale=1.04, elbow_x=0.22, elbow_y=-0.135)
-                wrist_l = sub_left_hand(k, left_p, scale=1.10)
-                trigger_dir = (-0.28, 0.10, -0.95)
+            if rig_kind == "Legs":
+                build_legs_rig(k)
             else:
-                wrist_r, knuckle_r, wrist_l = build_guitar_rig(k, right_p, left_p, scale=1.62)
-                trigger_dir = (-0.52, -0.02, 0.85)
+                right_p = k.pivot(k.root, "Right")
+                left_p = k.pivot(k.root, "Left")
 
-            rig_viewmodel(k, label, wrist_r, knuckle_r, wrist_l, trigger_dir)
+                if rig_kind == "Pistol":
+                    wrist_r, knuckle_r = pistol_right_hand(k, right_p, scale=0.96)
+                    wrist_l = pistol_left_hand(k, left_p, scale=0.96)
+                    trigger_dir = (-0.28, 0.10, -0.95)
+                elif rig_kind == "Sub":
+                    wrist_r, knuckle_r = pistol_right_hand(k, right_p, scale=1.04, elbow_x=0.22, elbow_y=-0.135)
+                    wrist_l = sub_left_hand(k, left_p, scale=1.10)
+                    trigger_dir = (-0.28, 0.10, -0.95)
+                else:
+                    wrist_r, knuckle_r, wrist_l = build_guitar_rig(k, right_p, left_p, scale=1.34)
+                    trigger_dir = (-0.34, 0.02, -0.94)
+
+                rig_viewmodel(k, label, wrist_r, knuckle_r, wrist_l, trigger_dir)
             counts[label] = sum(len(o.data.vertices) for o in k.collection.objects if o.type == "MESH")
 
     attach_reference_weapons(sc, first_row_roots)

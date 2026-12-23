@@ -171,16 +171,31 @@ function resize() {
     h = innerHeight
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
   renderer.setSize(w, h)
-  camera.fov = state == 'menu' ? 60 : 73
   const menu = state === 'menu'
-  camera.setViewOffset(
-    w,
-    h,
-    menu ? -(w <= h ? 0.24 : 0.05) * w : 0,
-    menu ? (w <= h ? 0.2 : 0.04) * h : 0,
-    w,
-    h,
-  )
+  const stage = state === 'pause' || state === 'end'
+  camera.fov = menu ? 60 : stage ? 56 : 73
+  if (menu) {
+    camera.setViewOffset(
+      w,
+      h,
+      -(w <= h ? 0.24 : 0.05) * w,
+      (w <= h ? 0.2 : 0.04) * h,
+      w,
+      h,
+    )
+  } else if (stage) {
+    // Frame the full-body character on the left half beside the pause/end card.
+    camera.setViewOffset(
+      w,
+      h,
+      w <= h ? 0 : 0.22 * w,
+      w <= h ? -0.12 * h : 0.03 * h,
+      w,
+      h,
+    )
+  } else {
+    camera.setViewOffset(w, h, 0, 0, w, h)
+  }
 }
 onresize = resize
 resize()
@@ -233,6 +248,8 @@ function onCombatHit(info) {
   if (info.kills && info.airborne) airKillUntil = info.now + 0.22
   if (ac && sfxVolume > 0 && !music.muted) combatAudio(ac, ac.destination, ac.currentTime, sfxVolume, info)
 }
+let overlayMood = 'pause',
+  overlaySince = 0
 function mode(s) {
   state = s
   resize()
@@ -241,8 +258,9 @@ function mode(s) {
   const menu = s === 'menu'
   const keepHud = s === 'pause' || s === 'end'
   $('#menu').hidden = $('#tools').hidden = !menu
-  hero.visible = menu
-  weapon.visible = !menu
+  hero.visible = menu || keepHud
+  weapon.visible = s === 'play'
+  if (typeof playerLegsGroup !== 'undefined') playerLegsGroup.visible = false
   debris.forEach((o) => (o.visible = menu))
   $('#game').hidden = !keepHud && s !== 'play'
   $('#game').classList.toggle('overlay-hud', keepHud)
@@ -309,6 +327,7 @@ function start() {
     gun.fired = -10
     gun.recovery = undefined
   }
+  if (typeof cancelFlourish === 'function') cancelFlourish()
   resetMotion()
   nextCue = waveIndex = spawnCredit = 0
   castDeck = []
@@ -335,6 +354,10 @@ function start() {
 $('#play').onclick = start
 function stop(title, pause = false) {
   pauseMusic()
+  overlayMood = pause ? 'pause' : title === 'SHIFT COMPLETE' ? 'victory' : 'fail'
+  overlaySince = performance.now() * 0.001
+  $('#overlay').dataset.mood = overlayMood
+  if (typeof cancelFlourish === 'function') cancelFlourish()
   mode(pause ? 'pause' : 'end')
   displayScore = points || 0
   const scoreEl = $('#score')
@@ -367,6 +390,7 @@ function stop(title, pause = false) {
 function resume() {
   if (ac?.state === 'suspended') ac.resume()
   mode('play')
+  movePlayer(0, songTime())
   playMusic()
 }
 $('#again').onclick = () => (state === 'pause' ? resume() : start())
@@ -1121,6 +1145,9 @@ renderer.setAnimationLoop((ms) => {
       }
     }
     animateDebris()
+  } else if (state === 'pause' || state === 'end') {
+    const stageT = ms * 0.001
+    casting.stage(stageT, overlayMood, stageT - overlaySince)
   }
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
   poseWeapon(t, menu, timing)

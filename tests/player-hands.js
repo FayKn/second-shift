@@ -26,14 +26,15 @@ for (const file of ['assets/player-hands.js', 'player-mesh.js']) {
 const hands = vm.runInContext('playerHands', context)
 const characters = ['pager', 'cache', 'standby', 'miku', 'teto']
 const weapons = ['Pistol', 'Guitar', 'Sub']
+const allRigs = [...weapons, 'Legs']
 
 assert.deepEqual(Object.keys(hands).sort(), [...characters].sort(), 'All five characters must have hands')
 
 for (const charId of characters) {
   assert.deepEqual(
     Object.keys(hands[charId]).sort(),
-    [...weapons].sort(),
-    `${charId} must have hands for all three weapons`,
+    [...allRigs].sort(),
+    `${charId} must have hands for all three weapons plus Legs`,
   )
   for (const weap of weapons) {
     const mesh = context.playerHandMesh(charId, weap)
@@ -96,7 +97,57 @@ for (const charId of characters) {
     )
     mesh.dispose()
   }
+
+  // Verify character-specific first-person legs & boots rig and slide kick pose.
+  const legs = context.playerLegsMesh(charId)
+  assert.ok(legs, `playerLegsMesh(${charId}) must return a SkinnedMesh`)
+  assert.equal(legs.isSkinnedMesh, true)
+  const legBones = Array.from(legs.skeleton.bones, (b) => b.name)
+  assert.deepEqual(legBones, ['Hips', 'Thigh_R', 'Knee_R', 'Thigh_L', 'Knee_L'])
+  const kneeLIdx = legBones.indexOf('Knee_L')
+  const legPos = legs.geometry.attributes.position
+  const legSI = legs.geometry.attributes.skinIndex
+  const legSW = legs.geometry.attributes.skinWeight
+  let leftBootVert = -1,
+    minY = Infinity
+  for (let i = 0; i < legPos.count; i++) {
+    const a = legSI.getX(i),
+      b = legSI.getY(i)
+    assert.ok(a < legBones.length && b < legBones.length)
+    assert.ok(Math.abs(legSW.getX(i) + legSW.getY(i) - 1) < 1e-6)
+    const wKneeL = (a === kneeLIdx ? legSW.getX(i) : 0) + (b === kneeLIdx ? legSW.getY(i) : 0)
+    if (wKneeL > 0.9 && legPos.getY(i) < minY) {
+      minY = legPos.getY(i)
+      leftBootVert = i
+    }
+  }
+  assert.ok(leftBootVert >= 0, `${charId} legs must weight Knee_L boot vertices`)
+  const standBoot = new T.Vector3()
+  const slideBoot = new T.Vector3()
+  legs.pose({ slide: 0, stride: 0, strideAmp: 0, air: 0 })
+  legs.getVertexPosition(leftBootVert, standBoot)
+  legs.pose({ slide: 1, stride: 0, strideAmp: 0, air: 0 })
+  legs.getVertexPosition(leftBootVert, slideBoot)
+  assert.ok(
+    slideBoot.z < standBoot.z - 0.55,
+    `${charId} slide pose must kick left boot boldly forward (-Z), got stand=${standBoot.z} slide=${slideBoot.z}`,
+  )
+  legs.dispose()
 }
+
+// Verify full-body stage mood overlays (victory / fail / pause) on playerMesh.
+vm.runInContext(fs.readFileSync(path.join(root, 'assets/player-models.js'), 'utf8'), context)
+const stageMesh = context.playerMesh('pager')
+stageMesh.animate(1.0, null, 'pause')
+const pauseBlink = stageMesh.morphTargetInfluences[0]
+stageMesh.animate(1.0, null, 'fail')
+assert.ok(stageMesh.morphTargetInfluences[0] >= 0.44, 'Fail mood should half-close eyelids')
+stageMesh.animate(1.0, null, 'victory')
+const vicHead = stageMesh.skeleton.getBoneByName('Head').matrixWorld.clone()
+stageMesh.animate(1.25, null, 'victory')
+assert.ok(!stageMesh.skeleton.getBoneByName('Head').matrixWorld.equals(vicHead), 'Victory mood should groove live')
+assert.ok(pauseBlink >= 0)
+stageMesh.dispose()
 
 // Verify weapons.js integration with character switching and weapon equips.
 const dom = {}
@@ -200,6 +251,13 @@ Object.assign(sandbox, {
   points: 0,
   speedScore: 0,
   radius: 40,
+  player: new TS.Vector3(0, 0, 3),
+  height: 0,
+  yaw: 0,
+  pitch: 0,
+  cameraRoll: 0,
+  walk: 0,
+  velocity: new TS.Vector3(),
   songTime: () => 10,
   grade: () => 2,
   replayAttack: () => {},
@@ -214,19 +272,41 @@ for (const file of ['assets/player-hands.js', 'player-mesh.js', 'weapons.js']) {
 }
 
 const api = vm.runInNewContext(
-  '({ weapon, weaponHands, arsenal, equip, poseWeapon, warmWeaponHands, handCache })',
+  '({ weapon, weaponHands, playerLegsGroup, arsenal, equip, shoot, poseWeapon, warmWeaponHands, triggerFlourish, cancelFlourish, handCache, legsCache, receiver })',
   sandbox,
 )
 
 api.warmWeaponHands()
 assert.equal(api.handCache.size, 3, 'warmWeaponHands should pre-create all 3 weapon hand rigs for active character')
+assert.equal(api.legsCache.size, 1, 'warmWeaponHands should pre-create active character legs rig')
 api.poseWeapon(10, false, { phase: 0.25 })
 let visibleHands = api.weaponHands.children.filter((c) => c.visible)
 assert.equal(visibleHands.length, 1)
 assert.equal(visibleHands[0].name, 'pager_Pistol')
+assert.equal(api.playerLegsGroup.visible, false, 'Legs stay hidden when standing level')
+
+// Sliding reveals first-person legs kicking forward
+sandbox.slideUntil = 12
+api.poseWeapon(10.05, false, { phase: 0.3 })
+assert.equal(api.playerLegsGroup.visible, true, 'Legs appear during slide')
+sandbox.slideUntil = 0
+sandbox.pitch = -0.7
+api.poseWeapon(10.5, false, { phase: 0.4 })
+assert.equal(api.playerLegsGroup.visible, true, 'Legs appear when looking down')
+sandbox.pitch = 0
+
+// Echo weapon flourish pops & spins the desk phone handset, and shooting cancels it cleanly.
+api.triggerFlourish(11.0, false)
+api.poseWeapon(11.4, false, { phase: 0.5 })
+assert.ok(api.receiver.position.y > 0.06, 'Echo flourish should pop handset into the air')
+assert.ok(Math.abs(api.receiver.rotation.x) > 0.8, 'Echo flourish should spin handset')
+api.cancelFlourish()
+api.poseWeapon(11.45, false, { phase: 0.55 })
+assert.ok(Math.abs(api.receiver.position.y - 0.024) < 0.02, 'Cancelling flourish restores handset')
 
 api.equip(1)
 api.poseWeapon(10.1, false, { phase: 0.5 })
+assert.ok(Math.abs(api.weapon.scale.x - 0.57) < 1e-6, 'Overdrive guitar should be +30% bigger (0.57 scale)')
 visibleHands = api.weaponHands.children.filter((c) => c.visible)
 assert.equal(visibleHands.length, 1)
 assert.equal(visibleHands[0].name, 'pager_Guitar')

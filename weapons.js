@@ -34,11 +34,20 @@ const arsenal = [
 ]
 const weapon = group(camera)
 const weaponHands = group(weapon)
+const playerLegsGroup = group(scene)
+playerLegsGroup.visible = false
 const handCache = new Map()
+const legsCache = new Map()
 let activeHand = null
+let activeLegs = null
 let selected = 0
 let nextSlashDir = 1
 let activeSlashDir = 1
+let flourishStart = -10
+let flourishDuration = 1.08
+let _legSlideBlend = 0
+let _legAirBlend = 0
+let _legLastTime = undefined
 function activeCharacterId() {
   if (typeof casting !== 'undefined' && typeof casting.current === 'function') {
     return casting.current()
@@ -59,6 +68,19 @@ function getWeaponHand(characterId, weaponModel) {
   }
   return hand
 }
+function getPlayerLegs(characterId) {
+  if (typeof playerHands === 'undefined' || typeof playerLegsMesh !== 'function') return null
+  const id = playerHands[characterId]?.Legs ? characterId : 'pager'
+  let legs = legsCache.get(id)
+  if (!legs) {
+    legs = playerLegsMesh(id)
+    if (!legs) return null
+    legs.visible = false
+    playerLegsGroup.add(legs)
+    legsCache.set(id, legs)
+  }
+  return legs
+}
 function syncWeaponHands() {
   const gun = arsenal[selected]
   if (!gun) return null
@@ -70,13 +92,32 @@ function syncWeaponHands() {
   if (activeHand) activeHand.visible = true
   return activeHand
 }
+function syncPlayerLegs() {
+  const next = getPlayerLegs(activeCharacterId())
+  if (next !== activeLegs) {
+    if (activeLegs) activeLegs.visible = false
+    activeLegs = next
+  }
+  if (activeLegs) activeLegs.visible = true
+  return activeLegs
+}
 function warmWeaponHands() {
   const id = activeCharacterId()
   for (const gun of arsenal) getWeaponHand(id, gun.model)
+  getPlayerLegs(id)
   syncWeaponHands()
+  syncPlayerLegs()
+}
+function triggerFlourish(now = typeof songTime === 'function' ? songTime() : 0, auto = false) {
+  flourishStart = now
+  flourishDuration = auto ? 0.82 : 1.12
+}
+function cancelFlourish() {
+  flourishStart = -10
 }
 function equip(id) {
   selected = id
+  cancelFlourish()
   arsenal.forEach((gun, i) => {
     gun.mesh.visible = i === id
     gun.slot.setAttribute('aria-current', i === id)
@@ -517,6 +558,7 @@ function shoot(auto = false) {
   const minGap = cadence.instant ? (auto ? 0.062 : 0.03) : cadence.minGap
   const reqRecovery = cadence.instant ? minGap : (gun.recovery ?? cadence.baseDelay)
   if (now - lastShot < minGap || now - gun.fired < reqRecovery) return
+  cancelFlourish()
   lastShot = gun.fired = now
   kick = 1
   const ray = camera.getWorldDirection(_shotRay),
@@ -661,6 +703,7 @@ function shoot(auto = false) {
   const nextTier = comboTier(comboPoints)
   const nextMult = COMBO_MULTS[nextTier]
   const tieredUp = nextTier > prevTier
+  if (tieredUp && nextTier === 3) triggerFlourish(now, true)
   if (nextMult > maxComboMult) maxComboMult = nextMult
   comboWindow = Math.max(2.6, 3.6 - nextTier * 0.25) + (killCount > 0 ? 0.35 : 0)
   comboUntil = now + comboWindow
@@ -697,9 +740,50 @@ let _lastRecoveryScale = -1
 function smoothStep(x) {
   return x * x * (3 - 2 * x)
 }
+function posePlayerLegs(t, timing = null) {
+  const playing = state === 'play'
+  const legs = playing ? syncPlayerLegs() : null
+  if (!legs || typeof player === 'undefined') {
+    playerLegsGroup.visible = false
+    _legLastTime = undefined
+    return
+  }
+  const dt = _legLastTime === undefined ? 0.016 : clamp(t - _legLastTime, 0, 0.08)
+  _legLastTime = t
+  const sliding = t < slideUntil
+  const airNow = typeof grounded !== 'undefined' && !grounded
+  const blendRate = 1 - Math.exp(-dt * 14)
+  _legSlideBlend += ((sliding ? 1 : 0) - _legSlideBlend) * blendRate
+  _legAirBlend += ((airNow ? 1 : 0) - _legAirBlend) * (1 - Math.exp(-dt * 11))
+
+  const pitchNow = typeof pitch === 'number' ? pitch : 0
+  const showLegs = _legSlideBlend > 0.02 || pitchNow < -0.22
+  playerLegsGroup.visible = showLegs
+  if (!showLegs) return
+
+  const footY = typeof height === 'number' ? height : ground(player)
+  const yawNow = typeof yaw === 'number' ? yaw : 0
+  const rollNow = typeof cameraRoll === 'number' ? cameraRoll : 0
+  playerLegsGroup.position.set(player.x, footY, player.z)
+  playerLegsGroup.rotation.set(0, yawNow, 0)
+
+  const speedNow = typeof velocity !== 'undefined' ? velocity.length() : 0
+  const strideNow = typeof walk === 'number' ? walk : 0
+  const beatPulse = timing ? (1 - (((timing.phase % 1) + 1) % 1)) ** 3 : 0
+  legs.pose({
+    slide: _legSlideBlend,
+    stride: strideNow,
+    strideAmp: clamp(speedNow / 7.6, 0, 1.15),
+    air: _legAirBlend,
+    roll: rollNow,
+    beat: beatPulse,
+  })
+}
 function poseWeapon(t, menu, timing = null) {
-  weapon.visible = !menu
-  if (menu) return
+  const hidden = menu || state !== 'play'
+  weapon.visible = !hidden
+  posePlayerLegs(t, timing)
+  if (hidden) return
   const gun = arsenal[selected],
     guitar = selected === 1,
     sub = selected === 2
@@ -709,18 +793,35 @@ function poseWeapon(t, menu, timing = null) {
   const elapsed = t - gun.fired
   const recSpan = Math.max(0.03, gun.recovery ?? gun.delay)
   const instant = typeof hasModifier === 'function' && hasModifier('instantReload')
+  const fElapsed = t - flourishStart
+  const fPhase = fElapsed >= 0 && fElapsed < flourishDuration ? fElapsed / flourishDuration : -1
+  const flourishEnv = fPhase >= 0 ? Math.sin(Math.PI * fPhase) : 0
   if (guitar) {
     const press = Math.sin(Math.PI * clamp(elapsed / Math.min(0.24, recSpan), 0, 1))
-    keysLeft.position.z = 0.049 - (activeSlashDir > 0 ? 0.012 : 0.003) * press
-    keysRight.position.z = 0.049 - (activeSlashDir < 0 ? 0.012 : 0.003) * press
+    const rippleL = fPhase >= 0 ? 0.011 * Math.max(0, Math.sin(fPhase * Math.PI * 6)) * flourishEnv : 0
+    const rippleR = fPhase >= 0 ? 0.011 * Math.max(0, -Math.sin(fPhase * Math.PI * 6)) * flourishEnv : 0
+    keysLeft.position.z = 0.049 - (activeSlashDir > 0 ? 0.012 : 0.003) * press - rippleL
+    keysRight.position.z = 0.049 - (activeSlashDir < 0 ? 0.012 : 0.003) * press - rippleR
   } else if (sub) {
     const progress = instant ? 1 : clamp(elapsed / recSpan, 0, 1)
-    paper.scale.y = 0.18 + 0.82 * smoothStep(progress)
-    paper.rotation.x = -0.3 + 0.24 * Math.sin(progress * Math.PI * 4) * (1 - progress)
+    const fFeed = fPhase >= 0 ? 0.35 * Math.sin(fPhase * Math.PI * 3) * flourishEnv : 0
+    paper.scale.y = clamp(0.18 + 0.82 * smoothStep(progress) + fFeed, 0.15, 1.25)
+    paper.rotation.x =
+      -0.3 +
+      0.24 * Math.sin(progress * Math.PI * 4) * (1 - progress) +
+      (fPhase >= 0 ? 0.28 * Math.sin(fPhase * Math.PI * 6) * flourishEnv : 0)
   } else {
     const lift = Math.sin(Math.PI * clamp(elapsed / Math.min(0.15, recSpan), 0, 1))
-    receiver.position.y = 0.024 + 0.016 * lift
-    receiver.rotation.x = -0.13 * lift
+    if (fPhase >= 0) {
+      // Mid-air handset flip during Echo flourish!
+      const hop = Math.sin(Math.PI * fPhase)
+      const spin = smoothStep(clamp((fPhase - 0.08) / 0.84, 0, 1))
+      receiver.position.y = 0.024 + 0.088 * hop
+      receiver.rotation.x = -Math.PI * 2 * spin
+    } else {
+      receiver.position.y = 0.024 + 0.016 * lift
+      receiver.rotation.x = -0.13 * lift
+    }
   }
   const recVal = instant ? 1 : clamp(elapsed / recSpan, 0, 1)
   if (recVal !== _lastRecoveryScale) {
@@ -745,10 +846,10 @@ function poseWeapon(t, menu, timing = null) {
         strike = 1 - smoothStep((u - 0.44) / 0.56)
       }
     }
-    const gx = Math.min(0.35, 0.195 * camera.aspect)
+    const gx = Math.min(0.38, 0.2 * camera.aspect)
     let px = gx,
-      py = -0.37 + 0.004 * Math.sin(t * 3.8),
-      pz = -0.56
+      py = -0.44 + 0.004 * Math.sin(t * 3.8),
+      pz = -0.57
     let rx = -0.32,
       ry = -0.36,
       rz = -0.22 - roll * 0.85 + 0.015 * Math.sin(t * 2.2)
@@ -770,8 +871,17 @@ function poseWeapon(t, menu, timing = null) {
         ry += wind * 0.86 - strike * 0.38
         rz += wind * 1.16 - strike * 0.7
       }
+    } else if (fPhase >= 0) {
+      // Rock-star guitar flourish: bring body across center-right, tilt fretboard, and strum!
+      const sway = Math.sin(fPhase * Math.PI * 2)
+      px += -0.14 * flourishEnv
+      py += 0.06 * flourishEnv + 0.025 * Math.sin(fPhase * Math.PI * 4) * flourishEnv
+      pz += -0.05 * flourishEnv
+      rx += 0.18 * flourishEnv
+      ry += 0.42 * flourishEnv + 0.16 * sway * flourishEnv
+      rz += 0.48 * flourishEnv + 0.14 * sway * flourishEnv
     }
-    weapon.scale.setScalar(0.44)
+    weapon.scale.setScalar(0.57)
     weapon.position.set(px, py, pz)
     weapon.rotation.set(rx, ry, rz)
     if (hand) {
@@ -780,6 +890,8 @@ function poseWeapon(t, menu, timing = null) {
         recoil: activeSlashDir * (strike - wind * 0.4),
         beat: beatPulse,
         guitar: true,
+        flourish: flourishEnv,
+        flourishPhase: fPhase >= 0 ? fPhase : 0,
       })
     }
     return
@@ -788,19 +900,43 @@ function poseWeapon(t, menu, timing = null) {
   const triggerPull =
     elapsed >= 0 && elapsed < 0.14 ? Math.sin(Math.PI * clamp(elapsed / 0.14, 0, 1)) : 0
   const x = Math.min(0.24, 0.125 * camera.aspect)
+  let px = x,
+    py = (sub ? -0.225 : -0.166) + 0.003 * Math.sin(t * 4) + 0.02 * recoil,
+    pz = -0.405 + 0.04 * recoil
+  let rx = 0.14 + recoil * 0.24,
+    ry = 0.24,
+    rz = -0.12 - roll
+  if (fPhase >= 0) {
+    const wave = Math.sin(fPhase * Math.PI * 2)
+    if (sub) {
+      // Heavy printer bass cannon bounce & side-driver showcase
+      px += -0.04 * flourishEnv
+      py += 0.035 * flourishEnv + 0.018 * Math.abs(Math.sin(fPhase * Math.PI * 3)) * flourishEnv
+      pz += -0.025 * flourishEnv
+      rx += 0.16 * flourishEnv + 0.08 * wave * flourishEnv
+      ry += 0.34 * flourishEnv + 0.18 * wave * flourishEnv
+      rz += -0.16 * flourishEnv + 0.12 * wave * flourishEnv
+    } else {
+      // Echo desk-phone pistol inspect tilt while the handset flips mid-air
+      px += -0.055 * flourishEnv
+      py += 0.032 * flourishEnv
+      pz += -0.02 * flourishEnv
+      rx += 0.14 * flourishEnv - 0.1 * wave * flourishEnv
+      ry += 0.44 * flourishEnv + 0.22 * wave * flourishEnv
+      rz += 0.22 * flourishEnv - 0.18 * wave * flourishEnv
+    }
+  }
   weapon.scale.setScalar(sub ? 0.65 : 0.83)
-  weapon.position.set(
-    x,
-    (sub ? -0.225 : -0.166) + 0.003 * Math.sin(t * 4) + 0.02 * recoil,
-    -0.405 + 0.04 * recoil,
-  )
-  weapon.rotation.set(0.14 + recoil * 0.24, 0.24, -0.12 - roll)
+  weapon.position.set(px, py, pz)
+  weapon.rotation.set(rx, ry, rz)
   if (hand) {
     hand.pose({
       trigger: triggerPull,
       recoil,
       beat: beatPulse,
       guitar: false,
+      flourish: flourishEnv,
+      flourishPhase: fPhase >= 0 ? fPhase : 0,
     })
   }
 }

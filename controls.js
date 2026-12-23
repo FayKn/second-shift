@@ -200,6 +200,7 @@ onkeydown = (e) => {
     if (e.code === 'Space' && !jump(songTime())) jumpQueued = songTime() + 0.12
     if (['ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code)) slide()
     if (e.code === 'KeyE') dash()
+    if (e.code === 'KeyF' && typeof triggerFlourish === 'function') triggerFlourish(songTime(), false)
     if (e.code === 'KeyZ' || e.key?.toLowerCase() === 'z') skipSilence()
     if (e.code === 'KeyL' && !locked) {
       capture()
