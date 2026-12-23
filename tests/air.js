@@ -16,6 +16,7 @@ function makeEnv({ bpm = 200, arenaRadius = 45, pillars = [], groundFn = null } 
   const difficultyButtons = []
 
   const document = {
+    addEventListener() {},
     body: { classList: { toggle() {} } },
     pointerLockElement: null,
     hidden: false,

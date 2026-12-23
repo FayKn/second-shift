@@ -3,7 +3,7 @@
 const builtinCount = tracks.length
 tracks.forEach((t, i) => {
   t.url = 'assets/' + i + '.mp3'
-  t.offset = 0.025
+  t.offset ??= 0.025
 })
 let db,
   currentUrl,
@@ -42,11 +42,31 @@ function saveSong(id, metadata, file) {
     }
   })
 }
+let previewWave
+function trackWave(chart) {
+  const bars = document.createElement('i')
+  bars.className = 'waveform'
+  bars.setAttribute('aria-hidden', 'true')
+  // One mask per row keeps even a long library cheap to scroll.
+  let path = ''
+  for (let n = 0; n < 36; n++) {
+    const b = chart.beats[Math.floor((n * chart.beats.length) / 36)]
+    const height = 2 + Math.round(18 * (b.energy * 0.58 + b.onset * 0.27 + b.bass * 0.15) ** 2)
+    path += 'M' + (n * 4 + 1) + ' ' + (20 - height) + 'v' + height * 2
+  }
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 40" preserveAspectRatio="none"><path stroke="black" stroke-width="2.6" d="' +
+    path +
+    '"/></svg>'
+  bars.style.maskImage = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")'
+  return bars
+}
 function renderList() {
+  previewWave = null
   const list = $('#list'),
     q = $('#search').value.toLowerCase().trim()
   list.replaceChildren()
-  tracks.forEach(({ name, bpm }, i) => {
+  tracks.forEach(({ name, bpm, chart }, i) => {
     if (!name.toLowerCase().includes(q) && !String(bpm).includes(q)) return
     const btn = document.createElement('button')
     btn.className = 'row' + (i === index ? ' selected' : '')
@@ -56,14 +76,26 @@ function renderList() {
       ['span', String(i + 1).padStart(2, '0')],
       ['b', name],
       ['small', bpm + ' BPM'],
+      [
+        'time',
+        Math.floor(chart.duration / 60) +
+          ':' +
+          String(Math.floor(chart.duration % 60)).padStart(2, '0'),
+      ],
     ]) {
       const label = document.createElement(tag)
       label.textContent = text
       btn.append(label)
+      if (tag === 'b') {
+        const wave = trackWave(chart)
+        if (i === index) previewWave = wave
+        btn.append(wave)
+      }
     }
     btn.onclick = () => select(i)
     list.append(btn)
   })
+  $('#trackCount').textContent = String(list.children.length).padStart(2, '0')
   if (!list.children.length) list.textContent = 'No matching tracks'
   $('#edit').hidden = !list.querySelector('.selected')
   $('#play').title = tracks[index].name
@@ -111,6 +143,7 @@ async function select(i, decoded = null) {
   const sameRecording = song === tracks[index] && beatBuffer
   const token = ++sourceToken
   index = i
+  casting.forSong(song)
   beatBuffer = decoded || sameRecording || null
   pauseMusic()
   music.removeAttribute('src')

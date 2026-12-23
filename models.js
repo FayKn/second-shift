@@ -87,4 +87,4 @@ function pose(g, stride, lean = 0) {
   }
 }
 const enemy = fromStudio(studio.models.Runner)
-const hero = group(scene, -0.52, 0, -2.48)
+const hero = group(scene, -0.6, 0, -2.48)

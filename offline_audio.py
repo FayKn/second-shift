@@ -8,7 +8,7 @@ from pathlib import Path
 def build():
     assets = Path(__file__).parent / "assets"
     audio = [
-        base64.b64encode((assets / f"{i}.mp3").read_bytes()).decode() for i in range(3)
+        base64.b64encode((assets / f"{i}.mp3").read_bytes()).decode() for i in range(4)
     ]
     (assets / "offline-audio.js").write_text(
         "const offlineAudio = " + json.dumps(audio) + "\n"

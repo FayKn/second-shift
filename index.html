@@ -39,110 +39,12 @@
       button:focus-visible {
         outline: 3px solid #00aabb;
       }
-      #menu {
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(100deg, #efffffed 0%, #efffffaa 27%, transparent 55%);
-        padding: 6vh 6vw;
-      }
-      header,
-      footer,
-      .row,
-      #hud,
-      #tools {
+      #hud {
         display: flex;
         align-items: center;
         gap: 1.6vh;
       }
-      header,
-      footer,
-      #tools,
-      .label {
-        font: 900 1.45vh Arial;
-        letter-spacing: 0.18em;
-        text-transform: uppercase;
-      }
-      .logo {
-        width: 3.9vh;
-        height: 3.9vh;
-        border: 0.48vh solid;
-        border-radius: 100%;
-        position: relative;
-      }
-      .logo:after {
-        content: '';
-        position: absolute;
-        width: 37%;
-        height: 44%;
-        border-left: 0.42vh solid;
-        border-bottom: 0.42vh solid;
-        left: 45%;
-        top: 6%;
-        transform: skew(-12deg);
-      }
-      h1 {
-        font: 14.3vh/0.76 fast;
-        margin: 4vh 0 4vh -0.5vh;
-        letter-spacing: -0.035em;
-      }
-      em {
-        color: var(--red);
-      }
-      #list {
-        margin: 1.4vh 0 1.9vh;
-        width: min(45vh, 85vw);
-      }
-      .row,
-      #play {
-        width: 100%;
-        height: 7.3vh;
-        background: #ffffffd9;
-        margin-bottom: 0.7vh;
-        padding: 0 2.1vh;
-        clip-path: polygon(0 0, 100% 0, calc(100% - 1.25vh) 100%, 0 100%);
-      }
-      .row.selected {
-        background: var(--red);
-        color: white;
-      }
-      .row b {
-        font: 3.15vh fast;
-        text-transform: uppercase;
-      }
-      .row small {
-        margin-left: auto;
-        font-size: 1.42vh;
-        letter-spacing: 0.04em;
-      }
-      #play {
-        background: #101827;
-        color: white;
-        font: 3.6vh fast;
-        width: min(45vh, 85vw);
-        text-transform: uppercase;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        height: 8vh;
-      }
-      footer {
-        position: absolute;
-        bottom: 4vh;
-        letter-spacing: 0.08em;
-        font-size: 1.3vh;
-      }
-      #tools {
-        position: absolute;
-        right: 4vw;
-        top: 5vh;
-        z-index: 3;
-      }
-      #tools button {
-        background: #ffffffbb;
-        padding: 1.2vh 1.6vh;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-      }
+      em {color: var(--red)}
       [hidden] {
         display: none !important;
       }
@@ -234,21 +136,6 @@
         touch-action: none;
         user-select: none;
       }
-      @media (max-aspect-ratio: 1/1) {
-        h1 {
-          font-size: 21vw;
-        }
-        .row b {
-          font-size: 5vw;
-        }
-        footer {
-          font-size: 2vw;
-        }
-        #menu {
-          background: #efffff66;
-        }
-      }
-
       #game {
         position: absolute;
         inset: 0;
@@ -501,46 +388,11 @@
         border-radius: 50%;
       }
 
-      #gear {
-        position: absolute;
-        bottom: 10vh;
-        right: 4vw;
-        width: min(51vh, 41vw);
-        text-align: right;
-      }
-      #loadout {
-        display: flex;
-        gap: .55vh;
-        margin-top: 1vh;
-      }
-      #loadout button, #loadoutHud {
-        color: #101827;
-        background: #f3feffed;
+      #loadoutHud {
         font: 2.45vh fast;
         text-transform: uppercase;
         white-space: pre;
         transform: skew(-9deg);
-      }
-      #loadout button {
-        flex: 1;
-        font-size: min(2.45vh,2vw);
-        padding: 1.15vh 0;
-      }
-      #loadout button[aria-pressed=true] {
-        background: #101827;
-        color: white;
-        box-shadow: inset 0 -.36vh #14ebdd;
-      }
-      #instrument {
-        display: inline-block;
-        font: 2.55vh fast;
-        text-transform: uppercase;
-        background: #101827;
-        color: white;
-        padding: .5vh 1.4vh;
-        transform: skew(-9deg);
-      }
-      #loadoutHud {
         position: absolute;
         bottom: 5vh;
         right: 4vw;
@@ -556,30 +408,7 @@
         transform-origin: left;
       }
       @media(max-aspect-ratio: 1/1){
-        #gear {bottom:5vh; width:90vw}
-        #loadout button { font-size:2.1vh }
-        #instrument {font-size:2vh}
-        footer {display:none}
-        #menu {overflow-y:auto}
         #health {bottom:calc(6vh + 9vw)}
-      }
-      #difficulty {
-        display: flex;
-        width: min(45vh, 85vw);
-        gap: 0.6vh;
-        margin: 1.2vh 0 2vh;
-      }
-      #difficulty button {
-        flex: 1;
-        background: #ffffffdf;
-        text-transform: uppercase;
-        font: 2.55vh fast;
-        height: 5.1vh;
-        transform: skewX(-9deg);
-      }
-      #difficulty button[aria-pressed='true'] {
-        color: white;
-        background: #101827;
       }
       #cross:before {
         content: '';
@@ -651,54 +480,12 @@
       #overlay {
         padding-top: 17vh;
       }
-      #libraryBar {
-        display: flex;
-        gap: 0.65vh;
-        width: min(45vh, 85vw);
-        height: 4.7vh;
-        margin-top: 1.15vh;
-      }
-      #search {
-        min-width: 0;
-        flex: 1;
-        background: #ffffffdf;
-        border: none;
-        padding: 0 1.4vh;
-        font: 600 1.7vh Arial;
-        color: #101827;
-      }
-      #libraryBar button,
       #editor button {
         background: #101827;
         color: white;
         font: 2.1vh fast;
         padding: 0.65vh 1.65vh;
         text-transform: uppercase;
-      }
-      #list {
-        height: 24vh;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        scrollbar-width: thin;
-        scrollbar-color: #101827 transparent;
-        margin: 0.85vh 0 1.35vh;
-      }
-      #list b {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      #list small {
-        white-space: nowrap;
-      }
-      #libraryStatus {
-        font-size: 1.4vh;
-        margin-top: 0.4vh;
-        max-width: 45vh;
-      }
-      h1 {
-        font-size: min(13.4vh, 20vw);
-        margin: 3vh 0 3.2vh -0.5vh;
       }
       button:disabled {
         opacity: 0.52;
@@ -815,54 +602,44 @@
   </head>
   <body>
     <section id="menu">
-      <header><i class="logo"></i> On the clock</header>
-      <h1>SECOND<br /><em>SHIFT</em></h1>
-      <div class="label">Track library</div>
-      <div id="libraryBar">
-        <input
-          type="search"
-          id="search"
-          placeholder="Search title or BPM"
-          aria-label="Search tracks"
-        />
-        <button id="edit" hidden>Edit</button><button id="import">+ Import</button>
-        <input hidden type="file" id="audioFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" />
-      </div>
-      <div role="status" id="libraryStatus"></div>
-      <div id="list"></div>
-      <div class="label">Difficulty</div>
-      <div id="difficulty"></div>
-      <button id="play">▶ &nbsp; Start run <span>→</span></button>
+      <section id="library" aria-label="Track library">
+        <h1>SECOND <em>SHIFT</em></h1>
+        <div class="label" id="trackHeading">Track library <span id="trackCount"></span></div>
+        <div id="libraryBar">
+          <input type="search" id="search" placeholder="Search title or BPM" aria-label="Search tracks" />
+          <button id="edit" hidden>Edit</button><button id="import">+ Import</button>
+          <input hidden type="file" id="audioFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac" />
+        </div>
+        <div role="status" id="libraryStatus"></div>
+        <div id="list"></div>
+      </section>
+      <section id="playerPicker" aria-label="Player">
+        <button id="prevPlayer" aria-label="Previous player">‹</button>
+        <div aria-live="polite">
+          <b id="playerName"></b>
+          <div id="playerSteps" aria-hidden="true"></div>
+        </div>
+        <button id="nextPlayer" aria-label="Next player">›</button>
+      </section>
+      <div id="mystery" hidden aria-hidden="true">?</div>
       <section id="setup" aria-label="Run setup">
-        <button id="choosePlayer" aria-haspopup="dialog">
-          <span>Player model</span><b id="playerName">Pager</b>
+        <button id="chooseMap" class="option" aria-haspopup="dialog">
+          <img alt="" id="coursePhoto" />
+          <span class="label" id="courseNumber"></span><b id="courseName"></b>
         </button>
-        <button id="chooseMap" aria-haspopup="dialog">
-          <span id="courseNumber"></span><b id="courseName"></b>
+        <button id="chooseCrew" class="option" aria-haspopup="dialog">
+          <span class="label">Enemy lineup</span><b id="crewName"></b>
         </button>
-        <button id="chooseCrew" aria-haspopup="dialog">
-          <span>Enemy lineup</span><b id="crewName">6 recruits</b>
-        </button>
+        <div id="challenge">
+          <div class="label">Difficulty</div>
+          <div id="difficulty"></div>
+        </div>
+        <button id="play">Start run <span>→</span></button>
       </section>
-      <section id="gear" aria-label="Starting weapon">
-        <div id="instrument"></div>
-        <div id="loadout"></div>
-      </section>
-      <footer>
-        WASD Move　 /　 Shift Slide + Air slide　 /　 Space Jump　 /　 LMB Fire　 /　 RMB Dash　 /　 1–3 Weapons　 /　 Esc Pause
-      </footer>
     </section>
     <div id="tools">
       <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
     </div>
-    <dialog id="playerPicker" class="picker" aria-labelledby="playerHeading">
-      <div class="heading">
-        <h2 id="playerHeading">Choose <em>player</em></h2>
-        <button class="close" id="closePlayers">BACK ×</button>
-      </div>
-      <div id="playerChoices"></div>
-      <p id="playerHint">Two guest vocalists are off shift. Import a track with a guest’s name in the title to call them in.</p>
-    </dialog>
     <dialog id="crewPicker" class="picker" aria-labelledby="crewHeading">
       <div class="heading">
         <div>
@@ -955,7 +732,7 @@
       <p></p>
       <div id="breakdown"></div>
       <div id="rules">
-        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • 1–3 weapons<br />
+        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • ← / → or wheel to switch weapons<br />
         Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
         Airborne hits &amp; kills earn a <strong>3× AIR SCORE BOOSTER</strong>. Chain air slides for extra points.<br />
         Fill the combo wheel up to <strong>3×</strong> with steady hits and weapon switches!
@@ -975,6 +752,7 @@
     <script src="assets/0.js"></script>
     <script src="assets/1.js"></script>
     <script src="assets/2.js"></script>
+    <script src="assets/3.js"></script>
     <script src="three.min.js"></script>
     <script src="assets/models.js"></script>
     <script src="assets/office-models.js"></script>

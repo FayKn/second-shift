@@ -9,7 +9,7 @@ checks = """() => {
  music.pause()
  const check=(v,msg)=>{if(!v)throw Error(msg)}
  const chart=tracks[index].chart,beat=60/tracks[index].bpm
- const cue=chart.cues[0].time+.025001
+ const cue=chart.cues[0].time+timingOffset()+.000001
  check(grade(cue)===2&&grade(cue+.22*beat)===1&&grade(cue+.48*beat)===0,'timing tiers')
  check(health===level.hp,'difficulty health')
  check(Math.abs(music.duration-chart.duration)<.15,'audio length')
@@ -85,7 +85,7 @@ checks = """() => {
  health=level.hp
  let kinds=new Set(),crew=new Set(),total=0
  for(const cue of chart.cues){
-    schedule(cue.time+.026)
+    schedule(cue.time+timingOffset()+.001)
     for(const n of actors){kinds.add(n.name);crew.add(n.id);total++}
     clearActors()
  }
@@ -103,6 +103,7 @@ with sync_playwright() as pw:
     page.goto(Path('index.html').resolve().as_uri())
     page.set_default_timeout(7000)
     page.wait_for_function("!music.paused && music.currentTime>0 && $('#listen').ariaPressed==='true'")
+    page.wait_for_function("!$('#gear') && !$('#loadout') && !$('#instrument') && !weapon.visible")
     page.click('#listen')
     page.click('.row:nth-child(2)')
     assert page.evaluate("music.paused && $('#listen').ariaPressed==='false'")
@@ -126,8 +127,13 @@ with sync_playwright() as pw:
     page.wait_for_function('!previewBlocked && !music.paused && music.currentTime>0')
     print('Automatic previews, toggle, editor and gesture fallback passed')
     assert page.evaluate("""() => {
-      for (const {chart} of tracks) {
-        validateChart(chart, chart.duration)
+      if (builtinCount !== 4 || tracks.length !== 4) return false
+      for (const {chart} of tracks) validateChart(chart, chart.duration)
+      const metro = tracks[3]
+      if (Number(metro.bpm) !== 120 || metro.url !== 'assets/3.mp3' ||
+          !Number.isFinite(metro.offset) || localBpm(metro.chart.beats, 1) !== 120)
+        return false
+      for (const {chart} of tracks.slice(0, 3)) {
         const {bassEnvelope, percussion, ...legacy}=chart
         if(!percussion.kick.length||!percussion.snare.length||!percussion.hat.length)return false
         validateChart(legacy,legacy.duration)
@@ -203,15 +209,63 @@ with sync_playwright() as pw:
             page.keyboard.press('Escape')
             page.wait_for_function("state==='pause'")
             page.click('#back')
-            page.wait_for_function('!music.paused')
-    page.click('#loadout button:nth-child(2)')
+            page.wait_for_function('!music.paused && !weapon.visible')
+    # Separate simple checks for the 4th builtin (120 BPM metronome with its own offset).
+    page.click('.row:nth-child(4)')
+    page.wait_for_function('index===3 && !music.paused && music.currentTime>.1')
     page.click('#play')
-    page.wait_for_function('locked && music.currentTime>.1')
-    page.evaluate('music.pause()')
-    assert page.evaluate('selected===1 && !!$("#beats") && !$("#radar")')
-    page.keyboard.press('3')
-    assert page.evaluate('selected===2 && arsenal[2].mesh.visible')
-    page.keyboard.press('2')
+    page.wait_for_function("""() => {
+      if (!locked || music.currentTime <= .1) return false
+      music.pause()
+      return true
+    }""")
+    print(page.evaluate("""() => {
+      const check=(v,msg)=>{if(!v)throw Error(msg)}
+      const track=tracks[index], chart=track.chart, beat=60/Number(track.bpm)
+      check(index===3 && Number(track.bpm)===120 && track.url==='assets/3.mp3','metronome metadata')
+      check(Number.isFinite(track.offset) && timingOffset()===track.offset,'metronome own offset')
+      check(Math.abs(music.duration-chart.duration)<.15,'metronome audio length')
+      check(weapon.visible,'weapon visible in gameplay')
+      const probe=chart.beats[Math.min(4,chart.beats.length-2)].time+timingOffset()
+      const {perfectSec,closeSec}=gradeWindows(beat)
+      check(grade(probe)===2 && grade(probe+(perfectSec+closeSec)/2)===1 && grade(probe+.48*beat)===0,'metronome timing tiers')
+      clearActors()
+      nextSpawn=nextCue=0
+      schedule(chart.cues[0].time+timingOffset()+.001)
+      check(actors.length>=1,'metronome first spawn')
+      return [track.name, track.bpm, track.offset, chart.beats.length, chart.cues.length]
+    }"""))
+    page.keyboard.press('Escape')
+    page.wait_for_function("state==='pause'")
+    page.click('#back')
+    page.wait_for_function('!music.paused && !weapon.visible')
+    page.click('.row:nth-child(3)')
+    page.wait_for_function('index===2 && !music.paused && music.currentTime>.1')
+    page.click('#play')
+    page.wait_for_function("""() => {
+      if (!locked || music.currentTime <= .1) return false
+      music.pause()
+      return true
+    }""")
+    assert page.evaluate('selected===0 && weapon.visible && !!$("#beats") && !$("#radar")')
+    before_yaw, before_shot = page.evaluate('[yaw, lastShot]')
+    page.keyboard.down('ArrowRight')
+    page.evaluate('movePlayer(0.1, music.currentTime)')
+    assert page.evaluate('([y, s]) => selected===1 && arsenal[1].mesh.visible && !arsenal[0].mesh.visible && yaw===y && lastShot===s', [before_yaw, before_shot])
+    page.keyboard.up('ArrowRight')
+    page.keyboard.press('ArrowRight')
+    assert page.evaluate('([y, s]) => selected===2 && arsenal[2].mesh.visible && yaw===y && lastShot===s', [before_yaw, before_shot])
+    page.keyboard.press('ArrowRight')
+    assert page.evaluate('([y, s]) => selected===0 && arsenal[0].mesh.visible && yaw===y && lastShot===s', [before_yaw, before_shot])
+    page.keyboard.down('ArrowLeft')
+    page.evaluate('movePlayer(0.1, music.currentTime)')
+    assert page.evaluate('([y, s]) => selected===2 && arsenal[2].mesh.visible && yaw===y && lastShot===s', [before_yaw, before_shot])
+    page.keyboard.up('ArrowLeft')
+    page.keyboard.press('ArrowLeft')
+    assert page.evaluate('([y, s]) => selected===1 && arsenal[1].mesh.visible && yaw===y && lastShot===s', [before_yaw, before_shot])
+    for delta, expected in [(120, 2), (120, 0), (-120, 2), (-120, 1)]:
+        page.mouse.wheel(0, delta)
+        assert page.evaluate('([e, y, s]) => selected===e && arsenal[e].mesh.visible && yaw===y && lastShot===s', [expected, before_yaw, before_shot])
     print(page.evaluate("""()=>{
       const check=(v,msg)=>{if(!v)throw Error(msg)}
       const chart=tracks[index].chart
@@ -309,8 +363,14 @@ with sync_playwright() as pw:
       return 'Weapon selection, attacks, cover, choreography and bass slams passed'
     }"""))
     page.evaluate('()=>{clearActors();nextSpawn=tracks[index].chart.cues.length;health=level.hp}')
+    switch_actions = [
+        lambda: page.keyboard.press('ArrowRight'),
+        lambda: page.mouse.wheel(0, 120),
+        lambda: page.keyboard.press('ArrowRight'),
+    ]
     for weapon in range(3):
-        page.keyboard.press(str(weapon+1))
+        assert page.evaluate('selected') == weapon
+        yaw_before = page.evaluate('yaw')
         t=12+3*weapon
         page.evaluate(f'music.currentTime={t}')
         page.mouse.down()
@@ -318,9 +378,16 @@ with sync_playwright() as pw:
         assert abs(shot-t)<.01
         for switch in (False,True):
             if switch:
-                page.keyboard.press(str((weapon+1)%3+1))
+                switch_actions[weapon]()
+                assert page.evaluate('selected') == (weapon + 1) % 3
             page.evaluate("()=>{music.currentTime+=1.1;update(music.currentTime)}")
-            assert page.evaluate('lastShot')==shot
+            assert page.evaluate('([s, y]) => lastShot===s && yaw===y', [shot, yaw_before])
+        if weapon == 2:
+            page.keyboard.press('ArrowLeft')
+            assert page.evaluate('([s, y]) => selected===2 && lastShot===s && yaw===y', [shot, yaw_before])
+            page.mouse.wheel(0, -120)
+            page.evaluate("()=>{music.currentTime+=1.1;update(music.currentTime)}")
+            assert page.evaluate('([s, y]) => selected===1 && lastShot===s && yaw===y', [shot, yaw_before])
         page.mouse.up()
     page.mouse.down(button='right')
     page.mouse.click(480,270)
@@ -388,7 +455,7 @@ with sync_playwright() as pw:
       $('#songForm').requestSubmit()
       $('#cancel').click()
     }""")
-    page.wait_for_function('index===3&&!!music.src&&!music.paused')
+    page.wait_for_function('index===builtinCount&&!!music.src&&!music.paused')
     assert page.evaluate("""async ()=>{
       const songs=await readStore('songs')
       const audio=await readStore('audio')
@@ -411,7 +478,7 @@ with sync_playwright() as pw:
       return true
     }""")
     page.reload()
-    page.wait_for_function('tracks.length===4')
+    page.wait_for_function('tracks.length===builtinCount+1')
     assert page.evaluate("""() => {
       const [legacy,custom,mismatch]=tracks
       return legacy.name==='Edited 0' && legacy.offset===0.1 &&
@@ -423,8 +490,8 @@ with sync_playwright() as pw:
     print('Saved bass analysis and legacy edits passed')
     page.fill('#search','Import test')
     page.click('.row')
-    page.wait_for_function('tracks[3].chart.percussion?.kick.length>=80')
-    assert page.evaluate('tracks[3].chart.cues[1].force && tracks[3].chart.beats[0].visuals.accent==="#ff00ff"')
+    page.wait_for_function('tracks[builtinCount].chart.percussion?.kick.length>=80')
+    assert page.evaluate('tracks[builtinCount].chart.cues[1].force && tracks[builtinCount].chart.beats[0].visuals.accent==="#ff00ff"')
     page.click('#edit')
     page.fill('#tempoHint','316')
     page.click('#reanalyze')
@@ -432,7 +499,7 @@ with sync_playwright() as pw:
       $('#songForm').checkValidity() && draft.chart===editing.chart''')
     page.fill('#songName','Saved with unused guide')
     page.click('#save')
-    page.wait_for_function("!editor.open && !saving && tracks[3].name==='Saved with unused guide'")
+    page.wait_for_function("!editor.open && !saving && tracks[builtinCount].name==='Saved with unused guide'")
     page.click('#edit')
     # Hold the analysis result until a different editor session is open.
     page.evaluate('''() => {
@@ -552,7 +619,7 @@ with sync_playwright() as pw:
     assert page.evaluate('draft.chart===editing.chart')
     page.click('#remove')
     page.evaluate("""()=>{$('#remove').click();$('#remove').click()}""")
-    page.wait_for_function('tracks.length===3 && !saving')
+    page.wait_for_function('tracks.length===builtinCount && !saving')
     assert page.evaluate("""async () => !((await readStore('audio')).length)
       && tracks.every((t,i)=>t.url==='assets/'+i+'.mp3')""")
     page.wait_for_function('!music.paused')

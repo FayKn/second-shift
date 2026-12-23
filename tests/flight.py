@@ -114,7 +114,10 @@ flight = """() => {
           const clearance = height - ground(player)
           if (now < slideUntil && grade(now) === 2 && lastBeat !== beat && airChain < maxAirChain) {
             lastBeat = beat
-            tap(clearance < 1.15 || airDash ? 'Space' : 'KeyE')
+            // Jump if the dash is cooling down and the slide will end before
+            // the next beat. At 120 BPM the next link is half a second away.
+            const expiring = now < dashReady && slideUntil < now + timing.interval
+            tap(clearance < 1.15 || airDash || expiring ? 'Space' : 'KeyE')
           }
           if (airChain >= maxAirChain && clearance < 0.24 && vertical < 0) tap('Space')
         }
@@ -142,7 +145,7 @@ with sync_playwright() as pw:
     print('Weapon replay peaks', page.evaluate(replay))
     page.evaluate(devices)
     routes = page.evaluate(flight)
-    assert len(routes) >= 9
+    assert len(routes) == 12
     for lap in routes:
         print(
             f"{lap['route']}  {lap['airborne']:.0%} airborne  {lap['sliding']:.0%} gliding  "

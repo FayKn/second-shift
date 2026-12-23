@@ -31,9 +31,7 @@ function createElement(tag) {
 
 function makeHarness() {
   const dom = {
-    '#instrument': createElement('div'),
     '#equipped': createElement('span'),
-    '#loadout': createElement('div'),
     '#recovery': createElement('i'),
   }
 
@@ -289,8 +287,9 @@ assert.equal(api.arsenal[1].model, 'Guitar')
 assert.equal(api.arsenal[2].name, 'Sub Bass')
 assert.equal(api.arsenal[2].model, 'Sub')
 assert.equal(api.arsenal[1].mesh.name, 'Guitar', 'Overdrive should load Guitar model key')
-assert.equal(dom['#loadout'].children.length, 3)
-assert.equal(dom['#loadout'].children[1].textContent, '2   Overdrive')
+assert.equal(dom['#gear'], undefined, 'starting weapon picker #gear should be removed')
+assert.equal(dom['#loadout'], undefined, 'starting weapon picker #loadout should be removed')
+assert.equal(dom['#instrument'], undefined, 'starting weapon picker #instrument should be removed')
 
 api.equip(1)
 assert.equal(api.getSelected(), 1)
@@ -298,10 +297,10 @@ assert.equal(api.arsenal[1].mesh.visible, true)
 assert.equal(api.arsenal[0].mesh.visible, false)
 assert.equal(api.arsenal[2].mesh.visible, false)
 assert.equal(dom['#equipped'].textContent, '2   Overdrive')
-assert.ok(dom['#instrument'].textContent.toLowerCase().includes('guitar'))
-assert.equal(dom['#loadout'].children[1].getAttribute('aria-pressed'), 'true')
+assert.equal(dom['#loadout'], undefined)
+assert.equal(dom['#instrument'], undefined)
 
-// 2. First-person and menu guitar framing (exact Guitar geometry bounds)
+// 2. Menu hiding and first-person guitar framing (exact Guitar geometry bounds)
 const guitarLandmarks = {
   headstock: new V(0, -0.37, 0),
   grip: new V(0, 0, 0),
@@ -342,28 +341,17 @@ function projectGuitar(cam, wGroup) {
   return { projected, facingDot, maxZ }
 }
 
-// Menu pose check across 16:9 and 4:3
-for (const aspect of [16 / 9, 4 / 3]) {
-  camera.fov = 60
-  camera.aspect = aspect
-  camera.setViewOffset(1000 * aspect, 1000, -180 * aspect, 0, 1000 * aspect, 1000)
-  camera.position.set(0, 0, 0)
-  camera.rotation.set(0, 0, 0)
+// Menu hides weapon instead of posing it; gameplay pose restores visibility
+for (const id of [0, 1, 2]) {
+  api.equip(id)
   api.poseWeapon(0, true)
-  const { projected, facingDot, maxZ } = projectGuitar(camera, api.weapon)
-  assert.ok(maxZ < -0.1, `menu guitar too close to near plane: ${maxZ}`)
-  assert.ok(facingDot > 0.85, `menu guitar front face should face viewer, got ${facingDot}`)
-  for (const [k, { ndc }] of Object.entries(projected)) {
-    assert.ok(
-      ndc.x > 0.3 && ndc.x < 1.0,
-      `menu guitar ${k} X out of right-side frame (${aspect.toFixed(2)}): ${ndc.x}`,
-    )
-    assert.ok(
-      ndc.y > -0.8 && ndc.y < 0.15,
-      `menu guitar ${k} Y out of menu showcase band: ${ndc.y}`,
-    )
-  }
+  assert.equal(api.weapon.visible, false, `weapon ${id} should be hidden on menu`)
+  api.poseWeapon(10, false)
+  assert.equal(api.weapon.visible, true, `poseWeapon(t, false) should restore weapon ${id} visibility`)
 }
+api.equip(1)
+api.poseWeapon(0, true)
+assert.equal(api.weapon.visible, false, 'guitar should stay hidden on menu')
 
 // First-person idle pose check across aspects and high-speed FOV
 camera.clearViewOffset()
@@ -374,6 +362,7 @@ for (const fov of [73, 86]) {
     camera.position.set(0, 0, 0)
     camera.rotation.set(0, 0, 0)
     api.poseWeapon(10, false)
+    assert.equal(api.weapon.visible, true, 'poseWeapon(t, false) must restore weapon visibility')
     const { projected, facingDot, maxZ } = projectGuitar(camera, api.weapon)
     assert.ok(maxZ < -0.15, `FP guitar clips near plane: ${maxZ}`)
     assert.ok(facingDot > 0.85, `FP guitar body/strings must face viewer, got ${facingDot}`)

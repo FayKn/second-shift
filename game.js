@@ -59,7 +59,15 @@ function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
   renderer.setSize(w, h)
   camera.fov = state == 'menu' ? 60 : 73
-  camera.setViewOffset(w, h, state == 'menu' ? -0.18 * w : 0, 0, w, h)
+  const menu = state === 'menu'
+  camera.setViewOffset(
+    w,
+    h,
+    menu ? -(w <= h ? 0.24 : 0.05) * w : 0,
+    menu ? (w <= h ? 0.2 : 0.04) * h : 0,
+    w,
+    h,
+  )
 }
 onresize = resize
 resize()
@@ -77,7 +85,16 @@ function replayAttack(now, weaponIndex) {
   // The song offset moves the grid within the recording. Device latency
   // changes input grading only and must never move the sampled transient.
   const beat = Math.max(0, now - delta - Number($('#offset').value) / 1000)
-  return weaponAudio(ac, ac.destination, beatBuffer, beat, weaponIndex, ac.currentTime, delta, music.volume)
+  return weaponAudio(
+    ac,
+    ac.destination,
+    beatBuffer,
+    beat,
+    weaponIndex,
+    ac.currentTime,
+    delta,
+    music.volume,
+  )
 }
 function sound(freq) {
   const o = ac.createOscillator(),
@@ -109,6 +126,7 @@ function mode(s) {
   const menu = s === 'menu'
   $('#menu').hidden = $('#tools').hidden = !menu
   hero.visible = menu
+  weapon.visible = !menu
   debris.forEach((o) => (o.visible = menu))
   $('#game').hidden = s !== 'play'
   $('#overlay').hidden = menu || s === 'play'
@@ -132,6 +150,7 @@ function clearActors() {
   animateWaves(Infinity)
 }
 function start() {
+  casting.forSong(tracks[index])
   ac ??= new AudioContext()
   ac.resume()
   clearActors()
@@ -583,9 +602,16 @@ renderer.setAnimationLoop((ms) => {
   const chart = preview ? draft.chart : tracks[index].chart
   const timing = preview ?? (menu && music.paused ? null : playhead(now))
   if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart.visuals)
-  if (selected === 0) showTempo(chart, timing?.phase ?? 0)
+  if (!menu && selected === 0) showTempo(chart, timing?.phase ?? 0)
   if (state === 'play') update(t)
-  if (menu) casting.pose(t, timing)
+  if (menu) {
+    casting.pose(t, timing)
+    if (previewWave)
+      previewWave.style.setProperty(
+        '--played',
+        ((100 * now) / tracks[index].chart.duration).toFixed(2) + '%',
+      )
+  }
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
   poseWeapon(t, menu)

@@ -40,21 +40,14 @@ function equip(id) {
   selected = id
   arsenal.forEach((gun, i) => {
     gun.mesh.visible = i === id
-    gun.button.setAttribute('aria-pressed', i === id)
   })
   const gun = arsenal[id]
-  $('#instrument').textContent = gun.role + '   /   ' + gun.detail
   $('#equipped').textContent = id + 1 + '   ' + gun.name
 }
-arsenal.forEach((gun, i) => {
+arsenal.forEach((gun) => {
   gun.mesh = fromStudio(studio.models[gun.model])
   gun.fired = -10
   weapon.add(gun.mesh)
-  const button = (gun.button = document.createElement('button'))
-  button.title = gun.role + ' — ' + gun.detail
-  button.textContent = i + 1 + '   ' + gun.name
-  button.onclick = () => equip(i)
-  $('#loadout').append(button)
 })
 equip(0)
 const receiver = arsenal[0].mesh.getObjectByName('Receiver')
@@ -591,11 +584,13 @@ function smoothStep(x) {
   return x * x * (3 - 2 * x)
 }
 function poseWeapon(t, menu) {
+  weapon.visible = !menu
+  if (menu) return
   const gun = arsenal[selected],
     guitar = selected === 1,
     sub = selected === 2
   // Spring-loaded handset, split key presses and the printer feed are cosmetic.
-  const elapsed = menu ? Infinity : t - gun.fired
+  const elapsed = t - gun.fired
   if (guitar) {
     const press = Math.sin(Math.PI * clamp(elapsed / 0.24, 0, 1))
     keysLeft.position.z = 0.049 - (activeSlashDir > 0 ? 0.012 : 0.003) * press
@@ -608,19 +603,6 @@ function poseWeapon(t, menu) {
     const lift = Math.sin(Math.PI * clamp(elapsed / 0.15, 0, 1))
     receiver.position.y = 0.024 + 0.016 * lift
     receiver.rotation.x = -0.13 * lift
-  }
-  if (menu) {
-    // Present the selected instrument in profile above the selector.
-    if (guitar) {
-      weapon.scale.setScalar(0.215)
-      weapon.position.set(0.124 * camera.aspect - 0.055, -0.155, -0.68)
-      weapon.rotation.set(0.12, -0.22 + 0.08 * Math.sin(t * 1.6), -0.94)
-      return
-    }
-    weapon.scale.setScalar(sub ? 0.44 : 0.62)
-    weapon.position.set(0.124 * camera.aspect + 0.07, -0.061, -0.62)
-    weapon.rotation.set(0.16, 0.72 + 0.08 * Math.sin(t * 1.6), -0.12)
-    return
   }
   $('#recovery').style.transform =
     'scaleX(' + clamp(elapsed / (gun.recovery ?? gun.delay), 0, 1) + ')'

@@ -94,7 +94,44 @@ onmousedown = (e) => {
   if (e.button === 0) shoot()
   if (e.button === 2) dash()
 }
+function cycleWeapon(step) {
+  equip((selected + step + arsenal.length) % arsenal.length)
+}
+function browsingPlayers() {
+  return state === 'menu' && !$('#menu').inert && !document.querySelector('dialog[open]')
+}
+let lastWheel = -Infinity
+document.addEventListener(
+  'wheel',
+  (e) => {
+    if (!e.deltaY || e.ctrlKey) return
+    const playing = state === 'play'
+    if (!playing && !(browsingPlayers() && e.target.closest?.('#playerPicker'))) return
+    e.preventDefault()
+    // Keep individual wheel notches. A stream of variable pixel deltas
+    // (including the momentum tail of a trackpad flick) is one gesture.
+    const elapsed = e.timeStamp - lastWheel
+    lastWheel = e.timeStamp
+    const step = Math.abs(e.deltaY)
+    const notch = e.deltaMode !== 0 || step === 100 || step === 120
+    if (!notch && elapsed < 90) return
+    if (playing) cycleWeapon(Math.sign(e.deltaY))
+    else casting.cycle(Math.sign(e.deltaY))
+  },
+  { passive: false },
+)
 onkeydown = (e) => {
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    const step = e.code === 'ArrowLeft' ? -1 : 1
+    if (state === 'play') {
+      e.preventDefault()
+      if (!e.repeat) cycleWeapon(step)
+    } else if (browsingPlayers() && !e.target?.matches?.('input, textarea, select')) {
+      e.preventDefault()
+      if (!e.repeat) casting.cycle(step)
+    }
+    return
+  }
   if (e.code === 'Escape' && !e.repeat) {
     if (state === 'play') pause()
     else if (state === 'pause') resume()
@@ -102,7 +139,6 @@ onkeydown = (e) => {
     keys.add(e.code)
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
-    if (/^Digit[123]$/.test(e.code)) equip(Number(e.code.slice(-1)) - 1)
     if (e.code === 'Space' && !jump(songTime())) jumpQueued = songTime() + 0.12
     if (['ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code)) slide()
     if (e.code === 'KeyE') dash()
@@ -390,10 +426,7 @@ function airSlideMove(dt, steer) {
 }
 function movePlayer(dt, now) {
   const key = (code) => Number(keys.has(code))
-  look(
-    (key('ArrowRight') - key('ArrowLeft')) * 2.3 * dt,
-    (key('ArrowDown') - key('ArrowUp')) * 1.6 * dt,
-  )
+  look(0, (key('ArrowDown') - key('ArrowUp')) * 1.6 * dt)
   const sliding = now < slideUntil
   const steer = wish()
   if (now >= dashUntil) {

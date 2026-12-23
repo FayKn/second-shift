@@ -140,6 +140,7 @@ function setCourse(id) {
   document.body?.style.setProperty('--map-accent', arena.spec.accent)
   moveArena(0)
   $('#courseName').textContent = arena.spec.name
+  $('#coursePhoto').src = 'assets/map' + id + '.jpg'
   $('#courseNumber').textContent = 'Arena  0' + (id + 1) + ' / 03'
   for (const [i, b] of [...$('#courses').children].entries())
     b.setAttribute('aria-pressed', String(i === id))
@@ -250,7 +251,6 @@ function shadow(parent, w, d) {
   o.rotation.x = -Math.PI / 2
   return o
 }
-shadow(hero, 0.56, 0.27)
 const debris = Array.from({ length: 43 }, (_, i) => {
   const f = gem(
     scene,

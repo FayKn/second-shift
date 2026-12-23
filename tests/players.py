@@ -10,48 +10,19 @@ try:
 except ModuleNotFoundError:
     from tests.tempo_fixture import make_fixture
 
-PLAYERS = ("miku", "teto", "pager", "cache", "standby")
-STARTERS = ("pager", "cache", "standby")
-LOCKED = ("miku", "teto")
 
-
-def current_player(page):
-    return page.inner_text("#playerName").strip().lower()
-
-
-def picker_open(page):
-    return page.locator("#playerPicker").evaluate("el => el.open")
-
-
-def open_picker(page):
-    page.click("#choosePlayer")
-    page.wait_for_selector("#playerPicker[open]")
-
-
-def close_picker(page):
-    page.keyboard.press("Escape")
-    page.wait_for_function("!document.querySelector('#playerPicker').open")
-
-
-def player_button(page, name):
-    return page.locator(f'#playerPicker button[data-player="{name}"]')
-
-
-def assert_lock_state(page, *, unlocked, locked):
-    for name in unlocked:
-        assert not player_button(page, name).is_disabled(), f"{name} should be enabled"
-    for name in locked:
-        assert player_button(page, name).is_disabled(), f"{name} should be disabled"
-
-
-def select_player(page, name):
-    player_button(page, name).click()
-    page.wait_for_function("!document.querySelector('#playerPicker').open")
-    selected = current_player(page)
-    assert selected == name, f"expected {name!r}, got {selected!r}"
+def check_player(page, name, locked=False):
+    assert page.inner_text("#playerName").lower() == ("???" if locked else name)
+    assert page.is_visible("#mystery") == locked
     assert page.evaluate(
-        "id => hero.getObjectByName(id)?.geometry.attributes.position.count > 30000",
-        name,
+        """([name, locked]) => {
+          const model = hero.getObjectByName(name)
+          return model?.geometry.attributes.position.count > 30000 &&
+            model.userData.locked === locked &&
+            (!locked || model.material.color.getHex() === 0x05070c) &&
+            hero.visible && !weapon.visible && !document.querySelector('#gear')
+        }""",
+        [name, locked],
     )
 
 
@@ -82,66 +53,83 @@ with sync_playwright() as pw:
     page.goto((base / "index.html").as_uri())
     page.wait_for_function("!!db")
 
-    # Default selection is Pager and the picker starts closed.
-    assert not picker_open(page), "#playerPicker should start closed"
-    assert current_player(page) == "pager", current_player(page)
-
-    open_picker(page)
-    buttons = page.locator("#playerPicker button[data-player]")
-    assert buttons.count() == len(PLAYERS), buttons.count()
-    names = buttons.evaluate_all("els => els.map(el => el.dataset.player)")
-    assert sorted(names) == sorted(PLAYERS), names
-    assert_lock_state(page, unlocked=STARTERS, locked=LOCKED)
-
-    # Choosing an unlocked player applies immediately, closes the dialog, and persists.
-    select_player(page, "cache")
+    page.wait_for_function("!weapon.visible")
+    check_player(page, "pager")
+    assert page.locator("#playerPicker button").count() == 2
+    assert page.locator("#playerSteps i").count() == 5
+    count = page.evaluate("builtinCount")
+    page.evaluate("""() => {
+      const menu = document.getElementById('menu')
+      menu.inert = true
+      window.dispatchEvent(new KeyboardEvent('keydown', {code:'ArrowRight'}))
+      menu.inert = false
+    }""")
+    check_player(page, "pager")
+    # A trackpad gesture advances once. Wheel input on a song stays in the list.
+    page.evaluate("""() => {
+      for (const [i, deltaY] of [92, 113, 141, 80, 56, 20, 2].entries()) {
+        const event = new WheelEvent('wheel', {deltaY, bubbles:true, cancelable:true})
+        Object.defineProperty(event, 'timeStamp', {value:1000 + i * 16})
+        $('#playerName').dispatchEvent(event)
+        if (!event.defaultPrevented) throw Error('Wheel was not consumed')
+      }
+      $('#list').dispatchEvent(new WheelEvent('wheel', {deltaY:120, bubbles:true}))
+    }""")
+    check_player(page, "cache")
+    page.click("#prevPlayer")
+    for name in ("teto", "miku", "standby"):
+        page.click("#prevPlayer")
+        check_player(page, name, locked=name != "standby")
+    page.keyboard.press("ArrowRight")
+    check_player(page, "miku", locked=True)
+    page.click(".row:nth-child(2)")
+    check_player(page, "standby")
+    page.click("#prevPlayer")
+    check_player(page, "cache")
     page.reload()
-    page.wait_for_function("!!db")
-    assert current_player(page) == "cache", current_player(page)
-
-    open_picker(page)
-    assert_lock_state(page, unlocked=STARTERS, locked=LOCKED)
-    select_player(page, "standby")
-    page.reload()
-    page.wait_for_function("!!db")
-    assert current_player(page) == "standby", current_player(page)
-
-    open_picker(page)
-    select_player(page, "pager")
+    page.wait_for_function("!!db && !weapon.visible")
+    check_player(page, "cache")
+    page.focus("#search")
+    page.keyboard.press("ArrowRight")
+    check_player(page, "cache")
 
     with TemporaryDirectory() as folder:
         root = Path(folder)
-        fixture = make_fixture(root / "fixture.wav")
+        fixture = make_fixture(root / "test MIKU live.wav")
+        import_track(page, fixture, count + 1)
+        check_player(page, "miku")
+        page.click(".row:first-child")
+        check_player(page, "cache")
+        page.click(".row:last-child")
+        check_player(page, "miku")
+        page.click("#nextPlayer")
+        check_player(page, "teto", locked=True)
 
-        # Importing a song with MIKU in its filename unlocks Miku only.
-        miku_wav = fixture.rename(root / "test MIKU live.wav")
-        import_track(page, miku_wav, expected_tracks=4)
-
-        open_picker(page)
-        assert_lock_state(page, unlocked=(*STARTERS, "miku"), locked=("teto",))
-        select_player(page, "miku")
-
+        import_track(page, fixture.rename(root / "test TETO live.wav"), count + 2)
+        check_player(page, "teto")
+        page.click(".row:first-child")
+        check_player(page, "cache")
         page.reload()
-        page.wait_for_function("!!db && tracks.length === 4")
-        assert current_player(page) == "miku", current_player(page)
-        open_picker(page)
-        assert_lock_state(page, unlocked=(*STARTERS, "miku"), locked=("teto",))
-        close_picker(page)
-
-        # Importing a song with TETO in its filename unlocks Teto as well.
-        teto_wav = miku_wav.rename(root / "test TETO live.wav")
-        import_track(page, teto_wav, expected_tracks=5)
-
-        open_picker(page)
-        assert_lock_state(page, unlocked=PLAYERS, locked=())
-        select_player(page, "teto")
-
-        page.reload()
-        page.wait_for_function("!!db && tracks.length === 5")
-        assert current_player(page) == "teto", current_player(page)
-        open_picker(page)
-        assert_lock_state(page, unlocked=PLAYERS, locked=())
-        close_picker(page)
+        page.wait_for_function("tracks.length === builtinCount + 2 && !weapon.visible")
+        check_player(page, "cache")
+        page.click(".row:last-child")
+        check_player(page, "teto")
+        page.click("#edit")
+        page.fill("#songName", "Tito remix")
+        page.click("#save")
+        page.wait_for_function("!editor.open && !saving")
+        check_player(page, "teto")
+        page.click(".row:first-child")
+        check_player(page, "cache")
+        page.click(".row:last-child")
+        check_player(page, "teto")
+        page.click("#play")
+        page.wait_for_function("state === 'play' && !hero.visible && weapon.visible")
+        page.evaluate("pause()")
+        page.click("#back")
+        check_player(page, "teto")
+        page.click(".row:first-child")
+        check_player(page, "cache")
 
     assert not errors, errors
     browser.close()

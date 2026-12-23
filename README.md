@@ -9,7 +9,7 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | Input | Action |
 | --- | --- |
 | Mouse | Look around with a fixed center reticle. Click or press L to recapture the mouse. |
-| 1 / 2 / 3 | Switch weapons. Pick a starting weapon in the menu. |
+| ← / → or mouse wheel | Cycle through Echo, Overdrive and Sub Bass during play. |
 | Left click | One attack per click for every weapon. Holding or switching weapons never repeats an attack. |
 | Right click or E | Dash in the direction of movement, or forward from rest. |
 | WASD | Run in any direction. |
@@ -20,11 +20,13 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 
 ### Player model
 
-Open **Player model** on the title screen to switch between Pager, Cache and Standby. Pager starts on shift. The two silhouettes unlock separately when you save an import with the corresponding guest vocalist’s name in its filename or title. Your selection and unlocks stay in this browser.
+Use the arrows under the live character, scroll over the name or press the left and right arrow keys on the title screen. You can browse past locked silhouettes without changing your pick. Pager starts on shift.
+
+Each guest unlocks when you save an import with their name in its filename or title. A matching title automatically brings that guest on stage. Selecting any other track restores your last manual pick. Your choice and unlocks stay in this browser.
 
 ### Weapons
 
-| Key | Instrument | Attack |
+| Slot | Instrument | Attack |
 | --- | --- | --- |
 | 1 | [Echo](art/pistol.glb) | Desk phone with a sonic horn. The receiver kicks up with each shot and the dial shows local BPM. Hits the first target for 1 base damage. |
 | 2 | [Overdrive](art/guitar.glb) | Electric guitar with a split mechanical keyboard. The keys depress on alternate swings. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Swings alternate direction. |
@@ -104,6 +106,9 @@ The surface and collision code in [courses.js](courses.js) share the same triang
 | Angel Reactor | 200 | [MP3](assets/0.mp3) | [Grid](assets/0.js) |
 | Acid Relay | 230 | [MP3](assets/1.mp3) | [Grid](assets/1.js) |
 | Redline 270 | 270 | [MP3](assets/2.mp3) | [Grid](assets/2.js) |
+| Metronome 120 | 120 | [MP3](assets/3.mp3) | [Grid](assets/3.js) |
+
+**Metronome 120** is a 64-second practice track from the supplied BigSoundBank recording. Its 128 clicks are spaced half a second apart. Enemy cues follow those clicks. To rebuild it, run `python3 build_metronome.py path/to/metronome.wav` with FFmpeg and Node.js installed.
 
 ### Import and edit
 
@@ -117,7 +122,7 @@ For an existing import, choose **Edit → Reanalyze audio**. Leave **Drum tempo 
 
 [analysis.js](analysis.js) mixes all channels and analyzes transients and frequency bands in 5 ms frames. It estimates tempo in overlapping windows and looks for a recurring kick and snare pattern across the recording. Where that pattern is clear, it carries the pulse through quiet breaks and busy fills. Sustained changes in the drums can establish a new tempo. Breaks with weak percussion get fewer enemy cues, favoring the stronger hit of each pair. Onsets, energy, bass, treble and attack density influence cue placement and enemy selection. Sparse, syncopated and non-percussive recordings can produce missing beats or half-time sections. Tempo labels are summaries. [timeline.js](timeline.js) finds the surrounding beat times for each shot, dash and arena update.
 
-[compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times and drum hits, including rolls and fills, and passes the final mix to the analyzer for the other features. Running it overwrites the bundled audio and charts. If you replace an MP3 manually, run `python3 offline_audio.py` to refresh the audio used for beat replay when opening the game directly via `file://`.
+[compose.py](compose.py) regenerates the three original songs with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times and drum hits, including rolls and fills, and passes the final mix to the analyzer for the other features. Running it overwrites the bundled audio and charts. If you replace an MP3 manually, run `python3 offline_audio.py` to refresh the audio used for beat replay when opening the game directly via `file://`.
 
 ### Chart version 1
 
