@@ -40,11 +40,17 @@ function equip(id) {
   selected = id
   arsenal.forEach((gun, i) => {
     gun.mesh.visible = i === id
+    gun.slot.setAttribute('aria-current', i === id)
+    gun.slot.textContent = i === id ? i + 1 + '   ' + gun.name : String(i + 1)
   })
-  const gun = arsenal[id]
-  $('#equipped').textContent = id + 1 + '   ' + gun.name
+  arsenal[id].slot.append(recovery)
 }
+const recovery = document.createElement('i')
+recovery.id = 'recovery'
 arsenal.forEach((gun) => {
+  gun.slot = document.createElement('span')
+  gun.slot.style.setProperty('--accent', '#' + gun.color.toString(16).padStart(6, '0'))
+  $('#loadoutHud').append(gun.slot)
   gun.mesh = fromStudio(studio.models[gun.model])
   gun.fired = -10
   weapon.add(gun.mesh)
@@ -604,7 +610,7 @@ function poseWeapon(t, menu) {
     receiver.position.y = 0.024 + 0.016 * lift
     receiver.rotation.x = -0.13 * lift
   }
-  $('#recovery').style.transform =
+  recovery.style.transform =
     'scaleX(' + clamp(elapsed / (gun.recovery ?? gun.delay), 0, 1) + ')'
   const roll = state === 'play' && t < slideUntil ? 0.42 : 0
   if (guitar) {

@@ -139,6 +139,7 @@ onkeydown = (e) => {
     keys.add(e.code)
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
+    if (/^Digit[123]$/.test(e.code)) equip(Number(e.code.slice(-1)) - 1)
     if (e.code === 'Space' && !jump(songTime())) jumpQueued = songTime() + 0.12
     if (['ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code)) slide()
     if (e.code === 'KeyE') dash()

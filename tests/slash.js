@@ -14,7 +14,7 @@ function createElement(tag) {
     tagName: tag.toUpperCase(),
     textContent: '',
     title: '',
-    style: { transform: '' },
+    style: { transform: '', setProperty(k, v) { this[k] = v } },
     children,
     onclick: null,
     setAttribute(k, v) {
@@ -31,8 +31,7 @@ function createElement(tag) {
 
 function makeHarness() {
   const dom = {
-    '#equipped': createElement('span'),
-    '#recovery': createElement('i'),
+    '#loadoutHud': createElement('div'),
   }
 
   const sandbox = {
@@ -296,7 +295,9 @@ assert.equal(api.getSelected(), 1)
 assert.equal(api.arsenal[1].mesh.visible, true)
 assert.equal(api.arsenal[0].mesh.visible, false)
 assert.equal(api.arsenal[2].mesh.visible, false)
-assert.equal(dom['#equipped'].textContent, '2   Overdrive')
+const slots = dom['#loadoutHud'].children
+assert.deepEqual(slots.map(s => s.textContent), ['1', '2   Overdrive', '3'])
+assert.deepEqual(slots.map(s => s.getAttribute('aria-current')), ['false', 'true', 'false'])
 assert.equal(dom['#loadout'], undefined)
 assert.equal(dom['#instrument'], undefined)
 

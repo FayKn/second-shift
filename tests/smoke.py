@@ -249,6 +249,15 @@ with sync_playwright() as pw:
     }""")
     assert page.evaluate('selected===0 && weapon.visible && !!$("#beats") && !$("#radar")')
     before_yaw, before_shot = page.evaluate('[yaw, lastShot]')
+    for digit in ('3', '2', '1'):
+        page.keyboard.press(digit)
+        assert page.evaluate("""([slot, shot]) => {
+          const slots = [...$('#loadoutHud').children]
+          return selected === slot && lastShot === shot && slots.length === 3 &&
+            slots.every((el, i) => el.textContent === (i === slot
+              ? (i + 1) + '   ' + arsenal[i].name : String(i + 1))) &&
+            slots[slot].contains($('#recovery'))
+        }""", [int(digit) - 1, before_shot])
     page.keyboard.down('ArrowRight')
     page.evaluate('movePlayer(0.1, music.currentTime)')
     assert page.evaluate('([y, s]) => selected===1 && arsenal[1].mesh.visible && !arsenal[0].mesh.visible && yaw===y && lastShot===s', [before_yaw, before_shot])

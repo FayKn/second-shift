@@ -389,22 +389,38 @@
       }
 
       #loadoutHud {
-        font: 2.45vh fast;
+        display: flex;
+        align-items: flex-end;
+        gap: .18em;
+        font: min(2.85vh, 3.15vw) fast;
         text-transform: uppercase;
         white-space: pre;
         transform: skew(-9deg);
         position: absolute;
         bottom: 5vh;
         right: 4vw;
-        background: #101827;
-        color: white;
-        padding: .7vh 1.8vh 1vh;
+      }
+      #loadoutHud span {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 1.65em;
+        height: 1.65em;
+        background: #101827e8;
+        color: #e2edf7;
+      }
+      #loadoutHud span[aria-current="true"] {
+        color: var(--accent);
+        width: 6.3em;
+        height: 2em;
+        background: #0c1525;
+        box-shadow: inset 0 0 0 .075em currentColor;
       }
       #recovery {
         position: absolute;
         inset: auto 0 0;
         height: .42vh;
-        background: #14ebdd;
+        background: currentColor;
         transform-origin: left;
       }
       @media(max-aspect-ratio: 1/1){
@@ -711,7 +727,7 @@
         </div>
         <canvas id="beats" width="840" height="204" aria-label="Upcoming beats and tempo"></canvas>
       </div>
-      <div id="loadoutHud"><span id="equipped"></span><i id="recovery"></i></div>
+      <div id="loadoutHud" aria-label="Weapon slots" role="group"></div>
       <div id="health"></div>
       <div id="mode"></div>
       <div id="hud">
@@ -732,7 +748,7 @@
       <p></p>
       <div id="breakdown"></div>
       <div id="rules">
-        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • ← / → or wheel to switch weapons<br />
+        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • 1–3, ← / → or wheel to switch weapons<br />
         Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
         Airborne hits &amp; kills earn a <strong>3× AIR SCORE BOOSTER</strong>. Chain air slides for extra points.<br />
         Fill the combo wheel up to <strong>3×</strong> with steady hits and weapon switches!

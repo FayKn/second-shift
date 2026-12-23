@@ -9,6 +9,7 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | Input | Action |
 | --- | --- |
 | Mouse | Look around with a fixed center reticle. Click or press L to recapture the mouse. |
+| 1 / 2 / 3 | Select Echo, Overdrive or Sub Bass directly. |
 | ← / → or mouse wheel | Cycle through Echo, Overdrive and Sub Bass during play. |
 | Left click | One attack per click for every weapon. Holding or switching weapons never repeats an attack. |
 | Right click or E | Dash in the direction of movement, or forward from rest. |
