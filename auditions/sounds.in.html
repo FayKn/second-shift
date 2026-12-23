@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Second Shift • Sound check</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 900px;
+      margin: 0 auto;
+      color: var(--foreground, #162033);
+      font: 14px var(--font-sans, system-ui);
+    }
+    button,
+    select {
+      cursor: pointer;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      border: 0;
+      padding: 0;
+    }
+    header,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    header {
+      margin-bottom: 12px;
+    }
+    header b {
+      font-size: 16px;
+      letter-spacing: -0.4px;
+    }
+    .row button,
+    select {
+      padding: 7px 10px;
+      border: 1px solid var(--border, #bec5d0);
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    option {
+      background: var(--background, white);
+    }
+    .row button[aria-pressed='true'] {
+      color: var(--background, white);
+      background: var(--foreground, #162033);
+    }
+    h3 {
+      margin: 0 0 7px;
+      font-size: 14px;
+      letter-spacing: -0.28px;
+    }
+    small {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--muted-foreground, #6b7382);
+      letter-spacing: 0;
+    }
+    section {
+      margin-bottom: 14px;
+    }
+    .bank {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .tile {
+      border-radius: var(--radius, 11px);
+      background: #121c30;
+      position: relative;
+      color: white;
+      overflow: hidden;
+    }
+    .tile.chosen {
+      box-shadow: inset 0 0 0 2px var(--a);
+    }
+    .tile button {
+      padding: 11px 12px 4px;
+      display: block;
+      width: 100%;
+      text-align: left;
+      color: white;
+      border-radius: inherit;
+    }
+    .tile button:focus-visible {
+      outline: 2px solid white;
+      outline-offset: -3px;
+    }
+    .tile button:hover {
+      background: #ffffff0b;
+    }
+    .tile b {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .tile em {
+      font: 800 12px var(--font-mono, monospace);
+      color: var(--a);
+    }
+    .tile span {
+      margin-left: auto;
+      background: var(--a);
+      color: #071528;
+      width: 24px;
+      line-height: 24px;
+      text-align: center;
+      border-radius: 50%;
+      font-size: 11px;
+      padding-left: 1px;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 34px;
+      margin: 4px 0;
+      color: var(--a);
+    }
+    .links {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 0 12px 10px;
+      font: 10px var(--font-mono, monospace);
+      color: #ccd7e4;
+    }
+    .links a {
+      color: inherit;
+      text-underline-offset: 2px;
+    }
+    .length {
+      margin-right: auto;
+    }
+    footer {
+      padding-top: 10px;
+      border-top: 1px solid var(--border, #d2dbe5);
+    }
+    output {
+      font: bold 14px var(--font-mono, monospace);
+    }
+    #message {
+      font-size: 12px;
+    }
+    @media (max-width: 525px) {
+      .tile button {
+        padding: 8px 7px 4px;
+      }
+      .tile b {
+        font-size: 11px;
+        gap: 3px;
+        letter-spacing: -0.3px;
+      }
+      .tile span {
+        width: 17px;
+        line-height: 17px;
+        font-size: 9px;
+        position: absolute;
+        top: 31px;
+        left: 8px;
+      }
+      .tile em {
+        font-size: 11px;
+      }
+      .bank {
+        gap: 5px;
+      }
+      .links {
+        padding: 0 7px 9px;
+        font-size: 9px;
+        gap: 4px;
+      }
+      svg {
+        margin: 6px 0;
+        height: 24px;
+        width: calc(100% - 23px);
+        margin-left: 23px;
+      }
+      .row button,
+      select {
+        padding: 5px 7px;
+      }
+    }
+  </style>
+  <header>
+    <b>Weapon sound check</b>
+    <div class="row">
+      <button id="solo" aria-pressed="true">One hit</button
+      ><button id="repeat" aria-pressed="false">4 beats</button
+      ><select id="bpm" aria-label="Repeat tempo">
+        <option>88 BPM</option>
+        <option selected>120 BPM</option>
+        <option>128 BPM</option>
+        <option>180 BPM</option>
+        <option>200 BPM</option>
+        <option>230 BPM</option>
+        <option>270 BPM</option></select
+      ><button id="stop">Stop</button>
+    </div>
+  </header>
+  <main></main>
+  <footer>
+    <span>Your mix　<output id="mix">–　–　–</output></span
+    ><small id="message" aria-live="polite">Tap to audition and pick one per weapon.</small>
+  </footer>
+  <script>
+    const bank = EMBEDDED_MEDIA
+    const labels = [
+      'Dial tone',
+      'Laser pop',
+      'Air punch',
+      'Pick scrape',
+      'Glass edge',
+      'Power chord',
+      'Kick drum',
+      'Plasma',
+      'Overload',
+    ]
+    const ids = 'ABCDEFGHI'
+    const $ = (s) => document.querySelector(s)
+    let ac,
+      channel,
+      run = 0,
+      multi = false,
+      playing = null
+    const choices = ['–', '–', '–']
+    const samples = new Map()
+    function stop() {
+      run++
+      if (channel) {
+        channel.disconnect()
+        channel = null
+      }
+      if (playing) {
+        playing.querySelector('span').textContent = '▶'
+        playing = null
+      }
+      $('#message').textContent = 'Tap to audition and pick one per weapon.'
+    }
+    function mode(repeat) {
+      stop()
+      multi = repeat
+      $('#solo').setAttribute('aria-pressed', !repeat)
+      $('#repeat').setAttribute('aria-pressed', repeat)
+    }
+    $('#stop').onclick = stop
+    $('#solo').onclick = () => mode(false)
+    $('#repeat').onclick = () => mode(true)
+    $('#bpm').onchange = () => mode(true)
+    async function play(i, btn) {
+      stop()
+      const id = run,
+        group = Math.floor(i / 3)
+      choices[group] = ids[i]
+      $('#mix').textContent = choices.join('　')
+      for (const el of btn.closest('.bank').children) {
+        el.classList.toggle('chosen', el === btn.parentElement)
+        el.firstElementChild.setAttribute('aria-pressed', el === btn.parentElement)
+      }
+      try {
+        ac ??= new AudioContext()
+        await ac.resume()
+        if (!samples.has(i)) {
+          const bytes = Uint8Array.from(atob(bank[i].wav.split(',')[1]), (ch) => ch.charCodeAt(0))
+          samples.set(i, ac.decodeAudioData(bytes.buffer))
+        }
+        const buffer = await samples.get(i)
+        if (run !== id) return
+        channel = ac.createGain()
+        channel.gain.value = 0.65
+        channel.connect(ac.destination)
+        playing = btn
+        const gap = 60 / parseInt($('#bpm').value)
+        const count = multi ? 4 : 1
+        const t0 = ac.currentTime + 0.01
+        $('#message').textContent = labels[i] + (multi ? ' × 4 at ' + $('#bpm').value : '')
+        btn.querySelector('span').textContent = '■'
+        for (let n = 0; n < count; n++) {
+          const source = ac.createBufferSource()
+          source.buffer = buffer
+          source.connect(channel)
+          if (n === count - 1)
+            source.onended = () => {
+              if (id === run) stop()
+            }
+          source.start(t0 + n * gap)
+        }
+      } catch (e) {
+        if (run === id) {
+          stop()
+          $('#message').textContent = 'Playback unavailable. Use the WAV or MP3 links.'
+        }
+      }
+    }
+    ;[
+      ['Echo', 'Desk phone pistol', '#50e7ee'],
+      ['Overdrive', 'Keyboard guitar', '#ffbf53'],
+      ['Sub Bass', 'Printer cannon', '#ff677e'],
+    ].forEach(([name, type, tint], j) => {
+      const section = document.createElement('section')
+      section.innerHTML =
+        '<h3>' + name + '　<small>' + type + '</small></h3><div class="bank"></div>'
+      section.style.setProperty('--a', tint)
+      $('main').append(section)
+      for (let i = 3 * j; i < 3 * j + 3; i++) {
+        const tile = document.createElement('article')
+        tile.className = 'tile'
+        const f = bank[i],
+          peak = Math.max(...f.peaks)
+        const wave = f.peaks
+          .map((v, k) => {
+            const y = 1 + 15 * Math.sqrt(v / peak)
+            return 'M' + (2 + k * 4) + ' ' + (17 - y) + 'v' + 2 * y
+          })
+          .join('')
+        const ms = Math.round((atob(f.wav.split(',')[1]).length - 44) / 64)
+        tile.innerHTML =
+          '<button aria-pressed="false" aria-label="Play ' +
+          ids[i] +
+          ' ' +
+          labels[i] +
+          '"><b><em>' +
+          ids[i] +
+          '</em>' +
+          labels[i] +
+          '<span>▶</span></b><svg viewBox="0 0 176 34" preserveAspectRatio="none"><path fill="none" stroke="currentColor" stroke-width="2.5" d="' +
+          wave +
+          '"/></svg></button><div class="links"><div class="length">' +
+          ms +
+          ' ms</div></div>'
+        for (const ext of ['wav', 'mp3']) {
+          const a = document.createElement('a')
+          a.href = f[ext]
+          a.textContent = ext.toUpperCase()
+          a.download = name + '-' + ids[i] + '.' + ext
+          tile.lastElementChild.append(a)
+        }
+        tile.firstElementChild.onclick = (e) => {
+          if (playing === e.currentTarget) stop()
+          else play(i, e.currentTarget)
+        }
+        section.lastElementChild.append(tile)
+      }
+    })
+  </script>
+</html>

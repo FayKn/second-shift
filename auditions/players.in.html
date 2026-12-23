@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Second Shift • Player casting</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 900px;
+      color: var(--foreground, #203048);
+      font: 14px var(--font-sans, system-ui);
+    }
+    button {
+      cursor: pointer;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      border: 0;
+      padding: 0;
+    }
+    header,
+    footer,
+    .options {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    strong {
+      font-size: 16px;
+      letter-spacing: -0.4px;
+    }
+    small {
+      font-size: 12px;
+      color: var(--muted-foreground, #606d7a);
+    }
+    .options button,
+    footer button {
+      border: 1px solid var(--border, #b1bdc6);
+      border-radius: 8px;
+      font-size: 12px;
+      padding: 7px 11px;
+      font-weight: 600;
+    }
+    .options button[aria-pressed='true'],
+    footer button[aria-pressed='true'] {
+      color: var(--background, white);
+      background: var(--foreground, #152235);
+    }
+    #stage {
+      aspect-ratio: 12/7;
+      isolation: isolate;
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius, 12px);
+      margin: 10px 0;
+      background: var(--card, #eef8ff);
+    }
+    #stage img {
+      position: absolute;
+      display: block;
+    }
+    #menu {
+      inset: 0;
+      width: 100%;
+    }
+    #doll {
+      height: 83%;
+      left: 58%;
+      bottom: 7.8%;
+      transform: translateX(-50%);
+      filter: drop-shadow(0 3px 1px #0e13201e);
+    }
+    #stage:before {
+      content: '';
+      position: absolute;
+      bottom: 10%;
+      width: 18%;
+      left: 49%;
+      height: 4%;
+      border-radius: 50%;
+      background: #10214f42;
+      z-index: 1;
+      filter: blur(2px);
+    }
+    #doll {
+      z-index: 2;
+    }
+    #stage.studio {
+      background: radial-gradient(ellipse at 50% 70%, #fdfefe 0, #e4effa 43%, #c6d6ee 100%);
+    }
+    .studio #menu {
+      visibility: hidden;
+    }
+    .studio #doll {
+      left: 50%;
+      height: 99%;
+      bottom: 0;
+    }
+    #stage.studio:before {
+      bottom: 4%;
+      left: 39%;
+      width: 22%;
+    }
+    #plate {
+      display: none;
+      position: absolute;
+      left: 5%;
+      top: 10%;
+      color: #18314d;
+      font: bold clamp(11px, 2.2vw, 16px) monospace;
+    }
+    .studio #plate {
+      display: block;
+    }
+    #plate b {
+      display: block;
+      font: italic 950 clamp(22px, 6vw, 48px) system-ui;
+      letter-spacing: -0.06em;
+    }
+    #cast {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .card {
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+      background: var(--tint);
+      color: #152340;
+      min-width: 0;
+      transition: transform 0.15s;
+    }
+    .card[aria-pressed='true'] {
+      outline: 2px solid var(--foreground, #17203d);
+      outline-offset: 1px;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+    }
+    .card img {
+      height: clamp(83px, 15.4vw, 145px);
+      width: 100%;
+      display: block;
+      object-fit: contain;
+    }
+    .card b {
+      font-size: 13px;
+      letter-spacing: -0.2px;
+      display: block;
+      padding: 1px 0 6px;
+    }
+    .card span,
+    .card i {
+      position: absolute;
+      left: 6px;
+      top: 6px;
+      font: 700 11px var(--font-mono, monospace);
+    }
+    .card i {
+      left: auto;
+      right: 4px;
+      top: 4px;
+      background: #17203d;
+      color: white;
+      border-radius: 50%;
+      height: 18px;
+      width: 18px;
+      line-height: 18px;
+    }
+    #meta {
+      margin-top: 3px;
+    }
+    footer {
+      border-top: 1px solid var(--border, #d2dbe5);
+      padding-top: 10px;
+    }
+    output {
+      font: bold 14px var(--font-mono, monospace);
+      letter-spacing: 0.04em;
+    }
+    @media (max-width: 500px) {
+      #cast {
+        gap: 6px;
+      }
+      .card span {
+        font-size: 9px;
+        left: 3px;
+        top: 3px;
+      }
+      .card b {
+        font-size: 11px;
+      }
+      .card img {
+        height: 83px;
+        padding-top: 7px;
+      }
+      .card i {
+        height: 14px;
+        width: 14px;
+        font-size: 9px;
+        line-height: 14px;
+      }
+      small {
+        font-size: 11px;
+      }
+      .options button,
+      footer button {
+        padding: 6px 8px;
+      }
+      #plate {
+        left: 3%;
+        top: 4%;
+      }
+      header {
+        gap: 4px;
+      }
+      .options {
+        gap: 5px;
+      }
+    }
+  </style>
+  <header>
+    <strong>Player tryouts</strong>
+    <div class="options">
+      <button id="mode" aria-pressed="true">Title mockup</button><button id="studio">Studio</button
+      ><button id="angle">Turn ↻</button>
+    </div>
+  </header>
+  <div id="stage">
+    <img id="menu" alt="" /><img id="doll" alt="" />
+    <div id="plate"></div>
+  </div>
+  <header>
+    <div>
+      <strong id="name"></strong>
+      <div id="meta"><small id="role"></small></div>
+    </div>
+    <div class="options"><button id="pick"></button></div>
+  </header>
+  <div id="cast"></div>
+  <footer>
+    <span>Shortlist　<output id="list"></output></span><button id="reset">Reset</button>
+  </footer>
+  <script>
+    const assets = EMBEDDED_MEDIA
+    const people = [
+      ['Miku', 'Vocal synth · twin tails and a headset', 'bef4f3'],
+      ['Teto', 'Vocal synth · spiral drills and a red tie', 'ffd5df'],
+      ['Fay', 'Developer · curls, floral shirt and laptop', 'f9e4bf'],
+      ['Patch', 'Field support · repair cap and headset', 'ffd3ad'],
+      ['Pager', 'On-call engineer · side braid and coffee', 'ddd6ff'],
+      ['Kernel', 'Hardware tech · beanie and screwdriver', 'dceac3'],
+      ['Cache', 'Project lead · red pen and clipboard', 'ffe1cf'],
+      ['Pixel', 'Product designer · puff buns and gold hoops', 'f6d5f0'],
+      ['Root', 'Sysadmin · navy suit and terminal laptop', 'd0e6ff'],
+      ['Standby', 'Coffee runner · knit cap and takeaway cup', 'bde8df'],
+    ]
+    const $ = (id) => document.getElementById(id)
+    const num = (i) => String(i + 1).padStart(2, '0')
+    let current = 0,
+      angle = 0,
+      studio = false
+    const picks = new Set([0, 1])
+    $('menu').src = assets.menu
+    const cards = people.map(([name, role, tint], i) => {
+      const btn = document.createElement('button')
+      btn.className = 'card'
+      btn.style.setProperty('--tint', '#' + tint)
+      btn.innerHTML = '<span>' + num(i) + '</span><img alt=""><b>' + name + '</b><i>✓</i>'
+      btn.querySelector('img').src = assets.portraits[i][0]
+      btn.onclick = () => {
+        current = i
+        draw()
+      }
+      $('cast').append(btn)
+      return btn
+    })
+    function draw() {
+      const [name, role] = people[current]
+      $('stage').classList.toggle('studio', studio)
+      $('plate').innerHTML = 'Nº ' + num(current) + '<b>' + name + '</b>'
+      $('doll').src = assets.portraits[current][angle]
+      $('doll').alt = name + (angle ? ' at an angle' : ' front view')
+      $('name').textContent = num(current) + '  /  ' + name
+      $('role').textContent = role
+      $('list').textContent =
+        people
+          .map((p, i) => (picks.has(i) ? num(i) : ''))
+          .filter(Boolean)
+          .join(' ') || '—'
+      $('pick').textContent = picks.has(current) ? '✓ Shortlisted' : '+ Shortlist'
+      for (const [id, value] of [
+        ['mode', !studio],
+        ['studio', studio],
+        ['angle', !!angle],
+        ['pick', picks.has(current)],
+      ])
+        $(id).setAttribute('aria-pressed', value)
+      cards.forEach((b, i) => {
+        b.setAttribute('aria-pressed', i === current)
+        b.querySelector('i').hidden = !picks.has(i)
+      })
+    }
+    $('mode').onclick = () => {
+      studio = false
+      draw()
+    }
+    $('studio').onclick = () => {
+      studio = true
+      draw()
+    }
+    $('angle').onclick = () => {
+      angle = 1 - angle
+      draw()
+    }
+    $('pick').onclick = () => {
+      if (picks.has(current)) picks.delete(current)
+      else picks.add(current)
+      draw()
+    }
+    $('reset').onclick = () => {
+      picks.clear()
+      picks.add(0)
+      picks.add(1)
+      draw()
+    }
+    draw()
+  </script>
+</html>
