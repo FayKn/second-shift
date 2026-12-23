@@ -19,6 +19,7 @@
         color: #111927;
         font: bold 1.65vh Arial;
         --red: #ed1639;
+        --map-accent: #ed1639;
       }
       canvas {
         position: absolute;
@@ -302,7 +303,7 @@
         border-radius: 50%;
         background: radial-gradient(circle at 50% 45%, #162238f2 0%, #090e1af7 74%, #060a13fc 100%);
         box-shadow:
-          0 0 0 2px #14ebdd44,
+          0 0 0 2px color-mix(in srgb, var(--map-accent) 40%, transparent),
           0 8px 24px #060b1699,
           inset 0 0 18px #000000aa;
         transition: transform 0.1s ease-out, box-shadow 0.16s ease-out;
@@ -332,12 +333,12 @@
       }
       #comboArc {
         fill: none;
-        stroke: #14ebdd;
+        stroke: var(--map-accent);
         stroke-width: 10.5;
         stroke-linecap: butt;
         transform: rotate(-90deg);
         transform-origin: 60px 60px;
-        filter: drop-shadow(0 0 5px #14ebddcc);
+        filter: drop-shadow(0 0 5px color-mix(in srgb, var(--map-accent) 80%, transparent));
         transition: stroke 0.16s ease-out;
       }
       #comboDecay {
@@ -349,76 +350,73 @@
         transform-origin: 60px 60px;
       }
       #comboDecay.low {
-        stroke: #ff2248;
+        stroke: var(--map-accent);
       }
       #comboWheel .crest {
-        fill: #e6feff;
-        opacity: 0.9;
+        fill: color-mix(in srgb, var(--map-accent) 45%, #ffffff);
+        opacity: 0.95;
       }
       #combo {
         position: relative;
         z-index: 1;
         font: 900 min(5.5vh, 5.2vw)/0.9 fast, Arial, sans-serif;
-        color: #e9fdff;
+        color: color-mix(in srgb, var(--map-accent) 22%, #ffffff);
         letter-spacing: -0.02em;
         transform: skewX(-7deg);
         text-shadow:
           0 2px 6px #000000cc,
-          0 0 14px #14ebdd88;
+          0 0 14px color-mix(in srgb, var(--map-accent) 65%, transparent);
         transition: color 0.14s ease-out, text-shadow 0.14s ease-out;
       }
       #comboWheel.tier-1 {
         box-shadow:
-          0 0 0 2px #00f5d4aa,
-          0 0 22px #00f5d466,
+          0 0 0 2px color-mix(in srgb, var(--map-accent) 72%, transparent),
+          0 0 22px color-mix(in srgb, var(--map-accent) 48%, transparent),
           0 8px 24px #060b1699,
-          inset 0 0 18px #002e38aa;
+          inset 0 0 18px color-mix(in srgb, var(--map-accent) 20%, #000000aa);
       }
       #comboWheel.tier-1 #comboArc {
-        stroke: #00f5d4;
-        filter: drop-shadow(0 0 7px #00f5d4ee);
+        filter: drop-shadow(0 0 7px var(--map-accent));
       }
       #comboWheel.tier-1 #combo {
-        color: #a8fff3;
+        color: color-mix(in srgb, var(--map-accent) 42%, #ffffff);
         text-shadow:
           0 2px 6px #000000dd,
-          0 0 16px #00f5d4cc;
+          0 0 16px color-mix(in srgb, var(--map-accent) 85%, transparent);
       }
       #comboWheel.tier-2 {
         box-shadow:
-          0 0 0 2px #ff9b14cc,
-          0 0 26px #ff7b0088,
+          0 0 0 2.2px color-mix(in srgb, var(--map-accent) 88%, transparent),
+          0 0 28px color-mix(in srgb, var(--map-accent) 65%, transparent),
           0 8px 24px #060b1699,
-          inset 0 0 20px #3a1700aa;
+          inset 0 0 20px color-mix(in srgb, var(--map-accent) 30%, #000000aa);
       }
       #comboWheel.tier-2 #comboArc {
-        stroke: #ff9b14;
-        filter: drop-shadow(0 0 8px #ff8c00ff);
+        filter: drop-shadow(0 0 9px var(--map-accent));
       }
       #comboWheel.tier-2 #combo {
-        color: #ffd97d;
+        color: color-mix(in srgb, var(--map-accent) 60%, #ffffff);
         text-shadow:
           0 2px 6px #000000ee,
-          0 0 18px #ff7b00ee;
+          0 0 20px var(--map-accent);
       }
       #comboWheel.tier-3 {
         box-shadow:
-          0 0 0 2.5px #ff2a48ee,
-          0 0 32px #ff2248aa,
-          0 0 14px #ff9b1499,
+          0 0 0 2.6px var(--map-accent),
+          0 0 34px color-mix(in srgb, var(--map-accent) 85%, transparent),
+          0 0 16px color-mix(in srgb, var(--map-accent) 60%, #ffffff),
           0 8px 24px #060b16aa,
-          inset 0 0 22px #4a0612cc;
+          inset 0 0 24px color-mix(in srgb, var(--map-accent) 42%, #000000cc);
       }
       #comboWheel.tier-3 #comboArc {
-        stroke: #ff2248;
-        filter: drop-shadow(0 0 10px #ff2248ff);
+        filter: drop-shadow(0 0 12px var(--map-accent));
       }
       #comboWheel.tier-3 #combo {
-        color: #fff0b3;
+        color: #ffffff;
         text-shadow:
           0 2px 6px #000000ff,
-          0 0 14px #ff6a00ff,
-          0 0 24px #ff1e42ff;
+          0 0 14px var(--map-accent),
+          0 0 26px var(--map-accent);
       }
       #comboWheel.stale #comboArc {
         stroke: #9ca3af;

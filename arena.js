@@ -137,6 +137,7 @@ function setCourse(id) {
   scene.background.set(arena.spec.sky)
   scene.fog.color.set(arena.spec.fog)
   scene.fog.density = arena.spec.density
+  document.body?.style.setProperty('--map-accent', arena.spec.accent)
   moveArena(0)
   $('#courseName').textContent = arena.spec.name
   $('#courseNumber').textContent = 'Arena  0' + (id + 1) + ' / 03'
