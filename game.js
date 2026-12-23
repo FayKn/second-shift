@@ -250,6 +250,7 @@ function stop(title, pause = false) {
   $('#again').textContent = pause ? 'RESUME' : 'RETRY'
 }
 function resume() {
+  if (ac?.state === 'suspended') ac.resume()
   mode('play')
   playMusic()
 }

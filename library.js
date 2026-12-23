@@ -72,6 +72,7 @@ function renderList() {
 // Decode only the selected song. A late decode cannot replace a newer track.
 let beatBuffer
 let offlineReady
+const replayUnavailable = 'Beat replay unavailable for this recording.'
 function localRecordings() {
   return (offlineReady ??= new Promise((resolve, reject) => {
     const script = document.createElement('script')
@@ -101,11 +102,11 @@ async function prepareBeats(song, i, blob, token) {
     if (!song.url && !song.chart.percussion) enrichImport(song, buffer)
   } catch {
     // The media element can still play a codec which Web Audio cannot decode.
-    if (token === sourceToken)
-      $('#libraryStatus').textContent = 'Beat replay unavailable for this recording.'
+    if (token === sourceToken) $('#libraryStatus').textContent = replayUnavailable
   }
 }
 async function select(i, decoded = null) {
+  if ($('#libraryStatus').textContent === replayUnavailable) $('#libraryStatus').textContent = ''
   const song = tracks[i]
   const sameRecording = song === tracks[index] && beatBuffer
   const token = ++sourceToken
