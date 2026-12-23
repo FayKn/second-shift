@@ -35,22 +35,24 @@ function playerGeometry({ count, mesh, skin, blink }) {
     weights[i4] = 255 - binding[b3 + 2]
     weights[i4 + 1] = binding[b3 + 2]
   }
-  const closed = new Float32Array(count * 3)
-  const lids = new DataView(playerBytes(blink).buffer)
-  for (let p = 0; p < lids.byteLength; p += 8) {
-    const offset = lids.getUint16(p, true) * 3
-    closed[offset] = lids.getInt16(p + 2, true) * 0.0001
-    closed[offset + 1] = lids.getInt16(p + 4, true) * 0.0001
-    closed[offset + 2] = lids.getInt16(p + 6, true) * 0.0001
-  }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.BufferAttribute(positions, 3))
   geo.setAttribute('normal', new T.BufferAttribute(normals, 3, true))
   geo.setAttribute('color', new T.BufferAttribute(colors, 3, true))
   geo.setAttribute('skinIndex', new T.BufferAttribute(joints, 4))
   geo.setAttribute('skinWeight', new T.BufferAttribute(weights, 4, true))
-  geo.morphAttributes.position = [new T.BufferAttribute(closed, 3)]
-  geo.morphTargetsRelative = true
+  if (blink) {
+    const closed = new Float32Array(count * 3)
+    const lids = new DataView(playerBytes(blink).buffer)
+    for (let p = 0; p < lids.byteLength; p += 8) {
+      const offset = lids.getUint16(p, true) * 3
+      closed[offset] = lids.getInt16(p + 2, true) * 0.0001
+      closed[offset + 1] = lids.getInt16(p + 4, true) * 0.0001
+      closed[offset + 2] = lids.getInt16(p + 6, true) * 0.0001
+    }
+    geo.morphAttributes.position = [new T.BufferAttribute(closed, 3)]
+    geo.morphTargetsRelative = true
+  }
   geo.setIndex(new T.BufferAttribute(new Uint16Array(bytes.buffer, count * 12), 1))
   return geo
 }
@@ -170,6 +172,88 @@ function playerMesh(id) {
       f - frame,
     )
   }
+  mesh.dispose = () => {
+    mesh.skeleton.dispose()
+    geo.dispose()
+    if (mesh.material && mesh.material !== _sharedPlayerMat) mesh.material.dispose()
+  }
+  return mesh
+}
+
+const _handTmpAxis = new T.Vector3()
+const _handTmpQuat = new T.Quaternion()
+const _handWorldQuat = new T.Quaternion()
+
+function playerHandMesh(characterId, weaponModel) {
+  if (typeof playerHands === 'undefined') return null
+  const data = playerHands[characterId]?.[weaponModel]
+  if (!data) return null
+  const geo = playerGeometry(data)
+  const material = getPlayerMaterial()
+  const mesh = new T.SkinnedMesh(geo, material)
+  mesh.name = characterId + '_' + weaponModel
+  const root = new T.Group()
+  const bones = []
+  for (const [name, parent, position, rotation] of data.bones) {
+    const bone = new T.Bone()
+    bone.name = name
+    bone.position.fromArray(position)
+    bone.quaternion.fromArray(rotation).normalize()
+    bone.userData.restPos = bone.position.clone()
+    bone.userData.restQuat = bone.quaternion.clone()
+    const parentBone = parent < 0 ? root : bones[parent]
+    parentBone.add(bone)
+    bones.push(bone)
+  }
+  root.updateMatrixWorld(true)
+  mesh.bindMode = T.DetachedBindMode
+  mesh.bind(new T.Skeleton(bones), new T.Matrix4())
+  mesh.frustumCulled = false
+
+  const armR = mesh.skeleton.getBoneByName('Arm_R')
+  const armL = mesh.skeleton.getBoneByName('Arm_L')
+  const triggerR = mesh.skeleton.getBoneByName('Trigger_R')
+
+  // Precompute bone-local rotation axes from exact weapon-space directions.
+  const localAxis = (bone, wx, wy, wz) => {
+    if (!bone) return null
+    bone.getWorldQuaternion(_handWorldQuat).invert()
+    return new T.Vector3(wx, wy, wz).normalize().applyQuaternion(_handWorldQuat)
+  }
+  const triggerAxis = localAxis(triggerR, 0, 1, 0)
+  const recoilAxisR = localAxis(armR, 1, 0, 0)
+  const recoilAxisL = localAxis(armL, 1, 0, 0)
+
+  mesh.pose = ({ trigger = 0, recoil = 0, beat = 0, guitar = false } = {}) => {
+    if (armR) {
+      armR.position.copy(armR.userData.restPos)
+      armR.quaternion.copy(armR.userData.restQuat)
+      const kickR = (guitar ? 0.045 : 0.032) * recoil + 0.012 * beat
+      if (kickR && recoilAxisR) {
+        _handTmpQuat.setFromAxisAngle(recoilAxisR, kickR)
+        armR.quaternion.multiply(_handTmpQuat)
+      }
+    }
+    if (armL) {
+      armL.position.copy(armL.userData.restPos)
+      armL.quaternion.copy(armL.userData.restQuat)
+      const kickL = (guitar ? -0.04 : 0.025) * recoil - 0.01 * beat
+      if (kickL && recoilAxisL) {
+        _handTmpQuat.setFromAxisAngle(recoilAxisL, kickL)
+        armL.quaternion.multiply(_handTmpQuat)
+      }
+    }
+    if (triggerR && triggerAxis) {
+      triggerR.quaternion.copy(triggerR.userData.restQuat)
+      if (trigger > 1e-4) {
+        const angle = (guitar ? 0.16 : 0.34) * trigger
+        _handTmpQuat.setFromAxisAngle(_handTmpAxis.copy(triggerAxis), angle)
+        triggerR.quaternion.multiply(_handTmpQuat)
+      }
+    }
+    root.updateMatrixWorld(true)
+  }
+
   mesh.dispose = () => {
     mesh.skeleton.dispose()
     geo.dispose()

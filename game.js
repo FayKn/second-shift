@@ -272,6 +272,7 @@ function clearActors() {
 function start() {
   if (!tracks[index]) return
   casting.forSong(tracks[index])
+  if (typeof warmWeaponHands === 'function') warmWeaponHands()
   if (hires.length && typeof staff?.warm === 'function') staff.warm(hires.map((m) => m.id))
   ac ??= new AudioContext()
   ac.resume()
@@ -1122,7 +1123,7 @@ renderer.setAnimationLoop((ms) => {
     animateDebris()
   }
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
-  poseWeapon(t, menu)
+  poseWeapon(t, menu, timing)
   animateWaves(t)
   animateEffects(t)
   animateWorldPopups(t)

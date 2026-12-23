@@ -121,6 +121,7 @@ const casting = (() => {
   }
   return {
     cycle,
+    current: () => model?.name ?? preferred,
     unlock(name, announce = false) {
       const names = guests(name)
       const found = secrets.filter((id) => !unlocked.has(id) && names.includes(id))

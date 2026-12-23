@@ -33,9 +33,48 @@ const arsenal = [
   },
 ]
 const weapon = group(camera)
+const weaponHands = group(weapon)
+const handCache = new Map()
+let activeHand = null
 let selected = 0
 let nextSlashDir = 1
 let activeSlashDir = 1
+function activeCharacterId() {
+  if (typeof casting !== 'undefined' && typeof casting.current === 'function') {
+    return casting.current()
+  }
+  return 'pager'
+}
+function getWeaponHand(characterId, weaponModel) {
+  if (typeof playerHands === 'undefined' || typeof playerHandMesh !== 'function') return null
+  const id = playerHands[characterId]?.[weaponModel] ? characterId : 'pager'
+  const key = id + ':' + weaponModel
+  let hand = handCache.get(key)
+  if (!hand) {
+    hand = playerHandMesh(id, weaponModel)
+    if (!hand) return null
+    hand.visible = false
+    weaponHands.add(hand)
+    handCache.set(key, hand)
+  }
+  return hand
+}
+function syncWeaponHands() {
+  const gun = arsenal[selected]
+  if (!gun) return null
+  const next = getWeaponHand(activeCharacterId(), gun.model)
+  if (next !== activeHand) {
+    if (activeHand) activeHand.visible = false
+    activeHand = next
+  }
+  if (activeHand) activeHand.visible = true
+  return activeHand
+}
+function warmWeaponHands() {
+  const id = activeCharacterId()
+  for (const gun of arsenal) getWeaponHand(id, gun.model)
+  syncWeaponHands()
+}
 function equip(id) {
   selected = id
   arsenal.forEach((gun, i) => {
@@ -44,6 +83,7 @@ function equip(id) {
     gun.slot.textContent = i === id ? i + 1 + '   ' + gun.name : String(i + 1)
   })
   arsenal[id].slot.append(recovery)
+  syncWeaponHands()
 }
 const recovery = document.createElement('i')
 recovery.id = 'recovery'
@@ -657,12 +697,14 @@ let _lastRecoveryScale = -1
 function smoothStep(x) {
   return x * x * (3 - 2 * x)
 }
-function poseWeapon(t, menu) {
+function poseWeapon(t, menu, timing = null) {
   weapon.visible = !menu
   if (menu) return
   const gun = arsenal[selected],
     guitar = selected === 1,
     sub = selected === 2
+  const hand = syncWeaponHands()
+  const beatPulse = timing ? (1 - (((timing.phase % 1) + 1) % 1)) ** 3 : 0
   // Spring-loaded handset, split key presses and the printer feed are cosmetic.
   const elapsed = t - gun.fired
   const recSpan = Math.max(0.03, gun.recovery ?? gun.delay)
@@ -732,9 +774,19 @@ function poseWeapon(t, menu) {
     weapon.scale.setScalar(0.44)
     weapon.position.set(px, py, pz)
     weapon.rotation.set(rx, ry, rz)
+    if (hand) {
+      hand.pose({
+        trigger: strike,
+        recoil: activeSlashDir * (strike - wind * 0.4),
+        beat: beatPulse,
+        guitar: true,
+      })
+    }
     return
   }
   const recoil = clamp(1 - elapsed / (sub ? 0.29 : 0.15), 0, 1)
+  const triggerPull =
+    elapsed >= 0 && elapsed < 0.14 ? Math.sin(Math.PI * clamp(elapsed / 0.14, 0, 1)) : 0
   const x = Math.min(0.24, 0.125 * camera.aspect)
   weapon.scale.setScalar(sub ? 0.65 : 0.83)
   weapon.position.set(
@@ -743,4 +795,12 @@ function poseWeapon(t, menu) {
     -0.405 + 0.04 * recoil,
   )
   weapon.rotation.set(0.14 + recoil * 0.24, 0.24, -0.12 - roll)
+  if (hand) {
+    hand.pose({
+      trigger: triggerPull,
+      recoil,
+      beat: beatPulse,
+      guitar: false,
+    })
+  }
 }
