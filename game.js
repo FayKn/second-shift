@@ -28,8 +28,8 @@ let yaw = 0,
 const keys = new Set(),
   actors = [],
   player = new V(),
-  forward = new V(),
-  side = new V()
+  forward = new V(0, 0, -1),
+  side = new V(1, 0, 0)
 const music = new Audio(),
   canvas = renderer.domElement,
   beatDisplay = $('#beats').getContext('2d')
@@ -345,11 +345,14 @@ function start() {
     modHudEl.hidden = active.length === 0
   }
   player.set(0, 0, 3)
+  look(0, 0)
   music.currentTime = 0
   mode('play')
   playMusic()
   feedback('AIR ×3 SCORE   /   CHAIN COMBOS & SWITCH WEAPONS   /   PERFECT ×3 DMG', 2.6)
-  update(0)
+  const startTiming = playhead(0)
+  moveArena(Math.max(0, startTiming.phase), startTiming, tracks[index].chart.visuals)
+  update(0, startTiming)
 }
 $('#play').onclick = start
 function stop(title, pause = false) {

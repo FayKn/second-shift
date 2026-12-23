@@ -580,6 +580,44 @@ api.setModifier('swarmMode', true)
 assert.ok(api.enemyCap({ interval: 60 / 200 }) > baseCap200 * 1.4, 'Swarm Overdrive raises cap')
 assert.ok(countSpawns(1, 1) > baseCount200 * 1.5, 'Swarm Overdrive dramatically boosts wave spawns')
 
+// 6. Enemy spawning is completely deterministic across runs for identical song + settings.
+function recordSpawnSequence(trackIdx, levelIdx, swarm = false) {
+  api.setModifier('swarmMode', swarm)
+  h.clearRun()
+  sandbox.index = trackIdx
+  api.setLevel(levelIdx)
+  const seq = []
+  const cues = sandbox.tracks[trackIdx].chart.cues
+  for (const cue of cues) {
+    api.schedule(cue.time + 0.001)
+    for (const a of sandbox.actors) {
+      seq.push({
+        time: cue.time,
+        name: a.name,
+        id: a.id,
+        x: Number(a.obj.position.x.toFixed(4)),
+        z: Number(a.obj.position.z.toFixed(4)),
+        turn: a.turn,
+      })
+    }
+    sandbox.actors.length = 0
+  }
+  api.setModifier('swarmMode', false)
+  return seq
+}
+
+for (const [trackIdx, levelIdx, swarm] of [
+  [0, 0, false],
+  [1, 1, false],
+  [3, 2, false],
+  [2, 2, true],
+]) {
+  const runA = recordSpawnSequence(trackIdx, levelIdx, swarm)
+  const runB = recordSpawnSequence(trackIdx, levelIdx, swarm)
+  assert.ok(runA.length > 10, `expected substantial spawns for track ${trackIdx}`)
+  assert.deepEqual(runA, runB, `spawns must be identical across runs (track ${trackIdx}, lvl ${levelIdx}, swarm=${swarm})`)
+}
+
 // Reset modifiers returns cleanly to Standard.
 dom['#resetModifiers'].onclick()
 assert.equal(api.activeModifiers().length, 0)
