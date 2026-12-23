@@ -4,7 +4,7 @@ Open [players.html](players.html) or [sounds.html](sounds.html) directly in a br
 
 - Select a portrait and use **Shortlist** to keep its number. The check marks start on Miku and Teto. **Turn** switches between two Blender renders. **Studio** isolates the pose and **Detail** zooms in. The title mockup composites the renders over the game menu to check the silhouette and placement.
 - Press **Play** to hear 64 beats from a built-in track, including its break. **Demo attacks** plays a repeating Echo, Echo, Overdrive, Sub Bass sequence every other beat. Switch to **Music only A/B** while listening to mute the attacks without interrupting the song. The slider starts at 16% replay gain relative to the music.
-- Turn off **Demo attacks** to play manually. The pads and keys **1**, **2** and **3** replay the nearest charted beat from the same recording with 68, 119 or 177 ms envelopes. Off-beat taps play more quietly. Each attack uses the whole mix, so you may hear a little melody along with the drums.
+- Turn off **Demo attacks** to play manually. The pads and keys **1**, **2** and **3** replay the nearest charted beat from the same recording with 68, 119 or 177 ms envelopes. The meter reports early or late timing in milliseconds and the damage multiplier on Normal. Off-beat taps play more quietly. Each attack uses the whole mix, so you may hear a little melody along with the drums.
 - Selections only last while the page is open.
 
 The ten models are separate collections in [players.blend](players.blend). The first two adapt the supplied Miku and Teto references. The other eight use the office portrait as a starting point. The floral pattern for Fay is packed into the Blender file.

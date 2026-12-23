@@ -53,6 +53,23 @@ with sync_playwright() as pw:
       draw()
       return observed
     }""") == [[80, 231, 238], [80, 231, 238], [255, 191, 83], [255, 103, 126]]
+    # Check both directions of the Normal windows using a slower chart.
+    assert page.evaluate("""() => {
+      const initial=song
+      song={beats:[0,.5,1,1.5]}
+      const result=[-.17,-.068,.011,.061,.14].map(delta=>{
+        readTap(.5+delta,1)
+        return [$('verdict').textContent,$('multiplier').textContent]
+      })
+      song=initial
+      return result
+    }""") == [
+        ["Overdrive · Off beat · 170 ms early", "×1 DMG"],
+        ["Overdrive · Close · 68 ms early", "×2 DMG"],
+        ["Overdrive · Perfect · 11 ms late", "×3 DMG"],
+        ["Overdrive · Close · 61 ms late", "×2 DMG"],
+        ["Overdrive · Off beat · 140 ms late", "×1 DMG"],
+    ]
     # A pad opening the transport replaces the first demo hit, including Echo.
     for i, duration in enumerate([0.068, 0.119, 0.177]):
         page.evaluate("starts.length=0")

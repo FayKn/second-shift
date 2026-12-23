@@ -178,3 +178,5 @@ def render(k, title, bpm, bars, key, roots, hook):
 
 if __name__=='__main__':
     for i,track in enumerate(tracks): render(i,*track)
+    import offline_audio
+    offline_audio.build()

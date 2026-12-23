@@ -64,7 +64,10 @@ def page(name, data):
     text = (base / (name + ".in.html")).read_text()
     if name == "sounds":
         assert text.count("/*REPLAY_ENGINE*/") == 1
-        text = text.replace("/*REPLAY_ENGINE*/", (base / "replay.js").read_text())
+        engine = (base.parent / "beat-audio.js").read_text() + (
+            base / "replay.js"
+        ).read_text()
+        text = text.replace("/*REPLAY_ENGINE*/", engine)
     if text.count("EMBEDDED_MEDIA") != 1:
         raise ValueError(f"{name} requires exactly one media placeholder")
     (base / (name + ".html")).write_text(

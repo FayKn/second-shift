@@ -20,32 +20,6 @@ function decode(ctx, track) {
   const bytes = Uint8Array.from(atob(track.audio.split(',')[1]), (c) => c.charCodeAt(0))
   return ctx.decodeAudioData(bytes.buffer)
 }
-function gain(ctx, output, value) {
-  const g = ctx.createGain()
-  g.gain.value = value
-  g.connect(output)
-  return g
-}
-function voice(ctx, buffer, output) {
-  const src = ctx.createBufferSource()
-  src.buffer = buffer
-  src.connect(output)
-  return src
-}
-function accent(ctx, output, buffer, beat, weapon, when, strength = 1) {
-  const length = Math.min([0.068, 0.119, 0.177][weapon], buffer.duration - beat)
-  if (length < 0.012) return
-  const env = gain(ctx, output, 0)
-  const src = voice(ctx, buffer, env)
-  const level = strength * [1, 0.92, 0.86][weapon]
-  env.gain.setValueAtTime(0, when)
-  env.gain.linearRampToValueAtTime(level, when + 0.002)
-  env.gain.setValueAtTime(level, when + length * 0.22)
-  env.gain.exponentialRampToValueAtTime(0.001, when + length - 0.003)
-  env.gain.linearRampToValueAtTime(0, when + length)
-  src.start(when, beat, length)
-  return src
-}
 function startMix(ctx, track, buffer, position, when, mix, demo, manualStart = false) {
   const master = gain(ctx, ctx.destination, 0)
   const effects = gain(ctx, master, mix)
@@ -161,6 +135,37 @@ function nearest(t) {
 }
 let lastHit = -1,
   lastPad = 0
+function readTap(t, weapon) {
+  const idx = nearest(t)
+  const beat = song.beats[idx]
+  const delta = t - beat
+  const i = Math.max(0, Math.min(song.beats.length - 2, delta < 0 ? idx - 1 : idx))
+  const interval = song.beats[i + 1] - song.beats[i]
+  const { perfectSec, closeSec } = timingWindows(interval)
+  $('perfect').style.width = (200 * perfectSec) / interval + '%'
+  $('near').style.width = (200 * closeSec) / interval + '%'
+  if (weapon === undefined) {
+    $('marker').hidden = true
+    $('verdict').textContent = 'Hit a pad as a beat crosses the white line'
+    $('verdict').style.color = ''
+    $('multiplier').textContent = 'NORMAL'
+    return
+  }
+  const tier = timingTier(delta, interval)
+  const error = Math.round(Math.abs(delta) * 1000)
+  const direction = error ? error + ' ms ' + (delta < 0 ? 'early' : 'late') : 'on time'
+  $('marker').hidden = false
+  $('marker').style.left = Math.max(0, Math.min(100, 50 + (100 * delta) / interval)) + '%'
+  $('verdict').style.color = ['#ff8798', '#ffbf53', '#50e7ee'][tier]
+  $('verdict').textContent =
+    pads[weapon].querySelector('strong').textContent +
+    ' · ' +
+    ['Off beat', 'Close', 'Perfect'][tier] +
+    ' · ' +
+    direction
+  $('multiplier').textContent = '×' + (tier + 1) + ' DMG'
+  return beat
+}
 function hit(weapon) {
   if (!session) return play(weapon)
   const now = ac.currentTime
@@ -168,9 +173,9 @@ function hit(weapon) {
   lastHit = now
   lastPad = weapon
   const t = current(),
-    beat = song.beats[nearest(t)]
+    beat = readTap(t, weapon)
   // A late tap should never introduce a second full-strength kick.
-  const scale = 1 - 0.65 * Math.min(1, Math.abs(beat - t) / 0.085)
+  const scale = attackStrength(t - beat)
   // Give the audio thread time to apply the 2 ms fade before rendering the slice.
   const when = Math.max(now + 0.006, session.start + offset)
   // Suppress a scheduled accent under the player's tap.
@@ -193,7 +198,7 @@ function draw() {
   $('seek').value = (100 * t) / song.duration
   const show = $('auto').checked
   const active = !!session && amount() > 0
-  const manual = active && ac.currentTime - lastHit < 0.1
+  const manual = session && ac.currentTime - lastHit < 0.1
   const on =
     active &&
     show &&
@@ -215,7 +220,7 @@ function draw() {
     const x = Math.round(strike + 345 * (beat - t))
     if (x < -25 || x > 865) return
     const weapon = show ? demoWeapon(n) : null
-    const color = weapon === null ? '#7392aa' : colors[weapon]
+    const color = weapon === null ? (show ? '#7392aa' : '#50e7ee') : colors[weapon]
     const size = 12 + 40 * song.energy[n]
     pen.globalAlpha = x < strike - 18 ? 0.34 : 1
     bar(x - 4, 68 - size, 8, 2 * size, color)
@@ -241,6 +246,7 @@ $('track').onchange = () => {
   const resume = !!session || loading
   pause()
   song = songs[Number($('track').value)]
+  readTap(0)
   offset = 0
   draw()
   if (resume) play()
@@ -264,10 +270,19 @@ for (const id of ['auto', 'mix', 'dry'])
     updateMix()
     draw()
   }
-pads.forEach((btn, i) => (btn.onclick = () => hit(i)))
+pads.forEach((btn, i) => {
+  // Match the game by scoring the press, independent of how long it is held.
+  btn.onpointerdown = (e) => {
+    if (e.button === 0) hit(i)
+  }
+  btn.onclick = (e) => {
+    if (e.detail === 0) hit(i)
+  }
+})
 document.addEventListener('keydown', (e) => {
   if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && /^[123]$/.test(e.key))
     hit(Number(e.key) - 1)
 })
+readTap(0)
 draw()
 frame()

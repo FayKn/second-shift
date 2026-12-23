@@ -834,6 +834,9 @@
       <div id="difficulty"></div>
       <button id="play">▶ &nbsp; Start run <span>→</span></button>
       <section id="setup" aria-label="Run setup">
+        <button id="choosePlayer" aria-haspopup="dialog">
+          <span>Player model</span><b id="playerName">Pager</b>
+        </button>
         <button id="chooseMap" aria-haspopup="dialog">
           <span id="courseNumber"></span><b id="courseName"></b>
         </button>
@@ -852,6 +855,14 @@
     <div id="tools">
       <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
     </div>
+    <dialog id="playerPicker" class="picker" aria-labelledby="playerHeading">
+      <div class="heading">
+        <h2 id="playerHeading">Choose <em>player</em></h2>
+        <button class="close" id="closePlayers">BACK ×</button>
+      </div>
+      <div id="playerChoices"></div>
+      <p id="playerHint">Two guest vocalists are off shift. Import a track with a guest’s name in the title to call them in.</p>
+    </dialog>
     <dialog id="crewPicker" class="picker" aria-labelledby="crewHeading">
       <div class="heading">
         <div>
@@ -968,6 +979,8 @@
     <script src="assets/models.js"></script>
     <script src="assets/office-models.js"></script>
     <script src="models.js"></script>
+    <script src="assets/player-models.js"></script>
+    <script src="players.js"></script>
     <script src="courses.js"></script>
     <script src="office.js"></script>
     <script src="arena.js"></script>

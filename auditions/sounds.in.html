@@ -95,7 +95,9 @@
       font-weight: 700;
       letter-spacing: 0.1px;
       text-align: center;
-      transition: opacity 100ms ease, transform 80ms ease;
+      transition:
+        opacity 100ms ease,
+        transform 80ms ease;
     }
     #play:hover {
       opacity: 0.9;
@@ -237,7 +239,9 @@
       font-size: 12px;
       font-weight: 600;
       user-select: none;
-      transition: border-color 100ms ease, background-color 100ms ease;
+      transition:
+        border-color 100ms ease,
+        background-color 100ms ease;
     }
     .toggle input {
       margin: 0;
@@ -282,7 +286,9 @@
       height: 3px;
       background: var(--a);
       opacity: 0.72;
-      transition: opacity 90ms ease-out, height 90ms ease-out;
+      transition:
+        opacity 90ms ease-out,
+        height 90ms ease-out;
     }
     .pad:hover {
       background: #17243d;
@@ -322,7 +328,10 @@
       background: rgba(255, 255, 255, 0.06);
       color: var(--a);
       font: 800 11.5px/1 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-      transition: background-color 80ms ease-out, color 80ms ease-out, border-color 80ms ease-out;
+      transition:
+        background-color 80ms ease-out,
+        color 80ms ease-out,
+        border-color 80ms ease-out;
     }
     .pad:active kbd,
     .pad.hit kbd {
@@ -415,6 +424,65 @@
         display: none;
       }
     }
+    .judge {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      padding: 12px 14px;
+      background: #101a2d;
+      color: #d5dfef;
+      border-radius: var(--radius, 11px);
+      font: 600 12px/1.35 var(--font-sans, system-ui);
+      font-variant-numeric: tabular-nums;
+    }
+    #verdict {
+      font-weight: 750;
+      color: #fff;
+    }
+    #multiplier {
+      font: 700 12px/1.4 var(--font-mono, monospace);
+    }
+    .meter {
+      grid-column: 1/-1;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 10px;
+      color: #acbdd6;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    #rail {
+      height: 7px;
+      position: relative;
+      flex: 1;
+      background: #53617c;
+      border-radius: 4px;
+    }
+    #rail span,
+    #marker {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      height: 100%;
+    }
+    #near {
+      background: #ffbf53;
+    }
+    #perfect {
+      background: #50e7ee;
+    }
+    #marker {
+      top: -5px;
+      height: 17px;
+      width: 4px;
+      border-radius: 2px;
+      background: #fff;
+      box-shadow: 0 0 0 2px #101a2d;
+    }
+    .pad {
+      touch-action: manipulation;
+    }
   </style>
   <main class="deck">
     <header>
@@ -438,6 +506,18 @@
         </div>
       </div>
     </section>
+
+    <div class="judge">
+      <output id="verdict">Hit a pad as a beat crosses the white line</output>
+      <span id="multiplier">NORMAL</span>
+      <div class="meter" aria-hidden="true">
+        Early
+        <div id="rail">
+          <span id="near"></span><span id="perfect"></span><i hidden id="marker"></i>
+        </div>
+        Late
+      </div>
+    </div>
 
     <section class="controls" aria-label="Mix controls">
       <div class="mix-wrap">

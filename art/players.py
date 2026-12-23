@@ -655,7 +655,57 @@ def build(scene, i):
         for j in range(2):
             box(tag, navy, 0.022, 0.005 - j * 0.02, 0.01, 0.032, 0.006, 0.008)
     # Elbows and wrists are landmarks on a continuous sleeve, in chest coordinates.
+    if i == 2:
+        # The back of the display faces the viewer. Keep the keyboard in reach
+        # and offset it to the supporting hand, to leave the typing hand visible.
+        laptop = k.pivot(body, "Laptop", (0.091, -0.046, 0.347))
+        box(laptop, navy, 0, 0, 0, 0.382, 0.023, 0.255, b=0.009)
+        box(laptop, "adb8cc", 0, 0.011, 0, 0.378, 0.009, 0.251)
+        for row in range(5):
+            for col in range(13):
+                box(
+                    laptop,
+                    ink,
+                    (col - 6) * 0.026,
+                    0.018,
+                    0.091 - row * 0.027,
+                    0.023,
+                    0.007,
+                    0.022,
+                )
+        box(laptop, "7a88a5", 0, 0.017, -0.073, 0.122, 0.003, 0.06)
+        lid = k.pivot(laptop, "Display", (0, 0, 0.119))
+        lid.rotation_euler.x = -0.37
+        box(lid, "394768", 0, 0.119, 0, 0.382, 0.239, 0.019, b=0.009)
+        box(lid, ink, 0, 0.12, -0.011, 0.362, 0.211, 0.005)
+        for j in range(8):
+            box(
+                lid,
+                teal if j % 2 else milk,
+                0.047 - 0.01 * j,
+                0.202 - j * 0.02,
+                -0.015,
+                0.147 + j * 0.011,
+                0.006,
+                0.003,
+            )
+        for a in [-1, 1]:
+            box(
+                lid,
+                milk,
+                -0.025,
+                0.132 + 0.01 * a,
+                0.012,
+                0.034,
+                0.008,
+                0.004,
+                -a * 0.59,
+            )
+        box(lid, teal, 0.015, 0.122, 0.012, 0.039, 0.008, 0.004)
+        box(lid, gold, 0.128, 0.045, 0.013, 0.064, 0.035, 0.005, -0.17)
     poses = {
+        "type": ((0.285, 0.028, 0.052), (0.165, 0.049, 0.289)),
+        "support": ((0.27, -0.015, 0.055), (0.203, -0.093, 0.308)),
         "loose": ((0.254, 0.016, 0.027), (0.264, -0.226, 0.099)),
         "sweep": ((0.298, 0.042, -0.065), (0.463, -0.161, 0.058)),
         "waist": ((0.37, 0.074, -0.039), (0.207, -0.028, 0.137)),
@@ -669,7 +719,7 @@ def build(scene, i):
         pose = [
             ("sweep", "sweep"),
             ("waist", "wave"),
-            ("loose", "loose"),
+            ("type", "support"),
             ("ear", "loose"),
             ("waist", "coffee"),
             ("loose", "tool"),
@@ -693,7 +743,7 @@ def build(scene, i):
                 arm,
                 base,
                 [
-                    (0.035, 0.069, 0.074, elbow.x, elbow.z),
+                    (0.081, 0.069, 0.074, s * 0.25, 0.026),
                     (0.089, 0.079, 0.081, s * 0.243, 0.02),
                     (0.247, 0.085, 0.081, s * 0.22, 0),
                     (0.318, 0.071, 0.071, s * 0.201, 0),
@@ -704,8 +754,8 @@ def build(scene, i):
                 arm,
                 milk,
                 [
-                    (0.021, 0.073, 0.077, elbow.x, 0.027),
-                    (0.059, 0.076, 0.079, elbow.x, 0.027),
+                    (0.066, 0.079, 0.082, s * 0.25, 0.026),
+                    (0.103, 0.082, 0.084, s * 0.249, 0.022),
                 ],
             )
         else:
@@ -749,6 +799,58 @@ def build(scene, i):
                     pos.z += 0.071
                     box(arm, accent if j == 0 else "7892a6", *pos, 0.032, 0.011, 0.007)
         hand = k.pivot(arm, "Hand", tuple(wrist))
+        if pose in ("type", "support"):
+            if pose == "type":
+                ball(hand, skin, 0.04, -0.006, 0.017, 0.127, 0.057, 0.091)
+                for f in range(4):
+                    z = 0.001 + f * 0.02
+                    lock(
+                        hand,
+                        skin,
+                        [
+                            (0.063, -0.004, z, 0.013),
+                            (0.096, 0.002, z, 0.012),
+                            (0.119, -0.012, z, 0.011),
+                            (0.126, -0.063 + 0.009 * (3 - f), z, 0.009),
+                        ],
+                        1,
+                    )
+                path(
+                    hand,
+                    skin,
+                    [
+                        (0.033, -0.012, -0.014),
+                        (0.055, -0.035, -0.028),
+                        (0.082, -0.055, -0.017),
+                    ],
+                    0.013,
+                )
+            else:
+                ball(hand, skin, -0.02, 0.002, 0.062, 0.105, 0.061, 0.14)
+                for f in range(4):
+                    x = -0.048 + f * 0.021
+                    lock(
+                        hand,
+                        skin,
+                        [
+                            (x, 0, 0.096, 0.014),
+                            (x, 0.009, 0.141, 0.013),
+                            (x, 0.019, 0.172, 0.012),
+                            (x, 0.049, 0.179, 0.01),
+                        ],
+                        1,
+                    )
+                path(
+                    hand,
+                    skin,
+                    [
+                        (0.018, 0.001, 0.031),
+                        (0.064, 0.013, 0.054),
+                        (0.088, 0.046, 0.069),
+                    ],
+                    0.015,
+                )
+            continue
         # Open hands follow the forearm. Curled fingers wrap around cups and folders.
         curled = pose in ("coffee", "files", "tool")
         if not curled:
@@ -894,6 +996,8 @@ def build(scene, i):
     scale = 0.467 if i == 0 else 0.507 if i == 1 else 0.57
     head = k.pivot(body, "Head", (0, 0.446 + 0.248 * scale, 0))
     head.scale = (scale,) * 3
+    if i == 2:
+        head.rotation_euler.x = 0.32
     head.rotation_euler.y = [
         0.128,
         0.095,

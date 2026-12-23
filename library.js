@@ -69,9 +69,48 @@ function renderList() {
   $('#play').title = tracks[index].name
   $('#play').disabled = !list.querySelector('.selected') || !music.getAttribute('src')
 }
-async function select(i) {
+// Decode only the selected song. A late decode cannot replace a newer track.
+let beatBuffer
+let offlineReady
+function localRecordings() {
+  return (offlineReady ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'assets/offline-audio.js'
+    script.onload = () => resolve(offlineAudio)
+    script.onerror = (error) => {
+      offlineReady = null
+      reject(error)
+    }
+    document.head.append(script)
+  }))
+}
+async function prepareBeats(song, i, blob, token) {
+  try {
+    let bytes
+    if (blob) bytes = await blob.arrayBuffer()
+    else if (location.protocol === 'file:') {
+      const songs = await localRecordings()
+      if (token !== sourceToken) return
+      bytes = Uint8Array.from(atob(songs[i]), (c) => c.charCodeAt(0)).buffer
+    } else bytes = await (await fetch(song.url)).arrayBuffer()
+    if (token !== sourceToken) return
+    const decoder = new OfflineAudioContext(1, 1, 22050)
+    const buffer = await decoder.decodeAudioData(bytes)
+    if (token !== sourceToken) return
+    beatBuffer = buffer
+    if (!song.url && !song.chart.percussion) enrichImport(song, buffer)
+  } catch {
+    // The media element can still play a codec which Web Audio cannot decode.
+    if (token === sourceToken)
+      $('#libraryStatus').textContent = 'Beat replay unavailable for this recording.'
+  }
+}
+async function select(i, decoded = null) {
+  const song = tracks[i]
+  const sameRecording = song === tracks[index] && beatBuffer
   const token = ++sourceToken
   index = i
+  beatBuffer = decoded || sameRecording || null
   pauseMusic()
   music.removeAttribute('src')
   if (currentUrl) {
@@ -80,18 +119,18 @@ async function select(i) {
   }
   previewBlocked = false
   $('#listen').disabled = true
-  const song = tracks[i]
   renderList()
   $('#list .selected')?.scrollIntoView({ block: 'nearest' })
   try {
+    let blob
     if (song.url) music.src = song.url
     else {
-      const blob = song.file ?? (await readStore('audio', song.id))
+      blob = song.file ?? (await readStore('audio', song.id))
       if (token !== sourceToken) return
       currentUrl = URL.createObjectURL(blob)
       music.src = currentUrl
-      if (!song.chart.percussion) enrichImport(song, blob, token)
     }
+    if (!beatBuffer) prepareBeats(song, i, blob, token)
     $('#listen').disabled = false
     $('#play').disabled = !$('#list .selected')
     startPreview()
@@ -165,11 +204,8 @@ function restoreAnalysis(chart, source) {
 }
 // Add missing drum accents to older imports on first use. Never regenerate
 // their authored pulse or spawns, block playback, or write over a saved edit.
-async function enrichImport(song, blob, token) {
+async function enrichImport(song, buffer) {
   try {
-    const decoder = new OfflineAudioContext(1, 1, 22050)
-    const buffer = await decoder.decodeAudioData(await blob.arrayBuffer())
-    if (token !== sourceToken) return
     const result = await generateChart(
       buffer,
       0,
@@ -217,7 +253,10 @@ function loadLibrary() {
             bpm: describeChart(chart),
           }
           if (builtin) Object.assign(tracks[slot], item)
-          else tracks.push(item)
+          else {
+            tracks.push(item)
+            casting.unlock(name)
+          }
         } catch {
           // A damaged record must not prevent later tracks from loading.
           continue
@@ -314,6 +353,7 @@ $('#audioFile').onchange = async (e) => {
     $('#libraryStatus').textContent = ''
     editSong({
       file: audio,
+      decoded: buffer,
       name: file.name.replace(/\.[^.]+$/, ''),
       duration: buffer.duration,
       chart,
@@ -481,9 +521,13 @@ $('#songForm').onsubmit = editorAction(async (target) => {
   if (!editor.open || editing !== target) return
   if (existing) tracks[position] = item
   else tracks.push(item)
+  if (!builtin) casting.unlock(existing ? meta.name : target.name + ' ' + meta.name, true)
   editor.close()
   $('#search').value = ''
-  select(existing ? position : tracks.length - 1)
+  select(
+    existing ? position : tracks.length - 1,
+    target.decoded ?? (position === index ? beatBuffer : null),
+  )
 })
 $('#remove').onclick = editorAction(async (target) => {
   if (!target.id || target.url) return

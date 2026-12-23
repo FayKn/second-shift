@@ -4,20 +4,23 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-# Render real Web Audio into a buffer. A browser without an output device can
-# still check the guitar's attack, headroom and decay between successive beats.
-chord = """async () => {
+# Render one hit from each weapon and compare the selected PCM and timing.
+replay = """async () => {
   renderer.setAnimationLoop(null)
   music.pause()
-  ac = new OfflineAudioContext(1, 14400, 48000)
-  pluck(164.81, 0)
-  pluck(164.81 * 1.5, 1)
-  pluck(164.81 * 2, 2)
-  const pcm = (await ac.startRendering()).getChannelData(0)
-  const peak = samples => samples.reduce((max, s) => Math.max(max, Math.abs(s)), 0)
-  if (peak(pcm) > 0.26 || peak(pcm.slice(0, 2400)) < 0.12 || peak(pcm.slice(12000)) !== 0)
-    throw Error('Guitar level or release')
-  return peak(pcm)
+  const peaks=[]
+  for(let weapon=0;weapon<3;weapon++){
+    ac = new OfflineAudioContext(1,14400,48000)
+    const beat = tracks[index].chart.beats[8].time + tracks[index].offset
+    const src = replayAttack(beat, weapon)
+    if (src?.buffer !== beatBuffer) throw Error('Replay did not use active track')
+    const pcm = (await ac.startRendering()).getChannelData(0)
+    const peak = pcm.reduce((v,s)=>Math.max(v,Math.abs(s)),0)
+    if (peak < .005 || peak > .13 || pcm.slice(9600).some(s=>s!==0))
+      throw Error('Unexpected attack peak or tail '+peak)
+    peaks.push(peak)
+  }
+  return peaks
 }"""
 
 devices = """() => {
@@ -135,7 +138,8 @@ with sync_playwright() as pw:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('index.html').resolve().as_uri())
-    print(f'Overdrive peak {page.evaluate(chord):.3f}')
+    page.wait_for_function('beatBuffer !== null && beatBuffer !== undefined')
+    print('Weapon replay peaks', page.evaluate(replay))
     page.evaluate(devices)
     routes = page.evaluate(flight)
     assert len(routes) >= 9

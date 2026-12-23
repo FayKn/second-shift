@@ -55,13 +55,19 @@ for obj in models.values():
 out = folder.parent / "auditions" / "portraits"
 out.mkdir(exist_ok=True)
 for j, angle in enumerate([-0.16, 0.69]):
-    cam.location = (math.sin(angle) * 6, -math.cos(angle) * 6, 1.58)
-    cam.rotation_euler = (
-        (Vector((0, 0, 1.043)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-    )
     for i, name in enumerate(names):
         if "--" in sys.argv and name not in sys.argv[sys.argv.index("--") + 1 :]:
             continue
+        typing = name == "Fay" and j == 1
+        view = -1.14 if typing else angle
+        cam.location = (
+            math.sin(view) * 6,
+            -math.cos(view) * 6,
+            3.35 if typing else 1.58,
+        )
+        cam.rotation_euler = (
+            (Vector((0, 0, 1.043)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        )
         model = models[name]
         model.hide_render = False
         for o in model.children_recursive:

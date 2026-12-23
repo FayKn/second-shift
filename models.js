@@ -87,13 +87,4 @@ function pose(g, stride, lean = 0) {
   }
 }
 const enemy = fromStudio(studio.models.Runner)
-const hero = enemy.clone()
-scene.add(hero)
-pose(hero, 0.68, 0.095)
-hero.position.set(-0.09, 0, -2.36)
-hero.rotation.y = -0.63
-hero.getObjectByName('head').rotation.y = 0.24
-hero.getObjectByName('arm-1').rotation.set(-0.63, 0, -0.42)
-hero.getObjectByName('elbow-1').rotation.x = -0.94
-hero.getObjectByName('hip-1').rotation.set(0.47, 0, -0.32)
-hero.getObjectByName('knee-1').rotation.x = 0.26
+const hero = group(scene, -0.52, 0, -2.48)

@@ -18,13 +18,19 @@ Survive the length of the track. Time attacks as the cyan beat marks cross the w
 | Escape | Pause and adjust sensitivity, beat offset or music volume. |
 | L | Retry mouse capture. |
 
+### Player model
+
+Open **Player model** on the title screen to switch between Pager, Cache and Standby. Pager starts on shift. The two silhouettes unlock separately when you save an import with the corresponding guest vocalist’s name in its filename or title. Your selection and unlocks stay in this browser.
+
 ### Weapons
 
 | Key | Instrument | Attack |
 | --- | --- | --- |
 | 1 | [Echo](art/pistol.glb) | Desk phone with a sonic horn. The receiver kicks up with each shot and the dial shows local BPM. Hits the first target for 1 base damage. |
-| 2 | [Overdrive](art/guitar.glb) | Electric guitar with a split mechanical keyboard. The keys depress on alternate swings. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Swings alternate direction and play a power chord. Close and Perfect add an octave. |
+| 2 | [Overdrive](art/guitar.glb) | Electric guitar with a split mechanical keyboard. The keys depress on alternate swings. Click to slash through a 5.5 m arc for 2 base damage per target. Aim up at drones or down during flybys. Swings alternate direction. |
 | 3 | [Sub Bass](art/sub.glb) | Printer bass cannon. A waveform prints as the cannon recharges. Direct hits deal 2 base damage. Other enemies within 5 m of impact take 1. Aim at the floor to hit a group. |
+
+Every attack replays a short slice of the nearest beat in the current song. Echo taps for 68 ms, Overdrive slashes for 119 ms and Sub Bass lasts 177 ms. The accent fades as your timing drifts off beat. Try the [timing demo](auditions/sounds.html) to see your timing error and damage multiplier on Normal.
 
 The turquoise bar under the weapon name shows recovery. Switching weapons preserves each cooldown. Close and Perfect multiply damage for every target. Each kill can earn a speed bonus.
 
@@ -111,7 +117,7 @@ For an existing import, choose **Edit → Reanalyze audio**. Leave **Drum tempo 
 
 [analysis.js](analysis.js) mixes all channels and analyzes transients and frequency bands in 5 ms frames. It estimates tempo in overlapping windows and looks for a recurring kick and snare pattern across the recording. Where that pattern is clear, it carries the pulse through quiet breaks and busy fills. Sustained changes in the drums can establish a new tempo. Breaks with weak percussion get fewer enemy cues, favoring the stronger hit of each pair. Onsets, energy, bass, treble and attack density influence cue placement and enemy selection. Sparse, syncopated and non-percussive recordings can produce missing beats or half-time sections. Tempo labels are summaries. [timeline.js](timeline.js) finds the surrounding beat times for each shot, dash and arena update.
 
-[compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times and drum hits, including rolls and fills, and passes the final mix to the analyzer for the other features. Running it overwrites the bundled audio and charts.
+[compose.py](compose.py) regenerates the three bundled tracks with Python, NumPy, SciPy, lameenc and Node.js. The composer supplies exact beat times and drum hits, including rolls and fills, and passes the final mix to the analyzer for the other features. Running it overwrites the bundled audio and charts. If you replace an MP3 manually, run `python3 offline_audio.py` to refresh the audio used for beat replay when opening the game directly via `file://`.
 
 ### Chart version 1
 
@@ -135,6 +141,8 @@ Older built-in edits and JSON charts can reuse the same song’s percussion and 
 ## Art
 
 Edit [Second Shift.blend](art/Second%20Shift.blend) in Blender 5.3.1. The characters use named pivots for rigid joints. The game animates them in [models.js](models.js) and [enemies.js](enemies.js). The studio layout is removed on export. The arena is built in [arena.js](arena.js).
+
+Run `blender -b auditions/players.blend --python-exit-code 1 -P art/export_players.py` to pack the five title models and their portraits into `assets/player-models.js`. See [auditions](auditions/README.md) for portrait rendering.
 
 [Overdrive](art/guitar.blend) is an editable collection with its pivot at the grip. [art/guitar.py](art/guitar.py) and [art/kit.py](art/kit.py) generate the hardware. [art/devices.py](art/devices.py) builds the phone, keyboard and printer parts. To regenerate it, run `blender -b --python-exit-code 1 -P art/guitar.py`, then `blender -b --python-exit-code 1 -P art/build.py` to rebuild the studio with that collection. Both steps replace the corresponding Blender files.
 
@@ -163,4 +171,4 @@ blender -b art/night-crew.blend --python-exit-code 1 -P art/export.py
 
 ## Testing and packaging
 
-Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/flight.py` to check the guitar audio and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/attacks.js` to check enemy cues against the drum scores and variable-tempo charts. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
+Run `python3 tests/crew.py` with Playwright for recruitment, persistence, the ten attacks, music response and audio preview. Run `node tests/air.js` and `node tests/slash.js` for movement, hit detection, cover and weapon framing. Run `python3 tests/courses.py` for selection, terrain and aerial pursuit. Run `python3 tests/players.py` to check the player models, unlocks and persistence. Run `python3 tests/flight.py` to check all three weapon accents and fly a timed route without enemies on each combination of arena and built-in song. Run `node tests/attacks.js` to check enemy cues against the drum scores and variable-tempo charts. Run `node tests/drums.js` to check timing against simulated grooves, syncopated rock, quiet snare breaks, short bridges and tempo changes. Run `node tests/bass.js` to test bass response to bright notes, sustained bass, silence, an offbeat kick and two loud kicks 160 ms apart. Run `python3 tests/smoke.py` with Playwright and its Chromium browser installed to check each difficulty and chart, controls, combat, stereo and variable-tempo imports, playback timing and library persistence. Run `python3 package_game.py` to rebuild the itch.io HTML5 archive. It includes the [Three.js license](THREE-LICENSE) and [Barlow Condensed license](assets/OFL.txt).
