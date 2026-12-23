@@ -457,7 +457,55 @@ $('#cancel').onclick = () => editor.close()
 const manager = $('#manager')
 const manageSelection = new Set()
 let confirmMassDelete = false,
-  managing = false
+  managing = false,
+  manageTab = 'songs'
+const playIconSvg =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>'
+const stopIconSvg =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 6h12v12H6z"/></svg>'
+const noteIconSvg =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>'
+function setManageStatus(msg, { error = false, progress = null } = {}) {
+  const wrap = $('#manageStatusWrap')
+  const el = $('#manageStatus')
+  const prog = $('#manageProgress')
+  const bar = $('#manageProgressBar')
+  el.textContent = msg || ''
+  wrap.hidden = !msg
+  wrap.classList.toggle('error', !!error)
+  if (typeof progress === 'number' && Number.isFinite(progress)) {
+    prog.hidden = false
+    bar.style.width = Math.max(0, Math.min(100, progress)) + '%'
+  } else {
+    prog.hidden = true
+    bar.style.width = '0%'
+  }
+}
+function setManageTab(tab, { focusInput = false } = {}) {
+  manageTab = tab === 'import' ? 'import' : 'songs'
+  const isSongs = manageTab === 'songs'
+  $('#tabManageSongs').setAttribute('aria-selected', String(isSongs))
+  $('#tabNewTracks').setAttribute('aria-selected', String(!isSongs))
+  $('#managePanelSongs').hidden = !isSongs
+  $('#managePanelImport').hidden = isSongs
+  $('#manageActions').hidden = !isSongs
+  if (isSongs) {
+    stopOsuPreview()
+  } else {
+    confirmMassDelete = false
+    updateManageControls()
+    if (focusInput && manager.open) $('#osuQuery').focus()
+  }
+}
+$('#tabManageSongs').onclick = () => {
+  if (!managing) setManageTab('songs')
+}
+$('#tabNewTracks').onclick = () => {
+  if (!managing) setManageTab('import', { focusInput: true })
+}
+$('#emptyToImport').onclick = () => {
+  if (!managing) setManageTab('import', { focusInput: true })
+}
 function removableTracks() {
   return tracks
     .map((track, i) => ({ track, index: i }))
@@ -479,6 +527,10 @@ function updateManageControls() {
   const visibleSelected = visible.filter(({ track }) => manageSelection.has(track)).length
   const totalSelected = manageSelection.size
   if (!totalSelected) confirmMassDelete = false
+
+  const badge = $('#tabSongsCount')
+  badge.textContent = String(all.length)
+  badge.hidden = !all.length
 
   const checkAll = $('#selectAllTracks')
   checkAll.disabled = !visible.length || managing
@@ -523,17 +575,20 @@ function renderManager() {
   const visible = filteredRemovableTracks()
   const list = $('#manageList')
   const empty = $('#manageEmpty')
+  const emptyText = $('#manageEmptyText')
   list.replaceChildren()
   $('#manageSearch').disabled = !all.length
   if (!all.length) {
     list.hidden = true
     empty.hidden = false
-    empty.textContent =
+    $('#emptyToImport').hidden = false
+    emptyText.textContent =
       'No imported tracks yet. Built-in tracks (' + builtinCount + ') stay in the library.'
   } else if (!visible.length) {
     list.hidden = true
     empty.hidden = false
-    empty.textContent = 'No imported tracks match your filter.'
+    $('#emptyToImport').hidden = true
+    emptyText.textContent = 'No imported tracks match your filter.'
   } else {
     list.hidden = false
     empty.hidden = true
@@ -551,7 +606,7 @@ function renderManager() {
         else manageSelection.delete(track)
         row.classList.toggle('checked', box.checked)
         confirmMassDelete = false
-        $('#manageStatus').textContent = ''
+        setManageStatus('')
         updateManageControls()
       }
       const num = document.createElement('span')
@@ -570,18 +625,22 @@ function renderManager() {
   }
   updateManageControls()
 }
-function openManager() {
+function openManager(initialTab = 'songs') {
   manageSelection.clear()
   confirmMassDelete = false
   $('#manageSearch').value = ''
-  $('#manageStatus').textContent = ''
+  setManageStatus('')
   $('#osuQuery').value = ''
   $('#osuSearchBtn').textContent = 'Search osu!'
   $('#osuResults').replaceChildren()
   $('#osuResults').hidden = true
+  $('#osuResultCount').hidden = true
+  $('#osuIntro').hidden = false
+  setManageTab(initialTab)
   renderManager()
   manager.showModal()
-  $('#closeManager').focus()
+  if (initialTab === 'import') $('#osuQuery').focus()
+  else $('#closeManager').focus()
 }
 manager.oncancel = (e) => {
   if (managing) e.preventDefault()
@@ -592,8 +651,9 @@ manager.onclose = () => {
   osuSearchController = null
   manageSelection.clear()
   confirmMassDelete = false
+  setManageStatus('')
 }
-$('#manage').onclick = openManager
+$('#manage').onclick = () => openManager('songs')
 $('#closeManager').onclick = () => {
   if (!managing) manager.close()
 }
@@ -608,7 +668,7 @@ $('#selectAllTracks').onchange = (e) => {
     else manageSelection.delete(track)
   }
   confirmMassDelete = false
-  $('#manageStatus').textContent = ''
+  setManageStatus('')
   renderManager()
 }
 $('#deleteSelected').onclick = async () => {
@@ -638,7 +698,7 @@ $('#deleteSelected').onclick = async () => {
     manageSelection.clear()
     confirmMassDelete = false
     const count = targets.length
-    $('#manageStatus').textContent = 'Removed ' + count + (count === 1 ? ' track.' : ' tracks.')
+    setManageStatus('Removed ' + count + (count === 1 ? ' track.' : ' tracks.'))
     const activePos = tracks.indexOf(activeTrack)
     if (activePos !== -1) {
       index = activePos
@@ -648,7 +708,7 @@ $('#deleteSelected').onclick = async () => {
     }
   } catch {
     confirmMassDelete = false
-    $('#manageStatus').textContent = 'Could not remove selected tracks.'
+    setManageStatus('Could not remove selected tracks.', { error: true })
   } finally {
     managing = false
     manager.inert = false
@@ -673,19 +733,22 @@ function stopOsuPreview() {
   osuPreview.pause()
   osuPreview.removeAttribute('src')
   osuPreviewId = null
+  for (const row of $('#osuResults').querySelectorAll('.osu-row.playing')) {
+    row.classList.remove('playing')
+  }
   for (const btn of $('#osuResults').querySelectorAll('.osu-preview')) {
     btn.setAttribute('aria-pressed', 'false')
-    btn.textContent = '▶'
+    btn.innerHTML = playIconSvg
   }
 }
 osuPreview.onended = () => stopOsuPreview()
 osuPreview.onerror = () => {
   if (osuPreviewId !== null) {
     stopOsuPreview()
-    $('#manageStatus').textContent = 'Preview unavailable for this beatmap.'
+    setManageStatus('Preview unavailable for this beatmap.', { error: true })
   }
 }
-function toggleOsuPreview(item, btn) {
+function toggleOsuPreview(item, btn, row) {
   if (osuPreviewId === item.id && !osuPreview.paused) {
     stopOsuPreview()
     return
@@ -693,8 +756,9 @@ function toggleOsuPreview(item, btn) {
   stopOsuPreview()
   pauseMusic()
   osuPreviewId = item.id
+  row.classList.add('playing')
   btn.setAttribute('aria-pressed', 'true')
-  btn.textContent = '■'
+  btn.innerHTML = stopIconSvg
   osuPreview.volume = (Number($('#volume').value) || 71) / 100
   osuPreview.src = item.preview
   osuPreview.play().catch(() => {
@@ -706,9 +770,9 @@ function formatBytesMB(bytes) {
 }
 async function importTrackPayload({ bytes, mime, name, timingPoints = [], note = '' }) {
   const fromManager = manager.open
-  const setStatus = (msg) => {
+  const setStatus = (msg, opts) => {
     $('#libraryStatus').textContent = msg
-    if (fromManager || manager.open) $('#manageStatus').textContent = msg
+    if (fromManager || manager.open) setManageStatus(msg, opts)
   }
   stopOsuPreview()
   setStatus('Finding the beat…')
@@ -748,7 +812,7 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
     }
     $('#libraryStatus').textContent = ''
     if (fromManager) {
-      $('#manageStatus').textContent = ''
+      setManageStatus('')
       managing = false
       manager.inert = false
       manager.close()
@@ -772,7 +836,7 @@ async function importTrackPayload({ bytes, mime, name, timingPoints = [], note =
   } catch (err) {
     const message =
       err.name === 'Error' ? err.message : 'Cannot decode file. Try MP3, WAV, or .osz.'
-    setStatus(message)
+    setStatus(message, { error: true })
   } finally {
     managing = false
     manager.inert = false
@@ -790,12 +854,12 @@ async function importOsuSet(setId, fallbackName = '') {
   manager.inert = true
   $('#menu').inert = $('#tools').inert = true
   pauseMusic()
-  const setStatus = (msg) => {
-    $('#manageStatus').textContent = msg
+  const setStatus = (msg, opts) => {
+    setManageStatus(msg, opts)
     $('#libraryStatus').textContent = msg
   }
   try {
-    setStatus('Downloading osu! beatmap…')
+    setStatus('Downloading osu! beatmap…', { progress: 0 })
     const archive = await downloadOsuArchive(setId, (loaded, total) => {
       if (total > 0) {
         const pct = Math.min(100, Math.round((loaded / total) * 100))
@@ -807,12 +871,13 @@ async function importOsuSet(setId, fallbackName = '') {
             ' / ' +
             formatBytesMB(total) +
             ')',
+          { progress: pct },
         )
       } else {
         setStatus('Downloading beatmap… ' + formatBytesMB(loaded))
       }
     })
-    setStatus('Unpacking .osz archive…')
+    setStatus('Unpacking .osz archive…', { progress: 100 })
     const unpacked = await unpackOsz(archive, fallbackName)
     managing = false
     manager.inert = false
@@ -820,7 +885,7 @@ async function importOsuSet(setId, fallbackName = '') {
     await importTrackPayload(unpacked)
   } catch (err) {
     if (err?.name !== 'AbortError') {
-      setStatus(err?.message || 'Could not import osu! beatmap.')
+      setStatus(err?.message || 'Could not import osu! beatmap.', { error: true })
     }
     managing = false
     manager.inert = false
@@ -831,12 +896,16 @@ async function importOsuSet(setId, fallbackName = '') {
 }
 function renderOsuResults(items) {
   const box = $('#osuResults')
+  const count = $('#osuResultCount')
   box.replaceChildren()
+  $('#osuIntro').hidden = true
   box.hidden = false
+  count.hidden = false
+  count.textContent = items.length + (items.length === 1 ? ' result' : ' results')
   if (!items.length) {
     const empty = document.createElement('div')
     empty.className = 'osu-empty'
-    empty.textContent = 'No matching osu! beatmaps found.'
+    empty.textContent = 'No matching osu! beatmaps found. Try another title, artist, or paste an osu.ppy.sh link.'
     box.append(empty)
     return
   }
@@ -844,49 +913,70 @@ function renderOsuResults(items) {
     const row = document.createElement('div')
     row.className = 'osu-row'
     row.setAttribute('role', 'listitem')
-    const img = document.createElement('img')
-    img.className = 'osu-cover'
-    img.alt = ''
-    img.loading = 'lazy'
-    img.onerror = () => {
-      img.onerror = null
-      img.removeAttribute('src')
+    const coverWrap = document.createElement('div')
+    coverWrap.className = 'osu-cover-wrap'
+    coverWrap.innerHTML = noteIconSvg
+    if (item.cover) {
+      const img = document.createElement('img')
+      img.className = 'osu-cover'
+      img.alt = ''
+      img.loading = 'lazy'
+      img.onerror = () => img.remove()
+      img.src = item.cover
+      coverWrap.append(img)
     }
-    if (item.cover) img.src = item.cover
     const title = document.createElement('b')
     title.textContent = item.displayName
     title.title = item.displayName
-    const meta = document.createElement('small')
-    const parts = []
-    if (item.bpm) parts.push(item.bpm + ' BPM')
-    if (item.duration) parts.push(formatDuration(item.duration))
-    if (item.status) parts.push(item.status.toUpperCase())
-    if (item.creator) parts.push('by ' + item.creator)
-    meta.textContent = parts.join(' · ')
+    const meta = document.createElement('div')
+    meta.className = 'osu-meta'
+    if (item.status) {
+      const badge = document.createElement('span')
+      badge.className = 'osu-status status-' + item.status.replace(/[^a-z]/g, '')
+      badge.textContent = item.status
+      meta.append(badge)
+    }
+    const stats = []
+    if (item.bpm) stats.push(item.bpm + ' BPM')
+    if (item.duration) stats.push(formatDuration(item.duration))
+    if (stats.length) {
+      const statEl = document.createElement('span')
+      statEl.textContent = stats.join(' · ')
+      meta.append(statEl)
+    }
+    if (item.creator) {
+      const creatorEl = document.createElement('span')
+      creatorEl.className = 'osu-creator'
+      creatorEl.textContent = 'by ' + item.creator
+      meta.append(creatorEl)
+    }
+    const actions = document.createElement('div')
+    actions.className = 'osu-actions'
     const previewBtn = document.createElement('button')
     previewBtn.type = 'button'
     previewBtn.className = 'osu-preview'
-    previewBtn.textContent = '▶'
+    previewBtn.innerHTML = playIconSvg
     previewBtn.title = 'Preview beatmap audio'
     previewBtn.setAttribute('aria-label', 'Preview ' + item.displayName)
     previewBtn.setAttribute('aria-pressed', 'false')
-    previewBtn.onclick = () => toggleOsuPreview(item, previewBtn)
+    previewBtn.onclick = () => toggleOsuPreview(item, previewBtn, row)
     const importBtn = document.createElement('button')
     importBtn.type = 'button'
     importBtn.className = 'osu-import'
     importBtn.textContent = 'Import'
     importBtn.setAttribute('aria-label', 'Import ' + item.displayName)
     importBtn.onclick = () => importOsuSet(item.id, item.displayName)
-    row.append(img, title, meta, previewBtn, importBtn)
+    actions.append(previewBtn, importBtn)
+    row.append(coverWrap, title, meta, actions)
     box.append(row)
   }
 }
-$('#osuQuery').oninput = () => {
+function updateOsuButtonLabel() {
   const ref = parseOsuRef($('#osuQuery').value)
   $('#osuSearchBtn').textContent = ref ? 'Import osu!' : 'Search osu!'
 }
-$('#osuForm').onsubmit = async (e) => {
-  e.preventDefault()
+$('#osuQuery').oninput = updateOsuButtonLabel
+async function runOsuSearch() {
   if (managing) return
   const q = $('#osuQuery').value.trim()
   if (!q) return
@@ -897,7 +987,7 @@ $('#osuForm').onsubmit = async (e) => {
   const ref = parseOsuRef(q)
   if (ref) {
     $('#osuSearchBtn').disabled = true
-    $('#manageStatus').textContent = 'Resolving osu! beatmap…'
+    setManageStatus('Resolving osu! beatmap…')
     try {
       const setId = await resolveOsuSetId(ref, controller.signal)
       $('#osuSearchBtn').disabled = false
@@ -905,23 +995,34 @@ $('#osuForm').onsubmit = async (e) => {
     } catch (err) {
       $('#osuSearchBtn').disabled = false
       if (err?.name !== 'AbortError')
-        $('#manageStatus').textContent = err?.message || 'Could not resolve osu! link.'
+        setManageStatus(err?.message || 'Could not resolve osu! link.', { error: true })
     }
     return
   }
   $('#osuSearchBtn').disabled = true
-  $('#manageStatus').textContent = 'Searching osu! beatmaps…'
+  setManageStatus('Searching osu! beatmaps…')
   try {
     const results = await searchOsuBeatmaps(q, controller.signal)
     if (osuSearchController !== controller) return
-    $('#manageStatus').textContent = ''
+    setManageStatus('')
     renderOsuResults(results)
   } catch (err) {
     if (err?.name !== 'AbortError') {
-      $('#manageStatus').textContent = err?.message || 'osu! search failed.'
+      setManageStatus(err?.message || 'osu! search failed.', { error: true })
     }
   } finally {
     if (osuSearchController === controller) $('#osuSearchBtn').disabled = false
+  }
+}
+$('#osuForm').addEventListener('submit', (e) => {
+  e.preventDefault()
+  runOsuSearch()
+})
+for (const chip of document.querySelectorAll('.osu-chip')) {
+  chip.onclick = () => {
+    $('#osuQuery').value = chip.dataset.query || ''
+    updateOsuButtonLabel()
+    runOsuSearch()
   }
 }
 async function generateChart(buffer, hint = 0, knownTimes, algo = analyzerPicker.preferred) {
@@ -967,7 +1068,7 @@ $('#audioFile').onchange = async (e) => {
   const bytes = await file.arrayBuffer()
   if (/\.osz$/i.test(file.name)) {
     const fromManager = manager.open
-    if (fromManager) $('#manageStatus').textContent = 'Unpacking .osz archive…'
+    if (fromManager) setManageStatus('Unpacking .osz archive…')
     $('#libraryStatus').textContent = 'Unpacking .osz archive…'
     try {
       const unpacked = await unpackOsz(bytes, file.name)
@@ -975,7 +1076,7 @@ $('#audioFile').onchange = async (e) => {
     } catch (err) {
       const message = err?.message || 'Invalid .osz archive.'
       $('#libraryStatus').textContent = message
-      if (fromManager) $('#manageStatus').textContent = message
+      if (fromManager) setManageStatus(message, { error: true })
     }
     return
   }

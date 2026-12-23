@@ -15,6 +15,12 @@ function parseOsuRef(input) {
   return null
 }
 
+function normalizeOsuUrl(url) {
+  const raw = String(url || '').trim()
+  if (!raw) return ''
+  return raw.startsWith('//') ? 'https:' + raw : raw
+}
+
 function normalizeOsuSet(entry) {
   if (!entry || !Number.isFinite(Number(entry.id))) return null
   const beatmaps = Array.isArray(entry.beatmaps) ? entry.beatmaps : []
@@ -25,6 +31,15 @@ function normalizeOsuSet(entry) {
   const artist = String(entry.artist || '').trim()
   const title = String(entry.title || '').trim()
   const bpm = Number(entry.bpm) || Number(beatmaps[0]?.bpm) || 0
+  const cover = normalizeOsuUrl(
+    entry.covers?.['card@2x'] ||
+      entry.covers?.card ||
+      entry.covers?.list ||
+      entry.covers?.cover ||
+      '',
+  )
+  const preview =
+    normalizeOsuUrl(entry.preview_url) || 'https://b.ppy.sh/preview/' + entry.id + '.mp3'
   return {
     id: Number(entry.id),
     artist,
@@ -34,8 +49,8 @@ function normalizeOsuSet(entry) {
     status: String(entry.status || '').toLowerCase(),
     bpm: bpm ? Math.round(bpm) : 0,
     duration,
-    cover: entry.covers?.list || entry.covers?.card || entry.covers?.cover || '',
-    preview: entry.preview_url || 'https://b.ppy.sh/preview/' + entry.id + '.mp3',
+    cover,
+    preview,
   }
 }
 

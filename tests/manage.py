@@ -15,7 +15,12 @@ except ModuleNotFoundError:
 def import_via_manager(page, wav_path, title, expected_tracks):
     page.click("#manage")
     page.wait_for_selector("#manager[open]")
+    assert page.is_visible("#managePanelSongs")
+    assert not page.is_visible("#managePanelImport")
+    page.click("#tabNewTracks")
+    page.wait_for_selector("#managePanelImport:not([hidden])")
     assert page.is_visible("#manager #import")
+    assert not page.is_visible("#manageActions")
     page.set_input_files("#audioFile", wav_path)
     page.wait_for_selector("#editor[open]", timeout=20000)
     assert page.evaluate("!$('#manager').open")
@@ -63,12 +68,18 @@ with sync_playwright() as pw:
     page.click("#cancel")
     page.wait_for_function("!editor.open")
 
-    # Empty state in Manage when there are no imported tracks.
+    # Empty state in Manage when there are no imported tracks, including CTA to New tracks tab.
     page.click("#manage")
     page.wait_for_selector("#manager[open]")
     assert page.is_visible("#manageEmpty")
+    assert page.is_visible("#emptyToImport")
     assert page.is_disabled("#selectAllTracks")
     assert page.is_disabled("#deleteSelected")
+    page.click("#emptyToImport")
+    page.wait_for_selector("#managePanelImport:not([hidden])")
+    assert page.is_visible("#osuIntro")
+    page.click("#tabManageSongs")
+    page.wait_for_selector("#managePanelSongs:not([hidden])")
     page.click("#closeManager")
     page.wait_for_function("!$('#manager').open")
 

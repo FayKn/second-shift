@@ -156,6 +156,8 @@ with sync_playwright() as pw:
 
         page.click("#manage")
         page.wait_for_selector("#manager[open]")
+        page.click("#tabNewTracks")
+        page.wait_for_selector("#managePanelImport:not([hidden])")
         assert page.is_checked("#useOsuTiming")
         page.set_input_files("#audioFile", osz_path)
         page.wait_for_selector("#editor[open]", timeout=20000)
@@ -192,16 +194,25 @@ with sync_playwright() as pw:
         page.click("#cancel")
         page.wait_for_function("!editor.open")
 
-        # 3. Search osu! inside Manage, uncheck osu timing, and import from search results.
+        # 3. Search osu! inside Manage -> New tracks tab, ensure no page reload, and import from search results.
+        page.evaluate("window.__noReloadToken = 'still-here'")
         page.click("#manage")
         page.wait_for_selector("#manager[open]")
+        shots_dir = os.environ.get("OSU_SHOTS_DIR")
+        if shots_dir:
+            page.screenshot(path=str(Path(shots_dir) / "manage-tab-songs.png"))
+        page.click("#tabNewTracks")
+        page.wait_for_selector("#managePanelImport:not([hidden])")
+        if shots_dir:
+            page.screenshot(path=str(Path(shots_dir) / "manage-tab-import-idle.png"))
         page.fill("#osuQuery", "Miku")
         assert "search" in page.text_content("#osuSearchBtn").lower()
-        page.click("#osuSearchBtn")
+        page.press("#osuQuery", "Enter")
         page.wait_for_selector("#osuResults .osu-row")
+        assert page.evaluate("window.__noReloadToken === 'still-here'")
         assert page.locator("#osuResults .osu-row").count() == 2
+        assert not page.is_visible("#osuIntro")
 
-        shots_dir = os.environ.get("OSU_SHOTS_DIR")
         if shots_dir:
             page.screenshot(path=str(Path(shots_dir) / "manage-osu-search.png"))
 
@@ -223,11 +234,14 @@ with sync_playwright() as pw:
         # 4. Direct beatmap URL paste (/b/<id>) resolves beatmapset_id and imports directly.
         page.click("#manage")
         page.wait_for_selector("#manager[open]")
+        page.click("#tabNewTracks")
+        page.wait_for_selector("#managePanelImport:not([hidden])")
         page.check("#useOsuTiming")
         page.fill("#osuQuery", "https://osu.ppy.sh/b/5505265")
         assert "import" in page.text_content("#osuSearchBtn").lower()
         page.click("#osuSearchBtn")
         page.wait_for_selector("#editor[open]", timeout=20000)
+        assert page.evaluate("window.__noReloadToken === 'still-here'")
         assert "150 BPM" in page.inner_text("#summary")
         page.click("#cancel")
         page.wait_for_function("!editor.open")

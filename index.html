@@ -656,7 +656,7 @@
         height: 4.7vh;
       }
     </style>
-    <link rel="stylesheet" href="menu.css" />
+    <link rel="stylesheet" href="menu.css?v=20261223c" />
     <link rel="stylesheet" href="crew.css" />
   </head>
   <body>
@@ -724,35 +724,41 @@
       <div class="heading">
         <div>
           <h2 id="manageHeading">Manage <em>tracks</em></h2>
-          <p>Import new audio files or select imported tracks to delete them together.</p>
+          <p id="manageSubtitle">Remove imported tracks or switch to New tracks to add songs from osu! or files.</p>
         </div>
         <button type="button" class="close" id="closeManager">BACK ×</button>
       </div>
-      <section id="manageImport" aria-label="Import tracks">
-        <div class="manage-section-head">
-          <span class="label">Import</span>
-        </div>
-        <div class="manage-import-actions">
-          <button type="button" id="import">+ Import audio / .osz</button>
-          <span class="manage-hint">MP3, WAV, OGG, M4A, FLAC, or .osz (at least 8 seconds)</span>
-        </div>
-        <form id="osuForm" class="manage-osu-bar">
-          <input
-            type="search"
-            id="osuQuery"
-            placeholder="Search osu! songs or paste osu.ppy.sh link / ID"
-            aria-label="Search osu! beatmaps or paste link"
-          />
-          <button type="submit" id="osuSearchBtn">Search osu!</button>
-        </form>
-        <label class="manage-osu-timing">
-          <input type="checkbox" id="useOsuTiming" checked />
-          <span>Use V2 + Osu timing on import</span>
-          <small>(uncheck to auto-analyze; switch anytime in Track Timing)</small>
-        </label>
-        <div id="osuResults" role="list" hidden></div>
-      </section>
-      <section id="manageLibrary" aria-label="Imported tracks">
+      <div id="manageTabs" class="manage-tabs" role="tablist" aria-label="Manage tracks sections">
+        <button
+          type="button"
+          id="tabManageSongs"
+          class="manage-tab"
+          role="tab"
+          aria-selected="true"
+          aria-controls="managePanelSongs"
+          data-tab="songs"
+        >
+          <span>Manage songs</span>
+          <em id="tabSongsCount" class="tab-badge" hidden>0</em>
+        </button>
+        <button
+          type="button"
+          id="tabNewTracks"
+          class="manage-tab"
+          role="tab"
+          aria-selected="false"
+          aria-controls="managePanelImport"
+          data-tab="import"
+        >
+          <span>New tracks</span>
+        </button>
+      </div>
+      <section
+        id="managePanelSongs"
+        class="manage-panel"
+        role="tabpanel"
+        aria-labelledby="tabManageSongs"
+      >
         <div class="manage-toolbar">
           <label class="manage-check-all">
             <input type="checkbox" id="selectAllTracks" />
@@ -767,9 +773,79 @@
           <span id="manageCount" class="manage-count"></span>
         </div>
         <div id="manageList" role="list"></div>
-        <div id="manageEmpty" hidden></div>
+        <div id="manageEmpty" hidden>
+          <p id="manageEmptyText"></p>
+          <button type="button" id="emptyToImport" class="manage-empty-cta">+ Add new tracks</button>
+        </div>
       </section>
-      <p id="manageStatus" role="status"></p>
+      <section
+        id="managePanelImport"
+        class="manage-panel"
+        role="tabpanel"
+        aria-labelledby="tabNewTracks"
+        hidden
+      >
+        <div class="import-head">
+          <div class="import-head-copy">
+            <span class="label">osu! beatmap search</span>
+            <p class="import-sub">Search songs by title or artist, or paste any osu.ppy.sh link / ID</p>
+          </div>
+          <button
+            type="button"
+            id="import"
+            title="Import local MP3, WAV, OGG, M4A, FLAC, or .osz file (at least 8 seconds)"
+          >
+            + Import audio / .osz
+          </button>
+        </div>
+        <form id="osuForm" class="osu-search-bar" action="javascript:void(0)" onsubmit="return false">
+          <div class="osu-input-wrap">
+            <svg class="osu-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 5 1.5-1.5-5-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+              />
+            </svg>
+            <input
+              type="search"
+              id="osuQuery"
+              placeholder="Search osu! songs or paste osu.ppy.sh link / ID"
+              aria-label="Search osu! beatmaps or paste link"
+              autocomplete="off"
+            />
+          </div>
+          <button type="submit" id="osuSearchBtn">Search osu!</button>
+        </form>
+        <div class="osu-options-row">
+          <label class="manage-osu-timing">
+            <input type="checkbox" id="useOsuTiming" checked />
+            <span>Use V2 + Osu timing</span>
+            <small>Lock beats to beatmap grid · switchable in Track Timing</small>
+          </label>
+          <span id="osuResultCount" class="manage-count" hidden></span>
+        </div>
+        <div id="osuIntro" class="osu-intro">
+          <div class="osu-intro-lead">
+            <strong>Find a beatmap in seconds</strong>
+            <span>Preview audio right here, then hit Import to unpack and play on beat.</span>
+          </div>
+          <div class="osu-chips" aria-label="Quick searches">
+            <span class="osu-chips-label">Try:</span>
+            <button type="button" class="osu-chip" data-query="Bad Apple">Bad Apple</button>
+            <button type="button" class="osu-chip" data-query="Hatsune Miku">Hatsune Miku</button>
+            <button type="button" class="osu-chip" data-query="Camellia">Camellia</button>
+            <button type="button" class="osu-chip" data-query="Pendulum">Pendulum</button>
+          </div>
+          <p class="osu-intro-foot">
+            Have local files? Use <b>+ Import audio / .osz</b> top-right for MP3, WAV, OGG, M4A, FLAC, or .osz (8s+).
+          </p>
+        </div>
+        <div id="osuResults" role="list" hidden></div>
+      </section>
+      <div id="manageStatusWrap" hidden>
+        <p id="manageStatus" role="status"></p>
+        <div id="manageProgress" class="manage-progress" hidden><i id="manageProgressBar"></i></div>
+      </div>
       <div id="manageActions">
         <span id="manageSummary"></span>
         <button type="button" id="deleteSelected" disabled>Delete selected</button>
@@ -893,13 +969,13 @@
     <script src="roster.js"></script>
     <script src="controls.js"></script>
     <script src="enemies.js"></script>
-    <script src="analysis.js"></script>
+    <script src="analysis.js?v=20261223c"></script>
     <script src="timeline.js"></script>
     <script src="attacks.js"></script>
     <script src="chart-view.js"></script>
     <script src="beat-audio.js"></script>
-    <script src="osu-import.js"></script>
-    <script src="library.js"></script>
+    <script src="osu-import.js?v=20261223c"></script>
+    <script src="library.js?v=20261223c"></script>
     <script src="beat-display.js"></script>
     <script src="weapons.js"></script>
     <script src="game.js"></script>
