@@ -3,7 +3,7 @@
 Open [players.html](players.html) or [sounds.html](sounds.html) directly in a browser. Both files work offline. The game archive excludes this directory.
 
 - Select a portrait, then use **Shortlist** to keep its number. The check marks start on Miku and Teto. **Turn** switches between two Blender renders. The title mockup composites them over the game menu to check the silhouette and placement.
-- Tap an attack to hear it and select its letter. **4 beats** repeats the sample at the chosen tempo, even if the weapon would still be recovering in game. Use **WAV** or **MP3** under the waveform to download the hit.
+- Tap a waveform to hear it. Use **Pick** to select its letter or deselect it. **4 beats** repeats the sample at the chosen tempo, even if the weapon would still be recovering in game. Use **WAV** or **MP3** under the waveform to download the hit.
 - The selections only last while the page is open. Send the shortlist numbers and the three mix letters in chat.
 
 The ten models are separate collections in [players.blend](players.blend). The first two adapt the supplied Miku and Teto references. The other eight use the office portrait as a starting point. The nine effect options are trimmed and level-matched Sound recordings. A layers a keypad tone over a shot, E and F mix in a pick attack, and I adds a slowed scrape to the low hit.

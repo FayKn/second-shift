@@ -143,6 +143,10 @@
       outline: 2px solid var(--foreground, #17203d);
       outline-offset: 1px;
     }
+    .card:focus-visible {
+      outline: 3px dashed var(--foreground, #17203d);
+      outline-offset: 2px;
+    }
     .card:hover {
       transform: translateY(-2px);
     }
@@ -248,7 +252,7 @@
   </header>
   <div id="cast"></div>
   <footer>
-    <span>Shortlist　<output id="list"></output></span><button id="reset">Reset</button>
+    <span>Shortlist　<output id="list"></output></span><button id="reset">Restore 01 + 02</button>
   </footer>
   <script>
     const assets = EMBEDDED_MEDIA

@@ -78,10 +78,27 @@
       color: white;
       overflow: hidden;
     }
+    .pick {
+      margin: 0 10px 9px;
+      padding: 5px;
+      width: calc(100% - 20px);
+      border-radius: 6px;
+      color: var(--a);
+      font-weight: 600;
+      font-size: 12px;
+      background: #ffffff0f;
+    }
+    .pick:hover {
+      background: #ffffff24;
+    }
+    .pick[aria-pressed='true'] {
+      background: var(--a);
+      color: #121c30;
+    }
     .tile.chosen {
       box-shadow: inset 0 0 0 2px var(--a);
     }
-    .tile button {
+    .tile .play {
       padding: 11px 12px 4px;
       display: block;
       width: 100%;
@@ -93,7 +110,7 @@
       outline: 2px solid white;
       outline-offset: -3px;
     }
-    .tile button:hover {
+    .tile .play:hover {
       background: #ffffff0b;
     }
     .tile b {
@@ -151,11 +168,12 @@
       font-size: 12px;
     }
     @media (max-width: 525px) {
-      .tile button {
+      .tile .play {
         padding: 8px 7px 4px;
       }
       .tile b {
-        font-size: 11px;
+        white-space: nowrap;
+        font-size: clamp(9px, 3vw, 11px);
         gap: 3px;
         letter-spacing: -0.3px;
       }
@@ -195,7 +213,7 @@
     <div class="row">
       <button id="solo" aria-pressed="true">One hit</button
       ><button id="repeat" aria-pressed="false">4 beats</button
-      ><select id="bpm" aria-label="Repeat tempo">
+      ><select disabled id="bpm" aria-label="Repeat tempo">
         <option>88 BPM</option>
         <option selected>120 BPM</option>
         <option>128 BPM</option>
@@ -208,8 +226,11 @@
   </header>
   <main></main>
   <footer>
-    <span>Your mix　<output id="mix">–　–　–</output></span
-    ><small id="message" aria-live="polite">Tap to audition and pick one per weapon.</small>
+    <div class="row">
+      <span>Your mix　<output id="mix">–　–　–</output></span
+      ><button id="clear">Clear</button>
+    </div>
+    <small id="message" aria-live="polite">Play to listen. Pick to save a choice.</small>
   </footer>
   <script>
     const bank = EMBEDDED_MEDIA
@@ -233,59 +254,84 @@
       playing = null
     const choices = ['–', '–', '–']
     const samples = new Map()
+    const sources = new Set()
+    const fallback = new Audio()
     function stop() {
       run++
       if (channel) {
-        channel.disconnect()
+        const end = ac.currentTime + 0.012
+        channel.gain.setValueAtTime(channel.gain.value, ac.currentTime)
+        channel.gain.linearRampToValueAtTime(0, end)
+        for (const source of sources) source.stop(end)
+        sources.clear()
         channel = null
       }
+      fallback.pause()
       if (playing) {
+        playing.setAttribute('aria-pressed', false)
         playing.querySelector('span').textContent = '▶'
         playing = null
       }
-      $('#message').textContent = 'Tap to audition and pick one per weapon.'
+      $('#message').textContent = 'Play to listen. Pick to save a choice.'
     }
     function mode(repeat) {
       stop()
       multi = repeat
+      $('#bpm').disabled = !repeat
       $('#solo').setAttribute('aria-pressed', !repeat)
       $('#repeat').setAttribute('aria-pressed', repeat)
     }
     $('#stop').onclick = stop
     $('#solo').onclick = () => mode(false)
     $('#repeat').onclick = () => mode(true)
-    $('#bpm').onchange = () => mode(true)
+    $('#bpm').onchange = () => {
+      if (playing) play(Number(playing.dataset.index), playing)
+    }
+    function drawChoices() {
+      $('#mix').textContent = choices.join('　')
+      document.querySelectorAll('.pick').forEach((btn, i) => {
+        const picked = choices[Math.floor(i / 3)] === ids[i]
+        btn.closest('.tile').classList.toggle('chosen', picked)
+        btn.setAttribute('aria-pressed', picked)
+        btn.textContent = (picked ? '✓ Picked ' : 'Pick ') + ids[i]
+      })
+    }
+    $('#clear').onclick = () => {
+      choices.fill('–')
+      drawChoices()
+    }
     async function play(i, btn) {
       stop()
-      const id = run,
-        group = Math.floor(i / 3)
-      choices[group] = ids[i]
-      $('#mix').textContent = choices.join('　')
-      for (const el of btn.closest('.bank').children) {
-        el.classList.toggle('chosen', el === btn.parentElement)
-        el.firstElementChild.setAttribute('aria-pressed', el === btn.parentElement)
-      }
+      const id = run
+      playing = btn
+      btn.setAttribute('aria-pressed', true)
+      btn.querySelector('span').textContent = '■'
       try {
         ac ??= new AudioContext()
         await ac.resume()
         if (!samples.has(i)) {
           const bytes = Uint8Array.from(atob(bank[i].wav.split(',')[1]), (ch) => ch.charCodeAt(0))
-          samples.set(i, ac.decodeAudioData(bytes.buffer))
+          samples.set(
+            i,
+            ac.decodeAudioData(bytes.buffer).catch((error) => {
+              samples.delete(i)
+              throw error
+            }),
+          )
         }
         const buffer = await samples.get(i)
         if (run !== id) return
         channel = ac.createGain()
         channel.gain.value = 0.65
         channel.connect(ac.destination)
-        playing = btn
         const gap = 60 / parseInt($('#bpm').value)
         const count = multi ? 4 : 1
         const t0 = ac.currentTime + 0.01
         $('#message').textContent = labels[i] + (multi ? ' × 4 at ' + $('#bpm').value : '')
-        btn.querySelector('span').textContent = '■'
         for (let n = 0; n < count; n++) {
           const source = ac.createBufferSource()
           source.buffer = buffer
+          sources.add(source)
           source.connect(channel)
           if (n === count - 1)
             source.onended = () => {
@@ -294,9 +340,18 @@
           source.start(t0 + n * gap)
         }
       } catch (e) {
-        if (run === id) {
+        if (id !== run) return
+        fallback.src = bank[i].mp3
+        fallback.onended = () => {
+          if (id === run) stop()
+        }
+        $('#message').textContent = 'MP3 fallback · one hit'
+        try {
+          await fallback.play()
+        } catch {
+          if (id !== run) return
           stop()
-          $('#message').textContent = 'Playback unavailable. Use the WAV or MP3 links.'
+          $('#message').textContent = 'Playback unavailable. Download the WAV or MP3.'
         }
       }
     }
@@ -314,16 +369,15 @@
         const tile = document.createElement('article')
         tile.className = 'tile'
         const f = bank[i],
-          peak = Math.max(...f.peaks)
+          peak = Math.max(1, ...f.peaks)
         const wave = f.peaks
           .map((v, k) => {
             const y = 1 + 15 * Math.sqrt(v / peak)
             return 'M' + (2 + k * 4) + ' ' + (17 - y) + 'v' + 2 * y
           })
           .join('')
-        const ms = Math.round((atob(f.wav.split(',')[1]).length - 44) / 64)
         tile.innerHTML =
-          '<button aria-pressed="false" aria-label="Play ' +
+          '<button class="play" aria-pressed="false" aria-label="Play ' +
           ids[i] +
           ' ' +
           labels[i] +
@@ -334,7 +388,7 @@
           '<span>▶</span></b><svg viewBox="0 0 176 34" preserveAspectRatio="none"><path fill="none" stroke="currentColor" stroke-width="2.5" d="' +
           wave +
           '"/></svg></button><div class="links"><div class="length">' +
-          ms +
+          f.ms +
           ' ms</div></div>'
         for (const ext of ['wav', 'mp3']) {
           const a = document.createElement('a')
@@ -343,6 +397,14 @@
           a.download = name + '-' + ids[i] + '.' + ext
           tile.lastElementChild.append(a)
         }
+        const pick = document.createElement('button')
+        pick.className = 'pick'
+        pick.onclick = () => {
+          choices[j] = choices[j] === ids[i] ? '–' : ids[i]
+          drawChoices()
+        }
+        tile.append(pick)
+        tile.firstElementChild.dataset.index = i
         tile.firstElementChild.onclick = (e) => {
           if (playing === e.currentTarget) stop()
           else play(i, e.currentTarget)
@@ -350,5 +412,6 @@
         section.lastElementChild.append(tile)
       }
     })
+    drawChoices()
   </script>
 </html>

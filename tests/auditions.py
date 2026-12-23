@@ -40,19 +40,38 @@ with sync_playwright() as pw:
       }
     }""")
     assert page.locator(".tile").count() == 9
-    for i, button in enumerate(page.locator(".tile button").all()):
+    for i, button in enumerate(page.locator(".tile .play").all()):
         button.click()
         page.wait_for_function("starts.length === " + str(i + 1))
         assert page.evaluate("ac.state==='running'")
         page.click("#stop")
+    assert page.inner_text("#mix").split() == ["–", "–", "–"]
+    for i in (0, 2, 5, 8):
+        page.locator(".pick").nth(i).click()
     assert page.inner_text("#mix").split() == ["C", "F", "I"]
+    page.click("#repeat")
     assert page.locator("a[download]").count() == 18
     page.select_option("#bpm", label="230 BPM")
-    page.locator(".tile button").nth(3).click()
+    page.locator(".tile .play").nth(3).click()
     page.wait_for_function("starts.length === 13")
     starts = page.evaluate("starts.slice(-4)")
     assert all(abs(b - a - 60 / 230) < 1e-6 for a, b in pairwise(starts))
     page.wait_for_function("!playing && !channel")
+    assert page.inner_text("#mix").split() == ["C", "F", "I"]
+    page.click("#clear")
+    assert page.inner_text("#mix").split() == ["–", "–", "–"]
+    page.click("#solo")
+    page.evaluate("""()=>{
+        samples.delete(0)
+        ac.decodeAudioData=()=>{delete ac.decodeAudioData;return Promise.reject(Error("transient"))}
+    }""")
+    page.locator(".play").first.click()
+    page.wait_for_function(
+        "!samples.has(0) && fallback.src.startsWith('data:audio/mpeg')"
+    )
+    page.click("#stop")
+    page.locator(".play").first.click()
+    page.wait_for_function("starts.length === 14")
     for file in ("players", "sounds"):
         page.set_viewport_size({"width": 350, "height": 790})
         page.goto((base / f"auditions/{file}.html").as_uri())
