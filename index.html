@@ -97,21 +97,159 @@
       #overlay {
         position: absolute;
         inset: 0;
-        background: #eaffffdb;
+        z-index: 5;
+        background: radial-gradient(circle at 50% 44%, #f4fefff0 0%, #e4f8ffe0 68%, #d2f2ffd9 100%);
+        backdrop-filter: blur(4px);
+        display: grid;
+        place-items: center;
+        padding: clamp(64px, 11vh, 110px) 5vw 6vh;
         text-align: center;
-        padding-top: 24vh;
         font-size: 2.1vh;
       }
-      h2 {
-        font: 11vh fast;
-        margin: 1vh;
+      .overlay-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: min(92vw, 960px);
       }
-      #overlay button {
-        padding: 1.5vh 4vh;
+      h2 {
+        font: clamp(54px, 11.5vh, 124px) / 0.92 fast;
+        margin: 0;
+        letter-spacing: 0.015em;
+        color: #101827;
+        text-transform: uppercase;
+      }
+      .overlay-arena {
+        margin-top: 2.6vh;
+        font: 900 clamp(11px, 1.45vh, 15px) / 1 Arial;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: #436179;
+      }
+      .overlay-arena:empty {
+        display: none;
+      }
+      .overlay-track-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 1.4vh 1.6vh;
+        margin: 1vh auto 0;
+        max-width: 100%;
+      }
+      #overlayTrack {
+        margin: 0;
+        font: clamp(24px, 4.4vh, 48px) / 1.04 fast;
+        letter-spacing: 0.01em;
+        color: #101827;
+        overflow-wrap: anywhere;
+      }
+      .diff-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.65vh 1.7vh;
+        font: clamp(16px, 2.5vh, 26px) / 1 fast;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        transform: skewX(-8deg);
+        flex-shrink: 0;
+        box-shadow: 0 3px 10px #0b152824;
+      }
+      .diff-badge:empty {
+        display: none;
+      }
+      .diff-badge[data-difficulty='easy'] {
+        background: #1677f2;
+        color: #fff;
+        box-shadow: 0 3px 10px #1677f244, inset 0 -0.3vh #89d8ff;
+      }
+      .diff-badge[data-difficulty='normal'] {
+        background: #f2b705;
+        color: #101827;
+        box-shadow: 0 3px 10px #d49b0044, inset 0 -0.3vh #101827;
+      }
+      .diff-badge[data-difficulty='hard'] {
+        background: #ed1639;
+        color: #fff;
+        box-shadow: 0 3px 10px #ed163944, inset 0 -0.3vh #101827;
+      }
+      #breakdown {
+        margin-top: 2.2vh;
+        padding: 1.15vh 2.2vh;
+        background: #ffffffb8;
+        border: 1px solid #1018271a;
+        border-top: 2px solid #10182722;
+        font: 800 clamp(12px, 1.8vh, 19px) / 1.45 Arial;
+        letter-spacing: 0.04em;
+        color: #24384e;
+        font-variant-numeric: tabular-nums;
+      }
+      #breakdown:empty {
+        display: none;
+      }
+      .overlay-actions {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 1.2vh;
+        margin-top: 3.8vh;
+      }
+      #overlay .overlay-actions button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.85vh;
+        padding: 1.55vh 4.2vh;
         background: #101827;
         color: white;
-        font: 3vh fast;
-        margin: 3vh 0.6vh;
+        font: clamp(18px, 3vh, 30px) / 1 fast;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        margin: 0;
+        clip-path: polygon(1.1vh 0, 100% 0, calc(100% - 1.1vh) 100%, 0 100%);
+      }
+      #overlay #again {
+        background: var(--red);
+        padding-inline: 5.2vh;
+      }
+      #overlay #pauseSettings {
+        background: #1b2a42;
+        padding-inline: 2.8vh;
+      }
+      #overlay #pauseSettings svg {
+        width: 0.9em;
+        height: 0.9em;
+        display: block;
+      }
+      #game.overlay-hud {
+        box-shadow: none !important;
+      }
+      #game.overlay-hud > :not(#hud) {
+        display: none !important;
+      }
+      #game.overlay-hud #centerHud {
+        display: none !important;
+      }
+      #game.overlay-hud #hud {
+        z-index: 6;
+      }
+      #fpsCounter {
+        position: fixed;
+        top: 1vh;
+        left: 1.2vw;
+        z-index: 20;
+        padding: 0.25vh 0.7vh;
+        background: #101827d9;
+        color: #89eff4;
+        border-left: 0.3vh solid #14ebdd;
+        font: 800 clamp(10px, 1.3vh, 13px) / 1.15 Arial;
+        letter-spacing: 0.08em;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+        user-select: none;
       }
       #cross {
         position: absolute;
@@ -531,23 +669,6 @@
             0 0 16px #14ebdd88;
         }
       }
-      #settings {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 2vw;
-        margin: 2.5vh auto 0;
-        font: 1.6vh Arial;
-      }
-      #settings label {
-        display: grid;
-        gap: 0.7vh;
-      }
-      #settings input,
-      #settings select {
-        accent-color: var(--red);
-        max-width: 16vw;
-      }
       #hud,
       #feedback {
         text-shadow:
@@ -557,13 +678,6 @@
       #feedback {
         font-size: 3.1vh;
         white-space: pre;
-      }
-      #rules {
-        font: 1.75vh/1.7 Arial;
-        margin: 3vh 0 0;
-      }
-      #overlay {
-        padding-top: 17vh;
       }
       #editor button {
         background: #101827;
@@ -644,11 +758,6 @@
       #editor p {
         font: 1.7vh/1.45 Arial;
       }
-      #overlay p {
-        max-width: 90%;
-        margin: auto;
-        overflow-wrap: anywhere;
-      }
       #editor {
         width: min(68vh, 94vw);
         max-height: 94vh;
@@ -682,7 +791,7 @@
         height: 4.7vh;
       }
     </style>
-    <link rel="stylesheet" href="menu.css?v=20261223e" />
+    <link rel="stylesheet" href="menu.css?v=20261223h" />
     <link rel="stylesheet" href="crew.css" />
   </head>
   <body>
@@ -723,8 +832,102 @@
       </section>
     </section>
     <div id="tools">
-      <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button>
+      <button id="listen">▷ Preview</button><button id="full">⛶ Fullscreen</button
+      ><button id="openSettings" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.14 7.14 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.71 8.84a.49.49 0 0 0 .12.64l2.03 1.58a7.43 7.43 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"
+          />
+        </svg>
+      </button>
     </div>
+    <dialog id="settingsDialog" class="picker" aria-labelledby="settingsHeading">
+      <div class="heading">
+        <div>
+          <h2 id="settingsHeading">Game <em>settings</em></h2>
+          <p>Tune controls, audio mix, beat sync, and HUD display.</p>
+        </div>
+        <button type="button" class="close" id="closeSettings">BACK ×</button>
+      </div>
+      <div class="settings-section">
+        <div class="label">Audio</div>
+        <div class="settings-grid">
+          <label class="setting-card" for="volume">
+            <div class="setting-head">
+              <span class="setting-name">Music volume</span>
+              <output id="volumeValue" class="setting-val" for="volume">71%</output>
+            </div>
+            <input id="volume" type="range" min="0" max="100" value="71" />
+          </label>
+          <label class="setting-card" for="sfxVolume">
+            <div class="setting-head">
+              <span class="setting-name">Sound effects</span>
+              <output id="sfxVolumeValue" class="setting-val" for="sfxVolume">80%</output>
+            </div>
+            <input id="sfxVolume" type="range" min="0" max="100" value="80" />
+          </label>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="label">Gameplay &amp; Display</div>
+        <div class="settings-grid">
+          <label class="setting-card" for="sens">
+            <div class="setting-head">
+              <span class="setting-name">Mouse sensitivity</span>
+              <output id="sensValue" class="setting-val" for="sens">100%</output>
+            </div>
+            <input id="sens" type="range" min="25" max="220" value="100" />
+          </label>
+          <div class="setting-card">
+            <div class="setting-head">
+              <label class="setting-name" for="offset">Beat offset (ms)</label>
+              <div class="offset-input-wrap">
+                <input id="offset" type="number" min="-150" max="150" value="0" step="5" />
+                <span>ms</span>
+              </div>
+            </div>
+            <input id="offsetRange" type="range" min="-150" max="150" value="0" step="5" aria-label="Beat offset slider" />
+          </div>
+          <label class="setting-card setting-toggle" for="showFps">
+            <div class="setting-toggle-copy">
+              <span class="setting-name">FPS counter</span>
+              <small>Show live frame rate in the top-left corner</small>
+            </div>
+            <span class="toggle-control">
+              <input id="showFps" type="checkbox" />
+              <span class="toggle-pill" aria-hidden="true">OFF</span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="label">Quick controls</div>
+        <div class="controls-grid">
+          <div class="control-item"><span class="control-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>SPACE</kbd></span><span>Jump / Beat air jump</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>SHIFT</kbd> / <kbd>C</kbd></span><span>Slide / Air slide</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>LMB</kbd></span><span>Fire / Slash</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>RMB</kbd> / <kbd>E</kbd></span><span>Dash (beat = fast CD)</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>1–3</kbd> / <kbd>← →</kbd> / <kbd>WHEEL</kbd></span><span>Switch weapons</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>Z</kbd></span><span>Skip silence</span></div>
+          <div class="control-item"><span class="control-keys"><kbd>ESC</kbd></span><span>Pause / Resume</span></div>
+        </div>
+        <div class="controls-tips">
+          <span><strong>PERFECT</strong> ×3 DMG</span>
+          <span><strong>CLOSE</strong> ×2 DMG</span>
+          <span><strong>AIR</strong> ×3 SCORE</span>
+          <span><strong>COMBO</strong> UP TO 3×</span>
+        </div>
+      </div>
+      <div id="settingsActions">
+        <span id="settingsNote">Settings save automatically</span>
+        <div class="settings-action-btns">
+          <button type="button" id="resetSettings">Reset defaults</button>
+          <button type="button" id="settingsDone">Done →</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="modifiersPicker" class="picker" aria-labelledby="modifiersHeading">
       <div class="heading">
         <div>
@@ -776,10 +979,7 @@
     </dialog>
     <dialog id="manager" class="picker" aria-labelledby="manageHeading">
       <div class="heading">
-        <div>
-          <h2 id="manageHeading">Manage <em>tracks</em></h2>
-          <p id="manageSubtitle">Remove imported tracks or switch to New tracks to add songs from osu! or files.</p>
-        </div>
+        <h2 id="manageHeading">Manage <em>tracks</em></h2>
         <button type="button" class="close" id="closeManager">BACK ×</button>
       </div>
       <div id="manageTabs" class="manage-tabs" role="tablist" aria-label="Manage tracks sections">
@@ -804,7 +1004,7 @@
           aria-controls="managePanelImport"
           data-tab="import"
         >
-          <span>New tracks</span>
+          <span>Add songs</span>
         </button>
       </div>
       <section
@@ -829,7 +1029,7 @@
         <div id="manageList" role="list"></div>
         <div id="manageEmpty" hidden>
           <p id="manageEmptyText"></p>
-          <button type="button" id="emptyToImport" class="manage-empty-cta">+ Add new tracks</button>
+          <button type="button" id="emptyToImport" class="manage-empty-cta">+ Add new songs</button>
         </div>
       </section>
       <section
@@ -840,10 +1040,7 @@
         hidden
       >
         <div class="import-head">
-          <div class="import-head-copy">
-            <span class="label">osu! beatmap search</span>
-            <p class="import-sub">Search songs by title or artist, or paste any osu.ppy.sh link / ID</p>
-          </div>
+          <span class="label">osu! beatmap search</span>
           <button
             type="button"
             id="import"
@@ -897,18 +1094,17 @@
           </div>
         </div>
         <div class="osu-options-row">
-          <label class="manage-osu-timing">
+          <label
+            class="manage-osu-timing"
+            title="Lock beats to the beatmap timing grid (switchable anytime in Track Timing)"
+          >
             <input type="checkbox" id="useOsuTiming" checked />
             <span>Use V2 + Osu timing</span>
-            <small>Lock beats to beatmap grid · switchable in Track Timing</small>
           </label>
           <span id="osuResultCount" class="manage-count" hidden></span>
         </div>
         <div id="osuIntro" class="osu-intro">
-          <div class="osu-intro-lead">
-            <strong>Find a beatmap in seconds</strong>
-            <span>Defaults to leaderboard maps sorted by plays. Preview audio here, then hit Import.</span>
-          </div>
+          <strong>Find a beatmap in seconds</strong>
           <div class="osu-chips" aria-label="Quick searches">
             <span class="osu-chips-label">Try:</span>
             <button type="button" class="osu-chip" data-query="PPPP">PPPP</button>
@@ -917,9 +1113,6 @@
             <button type="button" class="osu-chip" data-query="Camellia">Camellia</button>
             <button type="button" class="osu-chip" data-query="">Top played</button>
           </div>
-          <p class="osu-intro-foot">
-            Have local files? Use <b>+ Import audio / .osz</b> top-right for MP3, WAV, OGG, M4A, FLAC, or .osz (8s+).
-          </p>
         </div>
         <div id="osuResults" role="list" hidden></div>
       </section>
@@ -1010,32 +1203,34 @@
       <div id="hitmark"></div>
       <div id="cross"></div>
     </div>
+    <div id="fpsCounter" hidden aria-live="off">0 FPS</div>
     <div id="overlay" hidden>
-      <h2></h2>
-      <p></p>
-      <div id="breakdown"></div>
-      <div id="rules">
-        WASD move • Shift slide • Space jump • Left click fire • Right click or E dash • 1–3, ← / → or wheel to switch weapons<br />
-        Perfect hits deal triple damage. Close hits deal double. Time a dash for faster recharge.<br />
-        Airborne hits &amp; kills earn a <strong>3× AIR SCORE BOOSTER</strong>. Chain air slides for extra points.<br />
-        Fill the combo wheel up to <strong>3×</strong> with steady hits and weapon switches!
+      <div class="overlay-card">
+        <h2></h2>
+        <div id="overlayArena" class="overlay-arena"></div>
+        <div class="overlay-track-row">
+          <p id="overlayTrack"></p>
+          <span id="overlayDiff" class="diff-badge"></span>
+        </div>
+        <div id="breakdown"></div>
+        <div class="overlay-actions">
+          <button id="again"></button>
+          <button id="back">TRACKS</button>
+          <button id="pauseSettings" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.14 7.14 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.71 8.84a.49.49 0 0 0 .12.64l2.03 1.58a7.43 7.43 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"
+              />
+            </svg>
+            <span>SETTINGS</span>
+          </button>
+        </div>
       </div>
-      <div id="settings">
-        <label>Sensitivity<input id="sens" type="range" min="25" max="220" value="100" /></label>
-        <label
-          >Beat offset (ms)<input id="offset" type="number" min="-150" max="150" value="0" step="5"
-        /></label>
-        <label>Music<input id="volume" type="range" min="0" max="100" value="71" /></label>
-      </div>
-      <button id="again"></button><button id="back">TRACKS</button>
     </div>
     <script>
       const tracks = []
     </script>
-    <script src="assets/0.js"></script>
-    <script src="assets/1.js"></script>
-    <script src="assets/2.js"></script>
-    <script src="assets/3.js"></script>
     <script src="three.min.js"></script>
     <script src="assets/models.js"></script>
     <script src="assets/office-models.js"></script>
@@ -1059,7 +1254,7 @@
     <script src="chart-view.js"></script>
     <script src="beat-audio.js"></script>
     <script src="osu-import.js?v=20261223e"></script>
-    <script src="library.js?v=20261223e"></script>
+    <script src="library.js?v=20261223g"></script>
     <script src="beat-display.js"></script>
     <script src="weapons.js"></script>
     <script src="game.js"></script>
