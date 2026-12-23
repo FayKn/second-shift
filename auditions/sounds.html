@@ -2,7 +2,7 @@
 <html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Second Shift • Beat mix replay</title>
+  <title>Second Shift • Weapon sounds</title>
   <style>
     * {
       box-sizing: border-box;
@@ -119,7 +119,7 @@
     #lane {
       display: block;
       width: 100%;
-      height: clamp(92px, 16vw, 134px);
+      height: 74px;
       background: linear-gradient(180deg, #101b30 0%, #09101e 100%);
     }
     .scrub {
@@ -483,18 +483,97 @@
     .pad {
       touch-action: manipulation;
     }
+    .output {
+      padding: 14px 16px;
+      border-radius: var(--radius, 11px);
+      background: #101a2d;
+      color: #f1f7ff;
+      display: grid;
+      gap: 10px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px 12px;
+      font-size: 12px;
+    }
+    #takeLabel {
+      font-size: 15px;
+      margin-right: auto;
+    }
+    #outcome {
+      background: #1d2c43;
+      border: 1px solid #53617c;
+      border-radius: 6px;
+      padding: 5px;
+    }
+    .output label {
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .output audio {
+      min-width: 130px;
+      flex: 1;
+      width: 100%;
+      height: 38px;
+    }
+    .output a,
+    #resetTake {
+      color: #75f3f5;
+      font-weight: 650;
+    }
+    .output a:not([href]) {
+      opacity: 0.45;
+    }
+    #takeNote {
+      color: #c6d6ea;
+      flex: 1 1 200px;
+    }
+    #resetTake {
+      padding-block: 4px;
+    }
+    .output input {
+      accent-color: #50e7ee;
+    }
+    .output a {
+      text-decoration: none;
+    }
   </style>
   <main class="deck">
     <header>
       <div class="brand">
         <b>Second Shift</b>
-        <small>Beat mix replay</small>
+        <small>Weapon sounds</small>
       </div>
       <div class="transport">
         <select id="track" aria-label="Track"></select>
-        <button id="play" type="button">Play</button>
+        <button id="play" type="button">Play song</button>
       </div>
     </header>
+
+    <section class="output" aria-label="Recorded sound">
+      <div class="row">
+        <b id="takeLabel">Six sample hits</b>
+        <select id="outcome" aria-label="Attack result">
+          <option value="hit">Enemy hit</option>
+          <option value="kill">Kill</option>
+          <option value="weapon">Weapon only</option>
+        </select>
+        <label><input id="backing" type="checkbox" />With song</label>
+        <small id="monitor">Solo ×5</small>
+      </div>
+      <div class="row">
+        <audio id="recording" aria-label="Play recorded hits" controls></audio>
+        <a id="saveAudio" download>↓ WAV</a>
+      </div>
+      <div class="row">
+        <span id="takeNote"></span>
+        <button id="resetTake" type="button">Reset sample</button>
+      </div>
+    </section>
 
     <section class="stage" aria-label="Beat timeline and playback">
       <canvas id="lane" width="840" height="136" aria-label="Beat timeline"></canvas>
@@ -556,7 +635,9 @@
     </section>
 
     <footer>
-      <small id="status" aria-live="polite">Press Play or hit 1, 2, 3 to audition attacks.</small>
+      <small id="status" aria-live="polite"
+        >Tap a weapon to record your hits, then play them back above.</small
+      >
       <span class="keys-hint">Keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span>
     </footer>
   </main>
@@ -603,6 +684,66 @@ function timingTier(delta, interval, scale = 1) {
   const error = Math.abs(delta)
   return error <= perfectSec ? 2 : error <= closeSec ? 1 : 0
 }
+
+// The song slice and the combat feedback are separate voices. Keep the
+// audition and the game on the same envelopes, mix and timing.
+function weaponAudio(ctx, output, buffer, beat, weapon, when, delta, volume, mix = 0.16) {
+  if (!volume || !mix) return
+  return accent(
+    ctx,
+    output,
+    buffer,
+    beat,
+    weapon,
+    when + 0.006,
+    mix * volume * attackStrength(delta),
+  )
+}
+
+function combatAudio(ac, output, when, volume, info) {
+  if (!volume) return
+  function playTone(type, startFreq, endFreq, duration, peakGain, delay = 0) {
+    // Combo and kill cues sit under the song-derived attacks.
+    peakGain *= 0.1 * volume
+    const t0 = when + delay
+    const o = ac.createOscillator(),
+      v = ac.createGain()
+    o.type = type
+    o.frequency.setValueAtTime(startFreq, t0)
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + duration)
+    v.gain.setValueAtTime(0.0001, t0)
+    v.gain.linearRampToValueAtTime(peakGain, t0 + 0.006)
+    v.gain.exponentialRampToValueAtTime(0.0008, t0 + duration)
+    o.connect(v).connect(output)
+    o.start(t0)
+    o.stop(t0 + duration + 0.01)
+  }
+  const semi = Math.pow(2, Math.min(14, Math.max(0, info.combo - 1)) / 12)
+  if (info.combo >= 2) {
+    playTone('triangle', 440 * semi, 440 * semi * 1.03, 0.09, 0.1, 0)
+  }
+  if (info.tieredUp) {
+    const base = [440, 523.25, 659.25, 783.99][info.comboTier] || 659.25
+    playTone('triangle', base, base * 1.25, 0.16, 0.14, 0.01)
+    playTone('sine', base * 1.5, base * 2, 0.22, 0.12, 0.05)
+  }
+  if (info.switched) {
+    playTone('sine', 660 * Math.min(1.5, semi), 990 * Math.min(1.5, semi), 0.085, 0.09, 0.012)
+  }
+  if (info.airborne) {
+    playTone('sine', 880, 1480, 0.13, 0.11, 0.008)
+  }
+  if (info.kills > 0) {
+    // Low punch + bright harmonic confirm chime so kills feel unmistakable.
+    playTone('sine', 165, 38, 0.16, 0.34, 0)
+    const root = (info.airborne ? 587.33 : 523.25) * Math.min(1.42, 0.94 + info.combo * 0.03)
+    playTone('triangle', root, root * 1.01, 0.16, 0.13, 0.015)
+    playTone('sine', root * 1.5, root * 1.52, 0.2, 0.11, 0.04)
+    if (info.airborne || info.tier === 2) {
+      playTone('sine', root * 2, root * 2.04, 0.22, 0.09, 0.065)
+    }
+  }
+}
 // All voices, including the main track, read from the same decoded PCM.
 const $ = (id) => document.getElementById(id)
 const pads = Array.from(document.querySelectorAll('.pad'))
@@ -628,13 +769,14 @@ function decode(ctx, track) {
 function startMix(ctx, track, buffer, position, when, mix, demo, manualStart = false) {
   const master = gain(ctx, ctx.destination, 0)
   const effects = gain(ctx, master, mix)
+  const manual = gain(ctx, master, $('dry').checked ? 0 : 1)
   const automatic = gain(ctx, effects, demo ? 1 : 0)
   const bed = voice(ctx, buffer, master)
   const start = when - position
   const end = start + buffer.duration
   master.gain.setValueAtTime(0, when)
-  master.gain.linearRampToValueAtTime(0.54, when + 0.005)
-  master.gain.setValueAtTime(0.54, Math.max(when + 0.005, end - 0.033))
+  master.gain.linearRampToValueAtTime(0.71, when + 0.005)
+  master.gain.setValueAtTime(0.71, Math.max(when + 0.005, end - 0.033))
   master.gain.linearRampToValueAtTime(0, Math.max(when + 0.006, end))
   bed.start(when, position)
   // These short excerpts have only 32 demo hits. Schedule them on the audio
@@ -645,7 +787,7 @@ function startMix(ctx, track, buffer, position, when, mix, demo, manualStart = f
     if (weapon === null || beat < position || (manualStart && beat === position)) return
     scheduled.push(accent(ctx, automatic, buffer, beat, weapon, start + beat))
   })
-  return { master, effects, automatic, bed, start, buffer, scheduled }
+  return { master, effects, manual, automatic, bed, start, buffer, scheduled }
 }
 function amount() {
   return $('dry').checked ? 0 : Number($('mix').value) / 100
@@ -653,6 +795,7 @@ function amount() {
 function updateMix() {
   $('amount').textContent = $('mix').value + '%'
   if (session) {
+    session.manual.gain.setTargetAtTime(+!$('dry').checked, ac.currentTime, 0.004)
     session.effects.gain.setTargetAtTime(amount(), ac.currentTime, 0.004)
     session.automatic.gain.cancelScheduledValues(ac.currentTime)
     session.automatic.gain.setTargetAtTime(+$('auto').checked, ac.currentTime, 0.004)
@@ -665,7 +808,7 @@ function updateMix() {
 }
 function playState(value) {
   $('play').setAttribute('aria-pressed', String(value))
-  $('play').textContent = value ? 'Pause' : 'Play'
+  $('play').textContent = value ? 'Pause' : 'Play song'
 }
 function current() {
   return session ? Math.max(offset, ac.currentTime - session.start) : offset
@@ -693,6 +836,7 @@ function pause() {
   draw()
 }
 async function play(weapon) {
+  player.pause()
   if (loading) return
   const id = ++generation
   loading = true
@@ -702,7 +846,7 @@ async function play(weapon) {
     await ac.resume()
     if (id !== generation) return
     const selected = song
-    selected.buffer ??= await decode(ac, selected)
+    selected.buffer ??= await decode(new OfflineAudioContext(1, 1, 22050), selected)
     if (id !== generation) return
     if (offset >= song.buffer.duration - 0.01) offset = 0
     lastHit = -1
@@ -742,10 +886,9 @@ let lastHit = -1,
   lastPad = 0
 function readTap(t, weapon) {
   const idx = nearest(t)
-  const beat = song.beats[idx]
+  const tap = strike(song, idx, t, weapon)
+  const { beat, interval } = tap
   const delta = t - beat
-  const i = Math.max(0, Math.min(song.beats.length - 2, delta < 0 ? idx - 1 : idx))
-  const interval = song.beats[i + 1] - song.beats[i]
   const { perfectSec, closeSec } = timingWindows(interval)
   $('perfect').style.width = (200 * perfectSec) / interval + '%'
   $('near').style.width = (200 * closeSec) / interval + '%'
@@ -769,7 +912,7 @@ function readTap(t, weapon) {
     ' · ' +
     direction
   $('multiplier').textContent = '×' + (tier + 1) + ' DMG'
-  return beat
+  return tap
 }
 function hit(weapon) {
   if (!session) return play(weapon)
@@ -777,12 +920,8 @@ function hit(weapon) {
   if (now - lastHit < 0.095) return
   lastHit = now
   lastPad = weapon
-  const t = current(),
-    beat = readTap(t, weapon)
-  // A late tap should never introduce a second full-strength kick.
-  const scale = attackStrength(t - beat)
-  // Give the audio thread time to apply the 2 ms fade before rendering the slice.
-  const when = Math.max(now + 0.006, session.start + offset)
+  const tap = readTap(current(), weapon)
+  const when = Math.max(now, session.start + offset)
   // Suppress a scheduled accent under the player's tap.
   if ($('auto').checked) {
     const bus = session.automatic.gain
@@ -790,7 +929,17 @@ function hit(weapon) {
     bus.setTargetAtTime(0, now, 0.002)
     bus.setTargetAtTime(1, now + duckTime, 0.004)
   }
-  accent(ac, session.effects, session.buffer, beat, weapon, when, scale)
+  playStrike(
+    ac,
+    session.manual,
+    session.buffer,
+    tap,
+    when,
+    1,
+    Number($('mix').value) / 100,
+    $('outcome').value,
+  )
+  captureTap(tap)
 }
 function stamp(t) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
@@ -851,6 +1000,7 @@ $('track').onchange = () => {
   const resume = !!session || loading
   pause()
   song = songs[Number($('track').value)]
+  resetRecording()
   readTap(0)
   offset = 0
   draw()
@@ -891,6 +1041,153 @@ document.addEventListener('keydown', (e) => {
 readTap(0)
 draw()
 frame()
+// Treat each press as the first attack on a grounded target. That makes
+// timing comparisons independent of combos, movement and weapon switches.
+function playStrike(ctx, output, buffer, tap, when, volume, mix, outcome) {
+  const { beat, weapon, time, interval } = tap
+  const delta = time - beat
+  weaponAudio(ctx, output, buffer, beat, weapon, when, delta, volume, mix)
+  if (outcome === 'weapon') return
+  const tier = timingTier(delta, interval)
+  const kills = outcome === 'kill' ? 1 : 0
+  // First combo threshold is 300. No kill speed bonus in this example.
+  const tieredUp = [100, 200, 350][tier] + 150 * kills >= 300
+  combatAudio(ctx, output, when, volume, { tier, kills, combo: 1, tieredUp, comboTier: +tieredUp })
+}
+
+function strike(track, index, time, weapon) {
+  const beat = track.beats[index]
+  const i = Math.max(0, Math.min(track.beats.length - 2, time < beat ? index - 1 : index))
+  return { beat, weapon, time, interval: track.beats[i + 1] - track.beats[i] }
+}
+
+function examples(track) {
+  // Start in the louder half of the excerpt, leaving a beat of space
+  // between shots. Keep even the late shots nearer their intended beat.
+  const first = Math.floor(track.beats.length / 2)
+  return Array.from({ length: 6 }, (_, i) => {
+    const n = first + i * 2
+    const t = track.beats[n]
+    const late = Math.min(0.14, 0.44 * (track.beats[n + 1] - t))
+    return strike(track, n, t + (i % 2 ? late : 0), Math.floor(i / 2))
+  })
+}
+
+async function renderTake(track, taps, backing, outcome, mix) {
+  // Same attack sample rate and default music volume as the importer.
+  track.buffer ??= await decode(new OfflineAudioContext(1, 1, 22050), track)
+  const start = taps[0].time - (backing ? 0.55 : 0.12)
+  const duration = taps.at(-1).time - start + (backing ? 0.75 : 0.45)
+  const ctx = new OfflineAudioContext(
+    track.buffer.numberOfChannels,
+    Math.ceil(duration * 44100),
+    44100,
+  )
+  if (backing) {
+    const bed = gain(ctx, ctx.destination, 0)
+    bed.gain.setValueAtTime(0, 0)
+    bed.gain.linearRampToValueAtTime(0.71, 0.035)
+    bed.gain.setValueAtTime(0.71, duration - 0.08)
+    bed.gain.linearRampToValueAtTime(0, duration)
+    voice(ctx, track.buffer, bed).start(Math.max(0, -start), Math.max(0, start))
+  }
+  for (const tap of taps)
+    playStrike(ctx, ctx.destination, track.buffer, tap, tap.time - start, 0.71, mix, outcome)
+  return ctx.startRendering()
+}
+
+function waveFile(buffer, boost) {
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
+    buffer.getChannelData(i),
+  )
+  // Leave headroom even when the attack slider is at maximum.
+  let peak = 0
+  for (const ch of channels) for (const x of ch) peak = Math.max(peak, Math.abs(x))
+  const level = Math.min(boost, 0.99 / peak)
+  $('monitor').textContent = boost === 1 ? 'Game mix' : 'Solo ×' + +level.toFixed(1)
+  const stride = channels.length * 2
+  const bytes = new ArrayBuffer(44 + buffer.length * stride)
+  const view = new DataView(bytes)
+  const label = (p, s) => [...s].forEach((c, i) => view.setUint8(p + i, c.charCodeAt(0)))
+  label(0, 'RIFF')
+  view.setUint32(4, bytes.byteLength - 8, true)
+  label(8, 'WAVEfmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, channels.length, true)
+  view.setUint32(24, buffer.sampleRate, true)
+  view.setUint32(28, buffer.sampleRate * stride, true)
+  view.setUint16(32, stride, true)
+  view.setUint16(34, 16, true)
+  label(36, 'data')
+  view.setUint32(40, bytes.byteLength - 44, true)
+  let pos = 44
+  for (let i = 0; i < buffer.length; i++) {
+    for (const ch of channels) {
+      view.setInt16(pos, Math.round(32767 * Math.max(-1, Math.min(1, ch[i] * level))), true)
+      pos += 2
+    }
+  }
+  return new Blob([bytes], { type: 'audio/wav' })
+}
+
+let take = [],
+  takeSession,
+  revision = 0,
+  pending
+const player = $('recording')
+player.onplay = () => {
+  if (session || loading) pause()
+}
+function captureTap(tap) {
+  if (takeSession !== session) take = []
+  takeSession = session
+  take.push(tap)
+  take = take.filter((item) => tap.time - item.time <= 10)
+  refreshRecording(160)
+}
+function refreshRecording(wait = 0) {
+  const id = ++revision
+  $('monitor').textContent = 'Rendering…'
+  clearTimeout(pending)
+  player.pause()
+  if (player.src) {
+    URL.revokeObjectURL(player.src)
+    player.removeAttribute('src')
+    player.load()
+  }
+  $('saveAudio').removeAttribute('href')
+  $('takeLabel').textContent = take.length ? 'Your hits · ' + take.length : 'Six sample hits'
+  $('takeNote').textContent = take.length
+    ? 'Replay your last 10 seconds of taps with the original timing.'
+    : 'Echo, Overdrive, Sub Bass. Each pair starts on beat, then lands late.'
+  pending = setTimeout(async () => {
+    try {
+      const backing = $('backing').checked
+      const result = await renderTake(
+        song,
+        take.length ? take : examples(song),
+        backing,
+        $('outcome').value,
+        Number($('mix').value) / 100,
+      )
+      if (id !== revision) return
+      player.src = URL.createObjectURL(waveFile(result, backing ? 1 : 5))
+      $('saveAudio').href = player.src
+      $('saveAudio').download = (backing ? 'mix' : 'hits') + '.wav'
+    } catch (error) {
+      if (id === revision) $('takeNote').textContent = 'Could not render audio. ' + error.message
+    }
+  }, wait)
+}
+function resetRecording() {
+  take = []
+  refreshRecording()
+}
+$('backing').onchange = $('outcome').onchange = () => refreshRecording()
+$('resetTake').onclick = resetRecording
+$('mix').addEventListener('input', () => refreshRecording(120))
+refreshRecording()
 
   </script>
 </html>

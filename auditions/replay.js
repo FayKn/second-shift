@@ -23,13 +23,14 @@ function decode(ctx, track) {
 function startMix(ctx, track, buffer, position, when, mix, demo, manualStart = false) {
   const master = gain(ctx, ctx.destination, 0)
   const effects = gain(ctx, master, mix)
+  const manual = gain(ctx, master, $('dry').checked ? 0 : 1)
   const automatic = gain(ctx, effects, demo ? 1 : 0)
   const bed = voice(ctx, buffer, master)
   const start = when - position
   const end = start + buffer.duration
   master.gain.setValueAtTime(0, when)
-  master.gain.linearRampToValueAtTime(0.54, when + 0.005)
-  master.gain.setValueAtTime(0.54, Math.max(when + 0.005, end - 0.033))
+  master.gain.linearRampToValueAtTime(0.71, when + 0.005)
+  master.gain.setValueAtTime(0.71, Math.max(when + 0.005, end - 0.033))
   master.gain.linearRampToValueAtTime(0, Math.max(when + 0.006, end))
   bed.start(when, position)
   // These short excerpts have only 32 demo hits. Schedule them on the audio
@@ -40,7 +41,7 @@ function startMix(ctx, track, buffer, position, when, mix, demo, manualStart = f
     if (weapon === null || beat < position || (manualStart && beat === position)) return
     scheduled.push(accent(ctx, automatic, buffer, beat, weapon, start + beat))
   })
-  return { master, effects, automatic, bed, start, buffer, scheduled }
+  return { master, effects, manual, automatic, bed, start, buffer, scheduled }
 }
 function amount() {
   return $('dry').checked ? 0 : Number($('mix').value) / 100
@@ -48,6 +49,7 @@ function amount() {
 function updateMix() {
   $('amount').textContent = $('mix').value + '%'
   if (session) {
+    session.manual.gain.setTargetAtTime(+!$('dry').checked, ac.currentTime, 0.004)
     session.effects.gain.setTargetAtTime(amount(), ac.currentTime, 0.004)
     session.automatic.gain.cancelScheduledValues(ac.currentTime)
     session.automatic.gain.setTargetAtTime(+$('auto').checked, ac.currentTime, 0.004)
@@ -60,7 +62,7 @@ function updateMix() {
 }
 function playState(value) {
   $('play').setAttribute('aria-pressed', String(value))
-  $('play').textContent = value ? 'Pause' : 'Play'
+  $('play').textContent = value ? 'Pause' : 'Play song'
 }
 function current() {
   return session ? Math.max(offset, ac.currentTime - session.start) : offset
@@ -88,6 +90,7 @@ function pause() {
   draw()
 }
 async function play(weapon) {
+  player.pause()
   if (loading) return
   const id = ++generation
   loading = true
@@ -97,7 +100,7 @@ async function play(weapon) {
     await ac.resume()
     if (id !== generation) return
     const selected = song
-    selected.buffer ??= await decode(ac, selected)
+    selected.buffer ??= await decode(new OfflineAudioContext(1, 1, 22050), selected)
     if (id !== generation) return
     if (offset >= song.buffer.duration - 0.01) offset = 0
     lastHit = -1
@@ -137,10 +140,9 @@ let lastHit = -1,
   lastPad = 0
 function readTap(t, weapon) {
   const idx = nearest(t)
-  const beat = song.beats[idx]
+  const tap = strike(song, idx, t, weapon)
+  const { beat, interval } = tap
   const delta = t - beat
-  const i = Math.max(0, Math.min(song.beats.length - 2, delta < 0 ? idx - 1 : idx))
-  const interval = song.beats[i + 1] - song.beats[i]
   const { perfectSec, closeSec } = timingWindows(interval)
   $('perfect').style.width = (200 * perfectSec) / interval + '%'
   $('near').style.width = (200 * closeSec) / interval + '%'
@@ -164,7 +166,7 @@ function readTap(t, weapon) {
     ' · ' +
     direction
   $('multiplier').textContent = '×' + (tier + 1) + ' DMG'
-  return beat
+  return tap
 }
 function hit(weapon) {
   if (!session) return play(weapon)
@@ -172,12 +174,8 @@ function hit(weapon) {
   if (now - lastHit < 0.095) return
   lastHit = now
   lastPad = weapon
-  const t = current(),
-    beat = readTap(t, weapon)
-  // A late tap should never introduce a second full-strength kick.
-  const scale = attackStrength(t - beat)
-  // Give the audio thread time to apply the 2 ms fade before rendering the slice.
-  const when = Math.max(now + 0.006, session.start + offset)
+  const tap = readTap(current(), weapon)
+  const when = Math.max(now, session.start + offset)
   // Suppress a scheduled accent under the player's tap.
   if ($('auto').checked) {
     const bus = session.automatic.gain
@@ -185,7 +183,17 @@ function hit(weapon) {
     bus.setTargetAtTime(0, now, 0.002)
     bus.setTargetAtTime(1, now + duckTime, 0.004)
   }
-  accent(ac, session.effects, session.buffer, beat, weapon, when, scale)
+  playStrike(
+    ac,
+    session.manual,
+    session.buffer,
+    tap,
+    when,
+    1,
+    Number($('mix').value) / 100,
+    $('outcome').value,
+  )
+  captureTap(tap)
 }
 function stamp(t) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
@@ -246,6 +254,7 @@ $('track').onchange = () => {
   const resume = !!session || loading
   pause()
   song = songs[Number($('track').value)]
+  resetRecording()
   readTap(0)
   offset = 0
   draw()

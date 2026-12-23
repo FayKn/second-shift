@@ -77,15 +77,7 @@ function replayAttack(now, weaponIndex) {
   // The song offset moves the grid within the recording. Device latency
   // changes input grading only and must never move the sampled transient.
   const beat = Math.max(0, now - delta - Number($('#offset').value) / 1000)
-  return accent(
-    ac,
-    ac.destination,
-    beatBuffer,
-    beat,
-    weaponIndex,
-    ac.currentTime + 0.006,
-    0.16 * music.volume * attackStrength(delta),
-  )
+  return weaponAudio(ac, ac.destination, beatBuffer, beat, weaponIndex, ac.currentTime, delta, music.volume)
 }
 function sound(freq) {
   const o = ac.createOscillator(),
@@ -99,23 +91,6 @@ function sound(freq) {
   o.start()
   o.stop(ac.currentTime + 0.16)
 }
-function playTone(type, startFreq, endFreq, duration, peakGain, delay = 0) {
-  if (!ac || music.muted || !music.volume) return
-  // Combo and kill cues sit under the song-derived attacks.
-  peakGain *= 0.1 * music.volume
-  const t0 = ac.currentTime + delay
-  const o = ac.createOscillator(),
-    v = ac.createGain()
-  o.type = type
-  o.frequency.setValueAtTime(startFreq, t0)
-  o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + duration)
-  v.gain.setValueAtTime(0.0001, t0)
-  v.gain.linearRampToValueAtTime(peakGain, t0 + 0.006)
-  v.gain.exponentialRampToValueAtTime(0.0008, t0 + duration)
-  o.connect(v).connect(ac.destination)
-  o.start(t0)
-  o.stop(t0 + duration + 0.01)
-}
 function onCombatHit(info) {
   scoreBumpUntil = info.now + (info.kills || info.airborne ? 0.2 : 0.12)
   scoreBumpAir = info.airborne
@@ -125,32 +100,7 @@ function onCombatHit(info) {
   hitmarkKill = info.kills > 0
   hitmarkAir = info.airborne
   if (info.kills && info.airborne) airKillUntil = info.now + 0.22
-  if (!ac) return
-  const semi = Math.pow(2, Math.min(14, Math.max(0, info.combo - 1)) / 12)
-  if (info.combo >= 2) {
-    playTone('triangle', 440 * semi, 440 * semi * 1.03, 0.09, 0.1, 0)
-  }
-  if (info.tieredUp) {
-    const base = [440, 523.25, 659.25, 783.99][info.comboTier] || 659.25
-    playTone('triangle', base, base * 1.25, 0.16, 0.14, 0.01)
-    playTone('sine', base * 1.5, base * 2, 0.22, 0.12, 0.05)
-  }
-  if (info.switched) {
-    playTone('sine', 660 * Math.min(1.5, semi), 990 * Math.min(1.5, semi), 0.085, 0.09, 0.012)
-  }
-  if (info.airborne) {
-    playTone('sine', 880, 1480, 0.13, 0.11, 0.008)
-  }
-  if (info.kills > 0) {
-    // Low punch + bright harmonic confirm chime so kills feel unmistakable.
-    playTone('sine', 165, 38, 0.16, 0.34, 0)
-    const root = (info.airborne ? 587.33 : 523.25) * Math.min(1.42, 0.94 + info.combo * 0.03)
-    playTone('triangle', root, root * 1.01, 0.16, 0.13, 0.015)
-    playTone('sine', root * 1.5, root * 1.52, 0.2, 0.11, 0.04)
-    if (info.airborne || info.tier === 2) {
-      playTone('sine', root * 2, root * 2.04, 0.22, 0.09, 0.065)
-    }
-  }
+  if (ac && !music.muted) combatAudio(ac, ac.destination, ac.currentTime, music.volume, info)
 }
 function mode(s) {
   state = s

@@ -67,7 +67,7 @@ def page(name, data):
         engine = (base.parent / "beat-audio.js").read_text() + (
             base / "replay.js"
         ).read_text()
-        text = text.replace("/*REPLAY_ENGINE*/", engine)
+        text = text.replace("/*REPLAY_ENGINE*/", engine + (base / "output.js").read_text())
     if text.count("EMBEDDED_MEDIA") != 1:
         raise ValueError(f"{name} requires exactly one media placeholder")
     (base / (name + ".html")).write_text(

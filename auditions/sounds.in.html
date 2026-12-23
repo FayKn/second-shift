@@ -2,7 +2,7 @@
 <html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Second Shift • Beat mix replay</title>
+  <title>Second Shift • Weapon sounds</title>
   <style>
     * {
       box-sizing: border-box;
@@ -119,7 +119,7 @@
     #lane {
       display: block;
       width: 100%;
-      height: clamp(92px, 16vw, 134px);
+      height: 74px;
       background: linear-gradient(180deg, #101b30 0%, #09101e 100%);
     }
     .scrub {
@@ -483,18 +483,97 @@
     .pad {
       touch-action: manipulation;
     }
+    .output {
+      padding: 14px 16px;
+      border-radius: var(--radius, 11px);
+      background: #101a2d;
+      color: #f1f7ff;
+      display: grid;
+      gap: 10px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px 12px;
+      font-size: 12px;
+    }
+    #takeLabel {
+      font-size: 15px;
+      margin-right: auto;
+    }
+    #outcome {
+      background: #1d2c43;
+      border: 1px solid #53617c;
+      border-radius: 6px;
+      padding: 5px;
+    }
+    .output label {
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .output audio {
+      min-width: 130px;
+      flex: 1;
+      width: 100%;
+      height: 38px;
+    }
+    .output a,
+    #resetTake {
+      color: #75f3f5;
+      font-weight: 650;
+    }
+    .output a:not([href]) {
+      opacity: 0.45;
+    }
+    #takeNote {
+      color: #c6d6ea;
+      flex: 1 1 200px;
+    }
+    #resetTake {
+      padding-block: 4px;
+    }
+    .output input {
+      accent-color: #50e7ee;
+    }
+    .output a {
+      text-decoration: none;
+    }
   </style>
   <main class="deck">
     <header>
       <div class="brand">
         <b>Second Shift</b>
-        <small>Beat mix replay</small>
+        <small>Weapon sounds</small>
       </div>
       <div class="transport">
         <select id="track" aria-label="Track"></select>
-        <button id="play" type="button">Play</button>
+        <button id="play" type="button">Play song</button>
       </div>
     </header>
+
+    <section class="output" aria-label="Recorded sound">
+      <div class="row">
+        <b id="takeLabel">Six sample hits</b>
+        <select id="outcome" aria-label="Attack result">
+          <option value="hit">Enemy hit</option>
+          <option value="kill">Kill</option>
+          <option value="weapon">Weapon only</option>
+        </select>
+        <label><input id="backing" type="checkbox" />With song</label>
+        <small id="monitor">Solo ×5</small>
+      </div>
+      <div class="row">
+        <audio id="recording" aria-label="Play recorded hits" controls></audio>
+        <a id="saveAudio" download>↓ WAV</a>
+      </div>
+      <div class="row">
+        <span id="takeNote"></span>
+        <button id="resetTake" type="button">Reset sample</button>
+      </div>
+    </section>
 
     <section class="stage" aria-label="Beat timeline and playback">
       <canvas id="lane" width="840" height="136" aria-label="Beat timeline"></canvas>
@@ -556,7 +635,9 @@
     </section>
 
     <footer>
-      <small id="status" aria-live="polite">Press Play or hit 1, 2, 3 to audition attacks.</small>
+      <small id="status" aria-live="polite"
+        >Tap a weapon to record your hits, then play them back above.</small
+      >
       <span class="keys-hint">Keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span>
     </footer>
   </main>

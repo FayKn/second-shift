@@ -38,10 +38,32 @@ with sync_playwright() as pw:
       const start = AudioBufferSourceNode.prototype.start
       window.starts = []
       AudioBufferSourceNode.prototype.start = function (...args) {
-        starts.push({args,buffer:this.buffer})
+        if (this.context instanceof AudioContext) starts.push({args,buffer:this.buffer})
         return start.apply(this,args)
       }
     }""")
+    # Check the emitted WAV itself, including the solo gap and the song mix.
+    def recorded():
+        page.wait_for_function("player.readyState >= 2 && $('saveAudio').href")
+        return page.evaluate("""async () => {
+          const raw = await (await fetch(player.src)).arrayBuffer()
+          if (new DataView(raw).getUint32(0) !== 0x52494646) throw Error('Missing RIFF header')
+          const ctx = new OfflineAudioContext(1,1,44100)
+          const b = await ctx.decodeAudioData(raw)
+          const samples = b.getChannelData(0)
+          const peak = (t, span) => samples.slice(Math.round(t*b.sampleRate),
+            Math.round((t+span)*b.sampleRate)).reduce((p,x)=>Math.max(p, Math.abs(x)),0)
+          return [b.duration,peak(0,.1),peak(.12,.18),peak(.355,.02)]
+        }""")
+
+    duration, intro, first, tail = recorded()
+    assert duration > 3 and intro == 0 and first > 0.01 and 0 < tail < first, (duration, intro, first, tail)
+    page.check('#backing')
+    assert recorded()[1] > 0.01
+    page.uncheck('#backing')
+    page.select_option('#outcome', 'kill')
+    assert recorded()[3] > 0.001
+    page.select_option('#outcome', 'hit')
     # Read the actual lane pixels just outside the white strike line.
     assert page.evaluate("""() => {
       const observed = [0,2,4,6].map(i=>{
@@ -77,7 +99,7 @@ with sync_playwright() as pw:
         page.wait_for_function("session && lastHit >= 0")
         assert page.evaluate("""() => starts.slice(1)
           .filter(({args})=>args[1]===0)
-          .map(({args})=>[args[0]-starts[0].args[0],args[2]])""") == [[0, duration]]
+          .map(({args})=>[Number((args[0]-starts[0].args[0]).toFixed(5)),args[2]])""") == [[0.006, duration]]
         page.click("#play")
         page.evaluate("offset=0")
     for n in range(3):
@@ -110,6 +132,13 @@ with sync_playwright() as pw:
     assert page.evaluate("""starts.slice(-3).every(({args:[t,beat,duration],buffer},i)=>
         buffer===session.buffer && song.beats.includes(beat) &&
         duration===[.068,.119,.177][i])""")
+    assert recorded()[0] < 2
+    assert page.inner_text('#takeLabel') == "Your hits · 3"
+    page.evaluate("player.play()")
+    page.wait_for_function("!session && player.currentTime > .02")
+    page.click("#resetTake")
+    assert recorded()[0] > 2
+    page.click("#play")
     page.select_option("#track", "0")
     page.wait_for_function("session && session.buffer === songs[0].buffer")
     page.evaluate("""()=>{
