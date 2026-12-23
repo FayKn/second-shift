@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 
 terrain = """id=>{
   if(arena.spec!==courses[id] || radius<=28) throw Error('Wrong course after reload')
+  if(scene.getObjectByName('Clock') || arena.sky || arena.hand || arena.clockHome || arena.menuClock) throw Error('Clock should be removed')
   const cabinet=arena.office.cabinet
   if(cabinet.name!==['Terminal','ScopeBench','Rack'][id]) throw Error('Wrong office cover')
   const display=cabinet.children.find(o=>o.material?.map?.isCanvasTexture).material.map
@@ -78,8 +79,6 @@ photograph = """id=>{
   cam.lookAt(0,5.75,look*radius)
   scene.fog.density=arena.spec.density*.7
   moveArena(4,timelineAt(tracks[0].chart,1.2),tracks[0].chart.visuals)
-  sky.position.copy(arena.clockHome)
-  hand.rotation.z=-1.05
   renderer.render(scene,cam)
   return renderer.domElement.toDataURL('image/jpeg',.91)
 }"""

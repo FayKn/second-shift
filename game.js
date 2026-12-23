@@ -297,8 +297,6 @@ renderer.setAnimationLoop((ms) => {
   if (!preview) moveArena(Math.max(0, timing?.phase ?? 0), timing, chart.visuals)
   if (selected === 0) showTempo(chart, timing?.phase ?? 0)
   if (state === 'play') update(t)
-  sky.position.copy(menu ? arena.menuClock : arena.clockHome)
-  hand.rotation.z = (-t * Math.PI) / 30
   if (menu) debris.forEach((o) => (o.rotation.y += 0.004))
   kick = menu ? 0 : Math.max(0, 1 - (t - lastShot) * 7)
   poseWeapon(t, menu)

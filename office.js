@@ -183,13 +183,11 @@ function furnishOffice(buildings, spec) {
     box(bay, accent, 0, -0.62, 3.88, width * 0.77, 0.15, 0.06)
     box(bay, surface, span, postHeight / 2 - 3, -2.85, 0.64, postHeight, 0.68)
     box(bay, frame, 0, 4.7, -2.85, width + 0.3, 0.2, 0.26)
-    if (i !== 0) {
-      box(bay, frame, 0, jamb - base, -0.6, width + 1, 0.97, 7.1)
-      box(bay, surface, 0, jamb - base - 0.5, -0.6, width + 1, 0.16, 7.12)
-      box(bay, ink, 0, jamb - base - 0.7, 2.1, width * 0.74, 0.29, 0.69)
-      box(bay, lamp, 0, jamb - base - 0.86, 2.1, width * 0.68, 0.1, 0.51)
-      box(bay, lamp, 0, jamb - base - 0.73, 2.45, width * 0.68, 0.14, 0.05)
-    }
+    box(bay, frame, 0, jamb - base, -0.6, width + 1, 0.97, 7.1)
+    box(bay, surface, 0, jamb - base - 0.5, -0.6, width + 1, 0.16, 7.12)
+    box(bay, ink, 0, jamb - base - 0.7, 2.1, width * 0.74, 0.29, 0.69)
+    box(bay, lamp, 0, jamb - base - 0.86, 2.1, width * 0.68, 0.1, 0.51)
+    box(bay, lamp, 0, jamb - base - 0.73, 2.45, width * 0.68, 0.14, 0.05)
     if (i % 4 === 2) {
       const board = group(bay, 0, jamb - base - 3.54, 2.3)
       for (const s of [-1, 1]) box(board, ink, 4.35 * s, 2.21, 0, 0.095, 2.4, 0.1)

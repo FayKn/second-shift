@@ -3,7 +3,7 @@ const crystal = new T.MeshStandardMaterial({ flatShading: true, roughness: 0.52 
 const spire = new T.Object3D()
 const columnGeo = new T.CylinderGeometry(1, 1, 1, 12)
 const courseCache = []
-let arena, radius, pillars, shardsAbove, sky, hand, fins, skyline
+let arena, radius, pillars, shardsAbove, fins, skyline
 let bankHeight = 3.6
 function groundAt(x, z) {
   return arena.sample(x, z)
@@ -29,12 +29,6 @@ function buildCourse(spec) {
   const yard = spec === courses[1],
     night = spec === courses[2],
     radius = spec.radius
-  const sky = fromStudio(studio.models.Clock)
-  const clockDistance = radius + 0.1
-  sky.position.set(0, night ? 24.5 : radius * 0.2 + 11.4, -clockDistance)
-  sky.scale.setScalar(night ? 0.44 : Math.min(0.52, clockDistance / 80))
-  root.add(sky)
-  const hand = sky.getObjectByName('Seconds')
   const waveBand = band(root, 1, 0.04, beacon, 0.018)
   const skyline = new T.InstancedMesh(stone, new T.MeshStandardMaterial({ flatShading: true }), 60)
   skyline.frustumCulled = false
@@ -123,10 +117,6 @@ function buildCourse(spec) {
     office,
     root,
     radius,
-    sky,
-    clockHome: sky.position.clone(),
-    menuClock: new V(-radius * 0.26, radius * (night ? 0.365 : 0.32), 4 - radius),
-    hand,
     pillars,
     shardsAbove,
     fins,
@@ -142,7 +132,7 @@ function setCourse(id) {
   if (!Number.isInteger(id) || !courses[id]) id = 0
   arena?.root.removeFromParent()
   arena = courseCache[id] ??= buildCourse(courses[id])
-  ;({ radius, pillars, shardsAbove, sky, hand, fins, skyline } = arena)
+  ;({ radius, pillars, shardsAbove, fins, skyline } = arena)
   scene.add(arena.root)
   scene.background.set(arena.spec.sky)
   scene.fog.color.set(arena.spec.fog)
