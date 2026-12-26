@@ -208,4 +208,20 @@ function median(values) {
   assert.throws(() => validateChart({ ...chart, skips: [[0, 6], [4, 9]] }, duration), /skip windows/)
 }
 
+// Skip windows may be authored independently of the cues. Respect the
+// first upcoming cue, including simultaneous events and the 50 ms tolerance.
+{
+  const chart = {
+    duration: 60,
+    skips: [[0, 6], [6, 7], [7, 18], [45, 60]],
+    cues: [2, 5, 7, 8.05, 12, 12, 16, 25].map((time) => ({ time })),
+  }
+  assert.equal(skipWindowAt(chart, 6), null)
+  assert.equal(skipWindowAt(chart, 8).target, 11)
+  assert.equal(skipWindowAt(chart, 11), null)
+  assert.equal(skipWindowAt(chart, 12).target, 15)
+  assert.equal(skipWindowAt(chart, 25), null)
+  assert.equal(skipWindowAt(chart, 45).target, 59)
+}
+
 console.log('v2 spectral analyzer tests passed')

@@ -597,7 +597,7 @@ function spawn(event, now, serial, name = 'Runner', id = null) {
     fire: null,
     rush: 0,
     stunned: 0,
-    bottom: ground(pos),
+    bottom: rig.position.y,
   }
   actors.push(n)
   return n
@@ -1003,20 +1003,24 @@ function advance(n, dt, now, timing = playhead(now), renderVisuals = true) {
   }
   _advDir.setLength(speed * dt)
   if (rushing) _advIntended.set(pos.x + _advDir.x, 0, pos.z + _advDir.z)
-  if (drone) pos.add(_advDir).clampLength(0, radius - 1)
-  else moveBody(pos, _advDir, type.r)
+  if (drone) {
+    pos.add(_advDir).clampLength(0, radius - 1)
+    n.rig.position.y = ground(pos)
+  } else {
+    // Collision resolution already samples the floor at the final position.
+    n.rig.position.y = moveBody(pos, _advDir, type.r)
+  }
   if (rushing) {
     const blocked = pos.distanceToSquared(_advIntended) > 1e-8
     const dxp = pos.x - player.x,
       dzp = pos.z - player.z
-    const connected = dxp * dxp + dzp * dzp < 1.02 * 1.02 && Math.abs(height - ground(pos)) < 1.06
+    const connected = dxp * dxp + dzp * dzp < 1.02 * 1.02 && Math.abs(height - n.rig.position.y) < 1.06
     if (connected) hurt(pos, now, (type.name || name).toUpperCase())
     if (blocked || connected || now + dt >= n.rush) {
       n.rush = 0
       n.stunned = now + (blocked ? 0.65 : connected ? 0.4 : 0.18)
     }
   }
-  n.rig.position.y = ground(pos)
   n.bottom = n.rig.position.y + (drone ? body.position.y - type.h / 2 : 0)
   if (!renderVisuals) return
   if (n.swipe?.visible) fitRingToFloor(n.swipe, pos, obj.rotation.y, n.bottom)

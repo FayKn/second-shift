@@ -180,6 +180,7 @@ function buildCourse(spec) {
     finBaseY,
     skyline,
     spireRest,
+    motion: {},
     waveBand,
     floor,
     sample,
@@ -273,7 +274,18 @@ function moveArena(beats, timing, style) {
   beacon.color.multiplyScalar(0.52 + treble * 0.62 + 0.4 * pulse + 0.6 * impact)
   bankHeight = 3.6 - 0.82 * (liftNow + (liftNext - liftNow) * phase) * Math.cos((beats * tau) / 8)
   arena.floor.morphTargetInfluences[0] = bankHeight / 6
-  const { spireRest, waveBand, finMeshes, finBaseY, shardMesh } = arena
+  // The menu and paused scenes still animate the character, but often have
+  // identical scenery. Keep each course's instance buffers until they change.
+  const { motion, spireRest, waveBand, finMeshes, finBaseY, shardMesh } = arena
+  const sameBass = motion.bass === bass && motion.impact === impact
+  if (sameBass && motion.beats === beats && motion.power === power && motion.pulse === pulse) return
+  motion.beats = beats
+  motion.power = power
+  motion.pulse = pulse
+  motion.bass = bass
+  motion.impact = impact
+  const size = 1 + 6.85 * ((beats / 2) % 1)
+  waveBand.scale.set(size, size, 1)
   const finBeat = (beats * tau) / 8
   const finAmp = 1 + power * 0.65
   const finKick = 0.6 * pulse + 0.95 * impact + 0.3 * bass
@@ -330,7 +342,8 @@ function moveArena(beats, timing, style) {
   }
   shardMesh.instanceMatrix.needsUpdate = true
 
-  // Animate the entire skyline in a single draw call.
+  // Only bass and impact affect the skyline transforms.
+  if (sameBass) return
   const skyLen = spireRest.length
   const skyKick = 1.7 * impact + 0.55 * bass
   for (let i = 0; i < skyLen; i++) {
@@ -344,8 +357,6 @@ function moveArena(beats, timing, style) {
     skyline.setMatrixAt(i, spire.matrix)
   }
   skyline.instanceMatrix.needsUpdate = true
-  const size = 1 + 6.85 * ((beats / 2) % 1)
-  waveBand.scale.set(size, size, 1)
 }
 const shadowMat = new T.MeshBasicMaterial({
   color: 0x416898,

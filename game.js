@@ -166,11 +166,17 @@ $('#resetSettings').onclick = () => {
 }
 loadSettings()
 camera.rotation.order = 'YXZ'
+const renderSize = new T.Vector2()
 function resize() {
   const w = innerWidth,
-    h = innerHeight
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
-  renderer.setSize(w, h)
+    h = innerHeight,
+    ratio = Math.min(devicePixelRatio, 1.75)
+  // Mode changes need new framing even when the drawing buffer still fits.
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
+  if (renderSize.x !== w || renderSize.y !== h) {
+    renderer.setSize(w, h)
+    renderSize.set(w, h)
+  }
   const menu = state === 'menu'
   const stage = state === 'pause' || state === 'end'
   camera.fov = menu ? 60 : stage ? 56 : 73

@@ -47,7 +47,7 @@ with sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto((base / "index.html").as_uri())
-    page.wait_for_function("!!db")
+    page.wait_for_function("libraryLoaded && !!db")
 
     # Top bar should only have search + Manage (no top Edit or Import button).
     assert page.locator("#libraryBar #manage").count() == 1
@@ -83,11 +83,33 @@ with sync_playwright() as pw:
     page.click("#closeManager")
     page.wait_for_function("!$('#manager').open")
 
-    # Import three tracks via Manage modal.
+    # Import tracks via Manage and exercise deletion before the final two imports.
     with TemporaryDirectory() as folder:
         root = Path(folder)
         fixture = make_fixture(root / "track-a.wav")
-        import_via_manager(page, fixture, "Alpha Run", 1)
+        import_via_manager(page, fixture, "First", 1)
+        import_via_manager(page, fixture, "Temporary", 2)
+        import_via_manager(page, fixture, "Alpha Run", 3)
+
+        # Both removal paths can move a different song into the selected slot.
+        # The files have identical samples, so compare buffer identities.
+        for remaining, name in [(2, "Temporary"), (1, "Alpha Run")]:
+            page.click(".row:first-child")
+            page.wait_for_function("!!beatBuffer")
+            page.evaluate("window.oldBuffer = beatBuffer")
+            if remaining == 2:
+                page.click("#edit")
+                page.click("#remove")
+                page.click("#remove")
+            else:
+                page.click("#manage")
+                page.locator("#manageList .manage-row").first.click()
+                page.click("#deleteSelected")
+                page.click("#deleteSelected")
+                page.click("#closeManager")
+            page.wait_for_function("n => tracks.length === n && !!beatBuffer", arg=remaining)
+            assert page.evaluate("name => tracks[index].name === name && beatBuffer !== oldBuffer", name)
+
         import_via_manager(page, fixture.rename(root / "track-b.wav"), "Beta Drive", 2)
         import_via_manager(page, (root / "track-b.wav").rename(root / "track-c.wav"), "Gamma Pulse", 3)
 
@@ -97,12 +119,31 @@ with sync_playwright() as pw:
     assert not page.is_disabled("#play")
     assert page.locator(".row .row-edit").count() == 1
     assert page.locator(".row.selected #edit.row-edit svg").count() == 1
+    # Delay the audio read so the wrench is clicked before the URL is ready.
+    page.evaluate("""() => {
+      const read = readStore
+      readStore = (...args) => {
+        readStore = read
+        return new Promise(resolve => { window.finishRead = () => resolve(read(...args)) })
+      }
+    }""")
     page.click(".row:nth-child(2)")
     assert page.locator(".row:nth-child(2).selected #edit.row-edit").count() == 1
     assert page.locator(".row:nth-child(1) .row-edit").count() == 0
     page.click("#edit")
     page.wait_for_selector("#editor[open]")
     assert page.input_value("#songName") == "Beta Drive"
+    page.evaluate("finishRead()")
+    # The graph is drawn in chart time. Seeking must undo the editor offset.
+    page.wait_for_function("sample.readyState > 0")
+    for offset in (1250, -750):
+        page.fill("#phase", str(offset))
+        assert page.evaluate("""() => {
+          const graph = $('#graph')
+          graph.onclick({target: graph, offsetX: graph.clientWidth / 2})
+          return Math.abs(sample.currentTime - draft.chart.duration / 2 - $('#phase').value / 1000) < .001
+        }""")
+        page.wait_for_function("Math.abs(_edLastSec - draft.chart.duration / 2) < .001")
     page.click("#cancel")
     page.wait_for_function("!editor.open")
 
@@ -164,7 +205,7 @@ with sync_playwright() as pw:
 
     # Verify empty state persists across reload.
     page.reload()
-    page.wait_for_function("!!db")
+    page.wait_for_function("libraryLoaded && !!db")
     assert page.evaluate("tracks.length === 0 && index === -1")
     assert page.is_visible("#emptyAddSongs")
 

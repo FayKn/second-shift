@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto((base / "index.html").as_uri())
-    page.wait_for_function("!!db")
+    page.wait_for_function("libraryLoaded && !!db")
 
     # 1. Pure parser unit checks.
     assert page.evaluate(
@@ -217,6 +217,14 @@ with sync_playwright() as pw:
         assert g > r and g > b, f"Expected green theme accent from bg.png, got {accent}"
 
         # A/B compare via algo stepper: switch to V2 Spectral and reanalyze, then back to V2 + Osu.
+        page.evaluate("""() => {
+          window.decodes = 0
+          const decode = OfflineAudioContext.prototype.decodeAudioData
+          OfflineAudioContext.prototype.decodeAudioData = function (...args) {
+            window.decodes++
+            return decode.apply(this, args)
+          }
+        }""")
         page.click("#prevAlgo")
         assert page.text_content("#algoName") == "V2 Spectral"
         page.click("#reanalyze")
@@ -225,6 +233,7 @@ with sync_playwright() as pw:
         assert page.text_content("#algoName") == "V2 + Osu"
         page.click("#reanalyze")
         page.wait_for_function("!saving && $('#summary').textContent.startsWith('150 BPM')")
+        assert page.evaluate("decodes === 0 && draft.decoded.getChannelData(0).length > 0")
 
         page.click("#save")
         page.wait_for_function(
@@ -244,8 +253,51 @@ with sync_playwright() as pw:
         page.click("#cancel")
         page.wait_for_function("!editor.open")
 
+        # Use the saved fixture as an osu! preview so both players have real audio.
+        page.wait_for_function("!music.paused && music.readyState >= 2")
+        page.evaluate("""() => {
+          openManager('import')
+          renderOsuResults([{id: 1, displayName: 'Local preview', preview: music.src}])
+        }""")
+        page.click(".osu-preview")
+        page.wait_for_function("!osuPreview.paused && osuPreview.currentTime > 0")
+        assert page.evaluate("() => { startPreview(); return music.paused }")
+        page.click("#closeManager")
+        page.wait_for_function("osuPreview.paused && !music.paused")
+
         # 3. Search osu! inside Manage -> New tracks tab, ensure no page reload, and import from search results.
         page.evaluate("window.__noReloadToken = 'still-here'")
+        # A resolved link can resume before the dialog's queued close event.
+        assert page.evaluate("""async () => {
+          openManager('import')
+          $('#osuQuery').value = '2501921'
+          const original = importOsuSet
+          let started = false
+          importOsuSet = () => { started = true }
+          try {
+            const closed = new Promise(resolve => manager.addEventListener('close', resolve, {once:true}))
+            const pending = runOsuSearch()
+            manager.close()
+            await Promise.all([pending, closed])
+            return !started
+          } finally {
+            importOsuSet = original
+          }
+        }""")
+        # Closing Manage mid-search must leave the next session usable.
+        page.click("#manage")
+        page.click("#tabNewTracks")
+        page.evaluate("""() => {
+          const search = searchOsuBeatmaps
+          searchOsuBeatmaps = (query, options, signal) => {
+            searchOsuBeatmaps = search
+            return new Promise(resolve => signal.addEventListener('abort', () => resolve([])))
+          }
+          runOsuSearch(true)
+        }""")
+        assert page.is_disabled("#osuSearchBtn")
+        page.click("#closeManager")
+        page.wait_for_function("!osuSearchController")
         page.click("#manage")
         page.wait_for_selector("#manager[open]")
         shots_dir = os.environ.get("OSU_SHOTS_DIR")
@@ -256,6 +308,7 @@ with sync_playwright() as pw:
         if shots_dir:
             page.screenshot(path=str(Path(shots_dir) / "manage-tab-import-idle.png"))
         page.fill("#osuQuery", "Miku")
+        assert page.is_enabled("#osuSearchBtn")
         assert "search" in page.text_content("#osuSearchBtn").lower()
         page.press("#osuQuery", "Enter")
         page.wait_for_selector("#osuResults .osu-row")

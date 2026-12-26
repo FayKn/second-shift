@@ -157,9 +157,10 @@ function renderList() {
   $('#play').disabled = !current || !list.querySelector('.selected') || !music.getAttribute('src')
 }
 // Decode only the selected song. A late decode cannot replace a newer track.
-let beatBuffer
+let beatBuffer = null,
+  sourceSong
 const replayUnavailable = 'Beat replay unavailable for this recording.'
-async function prepareBeats(song, i, blob, token) {
+async function prepareBeats(song, blob, token) {
   try {
     let bytes
     if (blob) bytes = await blob.arrayBuffer()
@@ -179,29 +180,10 @@ async function prepareBeats(song, i, blob, token) {
 async function select(i, decoded = null) {
   if ($('#libraryStatus').textContent === replayUnavailable) $('#libraryStatus').textContent = ''
   const song = tracks[i]
-  if (!song) {
-    ++sourceToken
-    index = -1
-    casting.forSong(null)
-    beatBuffer = null
-    pauseMusic()
-    music.removeAttribute('src')
-    if (currentUrl) {
-      URL.revokeObjectURL(currentUrl)
-      currentUrl = null
-    }
-    previewBlocked = false
-    $('#listen').disabled = true
-    listen.textContent = '▷ Preview'
-    listen.setAttribute('aria-pressed', 'false')
-    renderList()
-    return
-  }
-  const sameRecording = song === tracks[index] && beatBuffer
+  // Deletion can move a different recording into the selected array slot.
   const token = ++sourceToken
-  index = i
-  casting.forSong(song)
-  beatBuffer = decoded || sameRecording || null
+  beatBuffer = decoded ?? (song === sourceSong ? beatBuffer : null)
+  sourceSong = song
   pauseMusic()
   music.removeAttribute('src')
   if (currentUrl) {
@@ -209,7 +191,17 @@ async function select(i, decoded = null) {
     currentUrl = null
   }
   previewBlocked = false
-  $('#listen').disabled = true
+  listen.disabled = true
+  if (!song) {
+    index = -1
+    casting.forSong(null)
+    listen.textContent = '▷ Preview'
+    listen.setAttribute('aria-pressed', 'false')
+    renderList()
+    return
+  }
+  index = i
+  casting.forSong(song)
   renderList()
   $('#list .selected')?.scrollIntoView({ block: 'nearest' })
   try {
@@ -221,8 +213,10 @@ async function select(i, decoded = null) {
       currentUrl = URL.createObjectURL(blob)
       music.src = currentUrl
     }
-    if (!beatBuffer) prepareBeats(song, i, blob, token)
-    $('#listen').disabled = false
+    // The wrench is available while an imported recording loads from storage.
+    if (editor.open && editing === song) sample.src = music.src
+    if (!beatBuffer) prepareBeats(song, blob, token)
+    listen.disabled = false
     $('#play').disabled = !$('#list .selected')
     startPreview()
   } catch {
@@ -239,6 +233,7 @@ function startPreview() {
     !previewEnabled ||
     state !== 'menu' ||
     listen.disabled ||
+    osuPreviewId !== null ||
     editor.open ||
     $('#menu').inert ||
     !music.paused
@@ -476,7 +471,8 @@ function editSong(track) {
     (track.url
       ? 'Click the timeline to seek. Export JSON to edit individual beats and spawns.'
       : 'Leave the guide blank for automatic timing. Export JSON before replacing custom beats and spawns.')
-  sample.src = track.url || track.id ? music.src : (previewUrl = URL.createObjectURL(track.file))
+  if (!track.url && !track.id) sample.src = previewUrl = URL.createObjectURL(track.file)
+  else if (music.getAttribute('src')) sample.src = music.src
   editor.showModal()
 }
 editor.onclose = () => {
@@ -679,11 +675,11 @@ manager.oncancel = (e) => {
 }
 manager.onclose = () => {
   stopOsuPreview()
-  osuSearchController?.abort()
-  osuSearchController = null
+  cancelOsuSearch()
   manageSelection.clear()
   confirmMassDelete = false
   setManageStatus('')
+  startPreview()
 }
 $('#manage').onclick = () => openManager('songs')
 $('#closeManager').onclick = () => {
@@ -834,6 +830,7 @@ async function importTrackPayload({
   coverUrl = '',
 }) {
   const fromManager = manager.open
+  cancelOsuSearch()
   const setStatus = (msg, opts) => {
     $('#libraryStatus').textContent = msg
     if (fromManager || manager.open) setManageStatus(msg, opts)
@@ -920,7 +917,7 @@ async function importTrackPayload({
 async function importOsuSet(setId, fallbackName = '', coverUrl = '') {
   if (managing) return
   stopOsuPreview()
-  osuSearchController?.abort()
+  cancelOsuSearch()
   managing = true
   manager.inert = true
   $('#menu').inert = $('#tools').inert = true
@@ -1071,47 +1068,50 @@ function updateOsuButtonLabel() {
   $('#osuSearchBtn').textContent = ref ? 'Import osu!' : 'Search osu!'
 }
 $('#osuQuery').oninput = updateOsuButtonLabel
+function cancelOsuSearch() {
+  osuSearchController?.abort()
+  osuSearchController = null
+  $('#osuSearchBtn').disabled = false
+}
 async function runOsuSearch(allowEmpty = false) {
   if (managing) return
   const q = $('#osuQuery').value.trim()
   if (!q && !allowEmpty) return
   stopOsuPreview()
-  osuSearchController?.abort()
+  cancelOsuSearch()
   const controller = new AbortController()
   osuSearchController = controller
+  // close() clears open before the queued close event cancels the request.
+  const active = () => manager.open && osuSearchController === controller
   const ref = parseOsuRef(q)
-  if (ref) {
-    $('#osuSearchBtn').disabled = true
-    setManageStatus('Resolving osu! beatmap…')
-    try {
-      const setId = await resolveOsuSetId(ref, controller.signal)
-      $('#osuSearchBtn').disabled = false
-      await importOsuSet(setId)
-    } catch (err) {
-      $('#osuSearchBtn').disabled = false
-      if (err?.name !== 'AbortError')
-        setManageStatus(err?.message || 'Could not resolve osu! link.', { error: true })
-    }
-    return
-  }
-  osuHasSearched = true
   $('#osuSearchBtn').disabled = true
-  setManageStatus('Searching osu! beatmaps…')
   try {
+    if (ref) {
+      setManageStatus('Resolving osu! beatmap…')
+      const setId = await resolveOsuSetId(ref, controller.signal)
+      if (active()) await importOsuSet(setId)
+      return
+    }
+    osuHasSearched = true
+    setManageStatus('Searching osu! beatmaps…')
     const results = await searchOsuBeatmaps(
       q,
       { status: osuStatusFilter, sort: osuSortField, dir: osuSortDir },
       controller.signal,
     )
-    if (osuSearchController !== controller) return
+    if (!active()) return
     setManageStatus('')
     renderOsuResults(results)
   } catch (err) {
-    if (err?.name !== 'AbortError') {
-      setManageStatus(err?.message || 'osu! search failed.', { error: true })
+    if (active() && err?.name !== 'AbortError') {
+      const fallback = ref ? 'Could not resolve osu! link.' : 'osu! search failed.'
+      setManageStatus(err?.message || fallback, { error: true })
     }
   } finally {
-    if (osuSearchController === controller) $('#osuSearchBtn').disabled = false
+    if (osuSearchController === controller) {
+      osuSearchController = null
+      $('#osuSearchBtn').disabled = false
+    }
   }
 }
 $('#osuForm').addEventListener('submit', (e) => {
@@ -1299,7 +1299,9 @@ function pulseEditor() {
   return timing
 }
 $('#graph').onclick = (e) => {
-  if (sample.readyState) sample.currentTime = (e.offsetX / e.target.clientWidth) * draft.duration
+  if (!sample.readyState) return
+  const chartTime = (e.offsetX / e.target.clientWidth) * draft.chart.duration
+  sample.currentTime = clamp(chartTime + Number(_edEls.phase.value) / 1000, 0, sample.duration)
 }
 $('#exportChart').onclick = () => {
   const link = document.createElement('a')
@@ -1361,12 +1363,17 @@ $('#analysisTools').onsubmit = editorAction(async (target) => {
   sample.pause()
   note.textContent = 'Analyzing with ' + analyzerPicker.label(algo) + '…'
   try {
+    // A cached preview may outlive the stored audio (e.g. deletion in another tab).
     const file = target.file ?? (await readStore('audio', target.id))
     if (!active()) return
     if (!(file instanceof Blob) || !file.size) throw Error('Audio missing. Reimport the file.')
-    const decoder = new OfflineAudioContext(1, 1, 22050)
-    const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
-    if (!active()) return
+    // generateChart copies the samples before transferring them to the worker.
+    let buffer = target.decoded ?? (target === sourceSong ? beatBuffer : null)
+    if (!buffer) {
+      const decoder = new OfflineAudioContext(1, 1, 22050)
+      buffer = await decoder.decodeAudioData(await file.arrayBuffer())
+      if (!active()) return
+    }
     let chart
     if (algo === 'v2-osu') {
       const knownTimes = buildOsuBeatTimes(target.osuTimingPoints, buffer.duration)
@@ -1427,7 +1434,7 @@ $('#songForm').onsubmit = editorAction(async (target) => {
   $('#search').value = ''
   select(
     existing ? position : tracks.length - 1,
-    target.decoded ?? (position === index ? beatBuffer : null),
+    target.decoded ?? (target === sourceSong ? beatBuffer : null),
   )
 })
 $('#remove').onclick = editorAction(async (target) => {

@@ -30,6 +30,7 @@ files = [
     'enemies.js',
     'three.min.js',
     'THREE-LICENSE',
+    'assets/icon.svg',
     'assets/title.ttf',
     'assets/OFL.txt',
     'assets/models.js',
